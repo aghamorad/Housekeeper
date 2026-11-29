@@ -105,6 +105,30 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         window.collectionBehavior.insert(.fullScreenPrimary)
         window.standardWindowButton(.zoomButton)?.isEnabled = true
         window.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        Self.clearTitlebarChrome(in: window)
+    }
+
+    static func clearTitlebarChrome(in window: NSWindow) {
+        guard let themeFrame = window.contentView?.superview else { return }
+        for subview in themeFrame.subviews {
+            let className = NSStringFromClass(type(of: subview))
+            if className.contains("TitlebarContainer") {
+                subview.wantsLayer = true
+                subview.layer?.backgroundColor = NSColor.clear.cgColor
+                for child in subview.subviews {
+                    let childClass = NSStringFromClass(type(of: child))
+                    if child is NSVisualEffectView || childClass.contains("Backdrop") || childClass.contains("Background") {
+                        child.isHidden = true
+                    } else if childClass.contains("TitlebarView") {
+                        child.wantsLayer = true
+                        child.layer?.backgroundColor = NSColor.clear.cgColor
+                        for grand in child.subviews where grand is NSVisualEffectView {
+                            grand.isHidden = true
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// Lets the app be quit while one of its own sheets is open.

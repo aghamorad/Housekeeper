@@ -680,7 +680,7 @@ struct ScreenChrome<Content: View>: View {
             }
         }
         .padding(.horizontal, 18)
-        .padding(.top, 22)
+        .padding(.top, 14)
         .padding(.bottom, 10)
         .overlay(alignment: .bottom) {
             Rectangle()
@@ -3699,6 +3699,16 @@ private final class FullScreenProbeView: NSView {
         super.viewDidMoveToWindow()
         if let window {
             Self.applyFullScreenSupport(to: window)
+            // Re-assert after SwiftUI finishes applying `.windowStyle(.hiddenTitleBar)`
+            // so native macOS Full Screen is never stripped on the next runloop tick.
+            DispatchQueue.main.async { [weak window] in
+                guard let window else { return }
+                Self.applyFullScreenSupport(to: window)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak window] in
+                guard let window else { return }
+                Self.applyFullScreenSupport(to: window)
+            }
         }
     }
 
@@ -3723,6 +3733,7 @@ private final class FullScreenProbeView: NSView {
         window.collectionBehavior.insert(.fullScreenPrimary)
         window.standardWindowButton(.zoomButton)?.isEnabled = true
         window.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        AppDelegate.clearTitlebarChrome(in: window)
     }
 }
 
