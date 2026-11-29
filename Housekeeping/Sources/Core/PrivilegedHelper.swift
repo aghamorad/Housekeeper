@@ -102,17 +102,24 @@ final class PrivilegedHelper: ObservableObject {
     /// privileged operation should try it and fall back, not gate on this.
     @Published private(set) var isAvailable = false
     @Published private(set) var isInstalling = false
+    @Published private(set) var associationRepairNeeded = false
     @Published private(set) var lastMessage: String?
 
-    private init() {}
+    private init() {
+        associationRepairNeeded = Self.computeNeedsAssociationRepair()
+    }
 
-    var isInstalled: Bool {
+    nonisolated static func computeIsInstalled() -> Bool {
         guard FileManager.default.fileExists(atPath: Self.daemonPlistPath),
               FileManager.default.fileExists(atPath: Self.ownerPath),
               FileManager.default.fileExists(atPath: Self.helperBinaryPath),
               let data = FileManager.default.contents(atPath: Self.daemonPlistPath),
               let text = String(data: data, encoding: .utf8) else { return false }
         return text.contains(Self.helperBinaryPath)
+    }
+
+    var isInstalled: Bool {
+        Self.computeIsInstalled()
     }
 
     /// True when an older build installed the helper inside the app bundle. That
@@ -125,17 +132,22 @@ final class PrivilegedHelper: ObservableObject {
         return !text.contains(Self.helperBinaryPath)
     }
 
-    /// True when the daemon plist was written without `AssociatedBundleIdentifiers`,
-    /// which causes macOS Login Items & Extensions to display a second, separate
-    /// "Housekeeper" background item alongside the main app.
-    var needsAssociationRepair: Bool {
-        guard isInstalled,
+    nonisolated static func computeNeedsAssociationRepair() -> Bool {
+        guard computeIsInstalled(),
               let data = FileManager.default.contents(atPath: Self.daemonPlistPath),
               let text = String(data: data, encoding: .utf8) else { return false }
         return !text.contains("AssociatedBundleIdentifiers")
     }
 
+    /// True when the daemon plist was written without `AssociatedBundleIdentifiers`,
+    /// which causes macOS Login Items & Extensions to display a second, separate
+    /// "Housekeeper" background item alongside the main app.
+    var needsAssociationRepair: Bool {
+        associationRepairNeeded
+    }
+
     func refresh() {
+        associationRepairNeeded = Self.computeNeedsAssociationRepair()
         isAvailable = (try? call(.init(command: .ping))) != nil
     }
 
@@ -150,8 +162,10 @@ final class PrivilegedHelper: ObservableObject {
         return reply
     }
 
-    /// Reads the app's own designated requirement. `codesign -d -r-` prints the
-    /// stable rule macOS uses to recognise this exact app across rebuilds.
+    /// Reads the app's own designated requirement. `codesign -d -r-` prints
+    /// `designated => ...` for certificate-signed bundles and `# designated => ...`
+    /// for ad-hoc signed bundles (such as local or unsigned GitHub builds).
+    /// Both formats are valid `SecRequirement` strings once `#` is stripped.
     nonisolated static func designatedRequirement(forApp url: URL) -> String? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
@@ -168,11 +182,18 @@ final class PrivilegedHelper: ObservableObject {
         process.waitUntilExit()
         guard let text = String(data: data, encoding: .utf8) else { return nil }
         for line in text.split(separator: "\n") {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            var trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("#") {
+                trimmed = trimmed.dropFirst().trimmingCharacters(in: .whitespaces)
+            }
             guard trimmed.hasPrefix("designated =>") else { continue }
             let value = trimmed.dropFirst("designated =>".count)
                 .trimmingCharacters(in: .whitespaces)
-            return value.isEmpty ? nil : value
+            guard !value.isEmpty else { continue }
+            var compiled: SecRequirement?
+            if SecRequirementCreateWithString(value as CFString, [], &compiled) == errSecSuccess {
+                return value
+            }
         }
         return nil
     }
@@ -248,33 +269,49 @@ final class PrivilegedHelper: ObservableObject {
         try script.write(to: temp, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: temp) }
 
-        let apple = "do shell script \"/bin/bash \(temp.path)\" with administrator privileges"
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        process.arguments = ["-e", apple]
-        let errorPipe = Pipe()
-        process.standardError = errorPipe
-        process.standardOutput = FileHandle.nullDevice
-        try process.run()
-        process.waitUntilExit()
-        if process.terminationStatus != 0 {
+        // Run osascript off the main actor so the macOS administrator password
+        // dialog never freezes the Housekeeper window.
+        let tempPath = temp.path
+        let result: (status: Int32, stderr: String) = try await Task.detached(priority: .userInitiated) {
+            let escaped = tempPath.replacingOccurrences(of: "\"", with: "\\\"")
+            let apple = "do shell script \"/bin/bash '\(escaped)'\" with administrator privileges"
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            process.arguments = ["-e", apple]
+            let errorPipe = Pipe()
+            process.standardError = errorPipe
+            process.standardOutput = FileHandle.nullDevice
+            try process.run()
+            process.waitUntilExit()
             let raw = String(data: errorPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return (process.terminationStatus, raw)
+        }.value
+
+        if result.status != 0 {
+            associationRepairNeeded = Self.computeNeedsAssociationRepair()
+            if result.stderr.localizedCaseInsensitiveContains("user canceled")
+                || result.stderr.contains("(-128)") {
+                throw PrivilegedHelperError.installFailed("Administrator prompt was cancelled. Nothing was changed.")
+            }
             throw PrivilegedHelperError.installFailed(
-                raw.isEmpty ? "The helper was not installed. Nothing was changed." : raw
+                result.stderr.isEmpty ? "The helper was not installed. Nothing was changed." : result.stderr
             )
         }
+
+        associationRepairNeeded = Self.computeNeedsAssociationRepair()
 
         // launchd needs a moment to accept the first connection.
         for _ in 0..<40 {
             if let reply = Self.send(.init(command: .ping), timeout: 2), reply.ok {
                 isAvailable = true
+                associationRepairNeeded = Self.computeNeedsAssociationRepair()
                 return
             }
             try? await Task.sleep(nanoseconds: 250_000_000)
         }
         throw PrivilegedHelperError.installFailed(
-            "The helper was installed but did not answer. Its log is at /var/log/housekeeper-helper.log."
+            "The helper was updated, but it did not answer yet. Check /var/log/housekeeper-helper.log or press Refresh."
         )
     }
 
@@ -291,10 +328,11 @@ final class PrivilegedHelper: ObservableObject {
         defer { try? FileManager.default.removeItem(at: temp) }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        process.arguments = ["-e", "do shell script \"/bin/bash \(temp.path)\" with administrator privileges"]
+        process.arguments = ["-e", "do shell script \"/bin/bash '\(temp.path)'\" with administrator privileges"]
         try process.run()
         process.waitUntilExit()
         isAvailable = false
+        associationRepairNeeded = Self.computeNeedsAssociationRepair()
     }
 
     /// The synchronous transport, shared by the client and by nothing else.

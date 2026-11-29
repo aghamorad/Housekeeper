@@ -178,35 +178,51 @@ struct OverviewView: View {
     }
 
     private var duplicateBackgroundItemBanner: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "square.on.square.badge.person.crop")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(style.caution)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Two Housekeeper background items detected")
-                    .font(.system(size: 13, weight: .semibold))
-                Text("Update the helper plist once so macOS Login Items & Extensions groups everything under a single Housekeeper entry.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 10)
-            ThemeButton(
-                title: mergingBackgroundItem ? "Merging…" : "Merge Into One",
-                systemImage: "arrow.triangle.merge",
-                isPrimary: true,
-                isEnabled: !mergingBackgroundItem
-            ) {
-                mergingBackgroundItem = true
-                Task {
-                    do {
-                        try await helper.install()
-                        backgroundMergeMessage = "Merged! macOS now groups Housekeeper's helper under the single Housekeeper entry."
-                    } catch {
-                        backgroundMergeMessage = error.localizedDescription
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: "square.on.square.badge.person.crop")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(style.caution)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Two Housekeeper background items detected")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text("Update the helper plist once so macOS Login Items & Extensions groups everything under a single Housekeeper entry.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 10)
+                ThemeButton(
+                    title: mergingBackgroundItem ? "Merging…" : "Merge Into One",
+                    systemImage: "arrow.triangle.merge",
+                    isPrimary: true,
+                    isEnabled: !mergingBackgroundItem
+                ) {
+                    backgroundMergeMessage = nil
+                    mergingBackgroundItem = true
+                    Task {
+                        do {
+                            try await helper.install()
+                            backgroundMergeMessage = "Merged! macOS now groups Housekeeper's helper under the single Housekeeper entry."
+                        } catch {
+                            backgroundMergeMessage = error.localizedDescription
+                        }
+                        mergingBackgroundItem = false
+                        helper.refresh()
                     }
-                    mergingBackgroundItem = false
-                    helper.refresh()
+                }
+            }
+
+            if let err = backgroundMergeMessage {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(style.caution)
+                    Text(err)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(style.caution)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
                 }
             }
         }

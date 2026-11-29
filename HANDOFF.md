@@ -1,3 +1,16 @@
+## 2026-11-29 — Housekeeper 0.38.6 (82): Fixed "Merge Into One" Background-Item Repair (Ad-Hoc `# designated =>` Code-Signature Requirement, Off-Main-Thread `osascript`, Reactive `@Published` Banner & Visible Error Reporting)
+
+**Root cause of "Merge Into One" doing nothing when clicked:**
+1. On machines without the optional local signing keychain (`housekeeper-signing.keychain-db`), `package_release.sh` signs ad-hoc, so `codesign -d -r-` outputs `# designated => cdhash H"..."` (with a leading `# `). `PrivilegedHelper.designatedRequirement(forApp:)` only matched `designated =>`, returned `nil`, and threw before the macOS admin password dialog ever appeared.
+2. `OverviewView.swift` put `backgroundMergeMessage` in an `else if` behind `if helper.needsAssociationRepair`, so any error from `helper.install()` was completely hidden while the banner stayed visible.
+3. `needsAssociationRepair` was a non-`@Published` computed property, and `install()` blocked `@MainActor` via synchronous `process.waitUntilExit()`.
+
+**Fixed:**
+- `PrivilegedHelper.designatedRequirement(forApp:)` now strips optional leading `#` on ad-hoc signatures and verifies the parsed requirement via `SecRequirementCreateWithString` (verified `errSecSuccess` for both `cdhash` and certificate requirements).
+- `PrivilegedHelper.install()` runs `osascript` in `Task.detached` (never blocking the main UI thread), quotes the temp script path safely, surfaces clean cancel/error messages, and updates `@Published private(set) var associationRepairNeeded` immediately so the banner disappears as soon as the plist is updated.
+- `OverviewView.duplicateBackgroundItemBanner` now displays any inline error directly inside the banner if the user cancels or an error occurs.
+- Shortened `Direct check` → `Direct` on Surfshark's Route Sweep detected-client card to eliminate ellipsis truncation.
+
 ## 2026-11-29 — Housekeeper 0.38.5 (81): Update-Resilient Multi-VPN Route Sweep (Windscribe 2.25.8, Surfshark 4.31.0, ExpressVPN 14.3.1) & Active-VPN Protection Guard
 
 **What changed:**
