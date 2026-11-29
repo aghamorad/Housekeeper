@@ -27,7 +27,8 @@ struct RoutesView: View {
     @State private var showSelectedOnly = false
     @State private var simpleCountryFilter = ""
     @State private var showAllSimpleCountries = false
-    @State private var showPlainGuide = true
+    @State private var showPlainGuide = false
+    @State private var showLiveTunnelWarning = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -59,7 +60,7 @@ struct RoutesView: View {
             footer
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { HousekeepingBackdrop(style: style) }
+        .background(style.isRetro ? style.windowBackground : Color.clear)
         .preferredColorScheme(style.isRetro ? .light : nil)
         // A run that is allowed to disappear closes nothing: the engine finishes
         // in the background and leaves the VPN disconnected, so nothing is left
@@ -67,6 +68,20 @@ struct RoutesView: View {
         // on the one screen where a keypress away from the window is easy to make
         // by accident. Escape closes the sheet once the run is over.
         .interactiveDismissDisabled(model.engine.isRunning)
+        .alert("Your VPN is currently connected", isPresented: $showLiveTunnelWarning) {
+            Button("Keep Current VPN (Cancel)", role: .cancel) {}
+            if model.providerKind != .surfshark {
+                Button("Switch to Surfshark Direct Check") {
+                    model.providerKind = .surfshark
+                }
+            }
+            Button("Continue Live Tunnel Sweep", role: .destructive) {
+                model.startTest()
+            }
+        } message: {
+            let activeName = model.activeConnectedVPN?.kind.displayName ?? "Your VPN"
+            Text("\(activeName) is connected right now. Running a live tunnel sweep on \(model.providerKind.displayName) will temporarily disconnect it while testing routes. Surfshark Direct Check tests servers without touching your active VPN.")
+        }
         .task { await model.loadIfNeeded() }
     }
 
@@ -420,21 +435,114 @@ struct RoutesView: View {
             HStack(spacing: 6) {
                 StepBadge(number: 1, title: "Which VPN client?")
                 Spacer()
-                Circle()
-                    .fill(model.status.isDrivable ? style.positive : style.secondaryText.opacity(0.5))
-                    .frame(width: 7, height: 7)
-                Text(statusWording)
-                    .font(style.smallFont)
-                    .foregroundColor(style.secondaryText)
-            }
-            Picker("", selection: $model.providerKind) {
-                ForEach(ProviderKind.allCases) { kind in
-                    Text(kind.displayName).tag(kind)
+                if model.detectedClientsCount > 0 {
+                    Text("\(model.detectedClientsCount) detected")
+                        .font(style.smallFont)
+                        .foregroundColor(style.positive)
                 }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .disabled(model.engine.isRunning)
+            detectedClientGrid
+            activeVPNSafetyNote
+        }
+    }
+
+    private var detectedClientGrid: some View {
+        HStack(spacing: 6) {
+            ForEach(ProviderKind.allCases) { kind in
+                let st = model.providerStatuses[kind]
+                let isSelected = model.providerKind == kind
+                let dotColor: Color = {
+                    guard let st else { return style.secondaryText.opacity(0.4) }
+                    if st.tunnel == .connected { return style.positive }
+                    if st.isDrivable { return style.positive }
+                    if st.installed { return style.caution }
+                    return style.secondaryText.opacity(0.4)
+                }()
+                let subtitle: String = {
+                    guard let st else { return "Checking…" }
+                    if !st.installed { return "Not installed" }
+                    if kind == .surfshark { return "Direct check" }
+                    if st.tunnel == .connected { return "Connected" }
+                    if st.loggedIn { return "Ready" }
+                    if st.detail.lowercased().contains("signing in") { return "Signing in" }
+                    return "Sign in"
+                }()
+
+                Button {
+                    guard !model.engine.isRunning else { return }
+                    model.providerKind = kind
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(dotColor)
+                                .frame(width: 7, height: 7)
+                            Text(kind.displayName)
+                                .font(.system(size: 11.5, weight: isSelected ? .bold : .semibold))
+                                .foregroundColor(style.text)
+                                .lineLimit(1)
+                        }
+                        HStack(spacing: 4) {
+                            Text(subtitle)
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundColor(isSelected ? style.accent : style.secondaryText)
+                                .lineLimit(1)
+                            if let ver = st?.appVersion, !ver.isEmpty {
+                                Text("v\(ver)")
+                                    .font(.system(size: 9.5, design: .monospaced))
+                                    .foregroundColor(style.secondaryText.opacity(0.85))
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(isSelected ? style.rowSelection : style.groupingBackground.opacity(0.65))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(isSelected ? style.accent.opacity(0.75) : style.border, lineWidth: isSelected ? 1.1 : 0.6)
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(model.engine.isRunning)
+                .help(st?.detail ?? kind.displayName)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var activeVPNSafetyNote: some View {
+        if let active = model.activeConnectedVPN {
+            if !model.providerManagesSystemTunnel {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.shield.fill")
+                        .font(.system(size: 11))
+                        .foregroundColor(style.positive)
+                    Text("\(active.kind.displayName) is connected — Surfshark direct check leaves it untouched.")
+                        .font(.system(size: 10.5))
+                        .foregroundColor(style.positive)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.shield.fill")
+                        .font(.system(size: 11))
+                        .foregroundColor(style.caution)
+                    Text("\(active.kind.displayName) is currently connected. Live tunnel sweeps on \(model.providerKind.displayName) temporarily switch your VPN; we will ask before starting.")
+                        .font(.system(size: 10.5))
+                        .foregroundColor(style.caution)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        } else if let advisory = model.status.advisory {
+            Text(advisory)
+                .font(.system(size: 10.5))
+                .foregroundColor(style.caution)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -599,7 +707,11 @@ struct RoutesView: View {
                     isEnabled: canRun,
                     help: runHelp
                 ) {
-                    model.startTest()
+                    if model.providerManagesSystemTunnel && model.activeConnectedVPN != nil {
+                        showLiveTunnelWarning = true
+                    } else {
+                        model.startTest()
+                    }
                 }
             }
         }
@@ -658,32 +770,17 @@ struct RoutesView: View {
 
     private var providerSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("Client")
-            Picker("", selection: $model.providerKind) {
-                ForEach(ProviderKind.allCases) { kind in
-                    Text(kind.displayName).tag(kind)
+            HStack {
+                sectionTitle("Detected VPN Clients")
+                Spacer()
+                if model.detectedClientsCount > 0 {
+                    Text("\(model.detectedClientsCount) installed")
+                        .font(style.smallFont)
+                        .foregroundColor(style.positive)
                 }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .disabled(model.engine.isRunning)
-
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(model.status.isDrivable ? style.positive : style.secondaryText.opacity(0.5))
-                    .frame(width: 7, height: 7)
-                Text(statusWording)
-                    .font(style.smallFont)
-                    .foregroundColor(style.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if let advisory = model.status.advisory {
-                Text(advisory)
-                    .font(style.smallFont)
-                    .foregroundColor(style.caution)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            detectedClientGrid
+            activeVPNSafetyNote
         }
     }
 

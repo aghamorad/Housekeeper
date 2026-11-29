@@ -47,6 +47,12 @@ enum RoutePaths {
         supportDirectory.appendingPathComponent("surfshark_clusters.json")
     }
 
+    /// Cached ExpressVPN region slugs so updates or brief daemon restarts
+    /// never leave the location picker blank.
+    static var cachedExpressRegions: URL {
+        supportDirectory.appendingPathComponent("expressvpn_regions.txt")
+    }
+
     static var bundledSurfsharkLocations: URL? {
         if let url = Bundle.main.url(forResource: "surfshark_clusters", withExtension: "json"),
            FileManager.default.fileExists(atPath: url.path) {

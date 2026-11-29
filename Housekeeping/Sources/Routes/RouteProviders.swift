@@ -1,5 +1,157 @@
+import AppKit
 import Foundation
 import Darwin
+
+// MARK: - Update-Resilient Client Discovery
+
+/// Locates installed macOS VPN apps, CLIs, versions, and bundled resources
+/// dynamically via LaunchServices, `/Applications`, `~/Applications`, bundle
+/// traversal, and `PATH` — so client updates that move a binary between
+/// `MacOS/`, `Helpers/`, or `Resources/`, rename an `.app`, or break a
+/// `/usr/local/bin` symlink never break Route Sweep.
+enum VPNClientLocator {
+
+    static func findApp(bundleIDs: [String], appNames: [String]) -> URL? {
+        let fm = FileManager.default
+
+        // 1. LaunchServices bundle ID lookup (survives moves and renames).
+        for bundleID in bundleIDs {
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID),
+               fm.fileExists(atPath: url.path) {
+                return url
+            }
+        }
+
+        // 2. Standard install roots.
+        let homeApps = (NSHomeDirectory() as NSString).appendingPathComponent("Applications")
+        let roots = ["/Applications", homeApps]
+        for root in roots {
+            for name in appNames {
+                let candidate = (root as NSString).appendingPathComponent("\(name).app")
+                if fm.fileExists(atPath: candidate) {
+                    return URL(fileURLWithPath: candidate)
+                }
+            }
+        }
+
+        // 3. Case-insensitive scan for renamed/versioned bundles (e.g. "Windscribe 2.app").
+        let loweredNames = appNames.map { $0.lowercased() }
+        for root in roots {
+            guard let items = try? fm.contentsOfDirectory(atPath: root) else { continue }
+            for item in items where item.lowercased().hasSuffix(".app") {
+                let stem = item.lowercased()
+                if loweredNames.contains(where: { stem.contains($0) }) {
+                    return URL(fileURLWithPath: (root as NSString).appendingPathComponent(item))
+                }
+            }
+        }
+
+        return nil
+    }
+
+    static func appVersion(at appURL: URL?) -> String? {
+        guard let appURL else { return nil }
+        let plistURL = appURL.appendingPathComponent("Contents/Info.plist")
+        guard let dict = NSDictionary(contentsOf: plistURL) else { return nil }
+        if let short = dict["CFBundleShortVersionString"] as? String, !short.isEmpty {
+            return short
+        }
+        if let build = dict["CFBundleVersion"] as? String, !build.isEmpty {
+            return build
+        }
+        return nil
+    }
+
+    /// Searches inside the app bundle first (`MacOS`, `Helpers`, `Resources`,
+    /// `SharedSupport`) using exact and fuzzy executable names, then falls back
+    /// to `PATH` and standard Homebrew/local bin folders.
+    static func findCLI(
+        in appURL: URL?,
+        exactNames: [String],
+        fuzzySubstrings: [String] = []
+    ) -> String? {
+        let fm = FileManager.default
+
+        if let appURL {
+            let subdirs = [
+                "Contents/MacOS",
+                "Contents/Helpers",
+                "Contents/Resources",
+                "Contents/SharedSupport",
+                "Contents/Library/Helpers",
+            ]
+            for subdir in subdirs {
+                let dirURL = appURL.appendingPathComponent(subdir, isDirectory: true)
+                for name in exactNames {
+                    let candidate = dirURL.appendingPathComponent(name).path
+                    if fm.isExecutableFile(atPath: candidate) {
+                        return candidate
+                    }
+                }
+            }
+            if !fuzzySubstrings.isEmpty {
+                for subdir in subdirs {
+                    let dirURL = appURL.appendingPathComponent(subdir, isDirectory: true)
+                    guard let items = try? fm.contentsOfDirectory(atPath: dirURL.path) else { continue }
+                    for item in items {
+                        let low = item.lowercased()
+                        guard fuzzySubstrings.allSatisfy({ low.contains($0) }) else { continue }
+                        let full = dirURL.appendingPathComponent(item).path
+                        var isDir: ObjCBool = false
+                        if fm.fileExists(atPath: full, isDirectory: &isDir),
+                           !isDir.boolValue,
+                           fm.isExecutableFile(atPath: full) {
+                            return full
+                        }
+                    }
+                }
+            }
+        }
+
+        for name in exactNames {
+            if let found = RouteProcess.which(name) { return found }
+            for binDir in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
+                let candidate = "\(binDir)/\(name)"
+                if fm.isExecutableFile(atPath: candidate) { return candidate }
+            }
+        }
+
+        return nil
+    }
+
+    /// Finds a data resource inside an app bundle even if an app update moves
+    /// it into a nested `.bundle` or subfolder under `Contents/Resources`.
+    static func findResourceFile(
+        in appURL: URL?,
+        preferredRelativePaths: [String],
+        matchingFileName: String
+    ) -> URL? {
+        guard let appURL else { return nil }
+        let fm = FileManager.default
+
+        for rel in preferredRelativePaths {
+            let candidate = appURL.appendingPathComponent(rel)
+            if fm.fileExists(atPath: candidate.path) {
+                return candidate
+            }
+        }
+
+        let resourcesURL = appURL.appendingPathComponent("Contents/Resources", isDirectory: true)
+        guard let enumerator = fm.enumerator(
+            at: resourcesURL,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else { return nil }
+
+        let targetLower = matchingFileName.lowercased()
+        for case let fileURL as URL in enumerator {
+            if fileURL.lastPathComponent.lowercased() == targetLower {
+                return fileURL
+            }
+        }
+        return nil
+    }
+}
 
 /// One VPN client, driven through its own CLI or direct server endpoint probe.
 ///
@@ -79,20 +231,45 @@ enum ProviderRegistry {
 
 enum CLIOutput {
 
-    /// Windscribe writes a JSON log record per line ahead of the real payload.
-    /// The payload is *also* embedded inside those records, escaped, so the
-    /// cleanest way to read it is to drop the records and keep what is left.
-    static func stripLogLines(_ text: String) -> String {
-        text.split(separator: "\n", omittingEmptySubsequences: false)
-            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("{") }
-            .joined(separator: "\n")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Strip ANSI colour/cursor escape codes from CLI output.
+    static func stripANSI(_ text: String) -> String {
+        text.replacingOccurrences(
+            of: #"\u{001B}\[[0-9;]*[A-Za-z]"#,
+            with: "",
+            options: .regularExpression
+        )
     }
 
-    /// Pull `Key: value` pairs out of a status block, case-insensitively.
+    /// Windscribe writes a JSON log record per line ahead of the real payload.
+    /// The payload is *also* embedded inside those records, escaped, so the
+    /// cleanest way to read it is to drop log-only JSON lines and keep the rest.
+    static func stripLogLines(_ text: String) -> String {
+        let clean = stripANSI(text)
+        let lines = clean.split(separator: "\n", omittingEmptySubsequences: false)
+        let nonJSON = lines.filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("{") }
+        let joined = nonJSON.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        // If the entire response *was* a single JSON object (e.g. a future CLI
+        // that outputs JSON natively), keep it intact for keyValuePairs to read.
+        return joined.isEmpty ? clean.trimmingCharacters(in: .whitespacesAndNewlines) : joined
+    }
+
+    /// Pull `Key: value` pairs out of either prose status blocks or a flat JSON
+    /// object, case-insensitively.
     static func keyValuePairs(_ text: String) -> [String: String] {
         var out: [String: String] = [:]
-        for raw in text.split(separator: "\n") {
+        let trimmed = stripANSI(text).trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if trimmed.hasPrefix("{"),
+           let data = trimmed.data(using: .utf8),
+           let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            for (k, v) in dict {
+                let key = k.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let value = String(describing: v).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !key.isEmpty && !value.isEmpty { out[key] = value }
+            }
+        }
+
+        for raw in trimmed.split(separator: "\n") {
             let line = raw.trimmingCharacters(in: .whitespaces)
             guard let colon = line.firstIndex(of: ":") else { continue }
             let key = line[line.startIndex..<colon]
@@ -103,6 +280,16 @@ enum CLIOutput {
             if !key.isEmpty && !value.isEmpty { out[key] = value }
         }
         return out
+    }
+
+    /// Extract the first valid IPv4 literal (e.g. `"213.195.12.13 (public)"` → `"213.195.12.13"`).
+    static func extractIPv4(_ text: String?) -> String? {
+        guard let text, !text.isEmpty else { return nil }
+        guard let range = text.range(
+            of: #"\b(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\b"#,
+            options: .regularExpression
+        ) else { return nil }
+        return String(text[range])
     }
 
     /// `"443, 587, 21"` → `[443, 587, 21]`
@@ -119,8 +306,14 @@ struct WindscribeProvider: VPNProvider {
     let kind: ProviderKind = .windscribe
     let displayName = "Windscribe"
 
+    private static let bundleIDs = [
+        "com.windscribe.client",
+        "com.windscribe.gui.macos",
+        "com.aaa.windscribe.gui",
+    ]
+
     /// Ports to offer if the client cannot be asked. Mirrors what
-    /// `windscribe-cli ports <protocol>` returns on v2.24.12.
+    /// `windscribe-cli ports <protocol>` returns on v2.24–2.25.
     private static let fallbackPorts: [String: [Int]] = [
         "wireguard": [443, 80, 53, 123, 1194, 65142],
         "ikev2": [500],
@@ -143,21 +336,22 @@ struct WindscribeProvider: VPNProvider {
 
     // MARK: - Locating the client
 
+    static func appURL() -> URL? {
+        VPNClientLocator.findApp(bundleIDs: bundleIDs, appNames: ["Windscribe"])
+    }
+
     static func cliPath() -> String? {
-        let candidates = [
-            "/Applications/Windscribe.app/Contents/MacOS/windscribe-cli",
-            "/Applications/Windscribe.app/Contents/Resources/windscribe-cli",
-        ]
-        for path in candidates where FileManager.default.isExecutableFile(atPath: path) {
-            return path
-        }
-        return RouteProcess.which("windscribe-cli")
+        VPNClientLocator.findCLI(
+            in: appURL(),
+            exactNames: ["windscribe-cli"],
+            fuzzySubstrings: ["windscribe", "cli"]
+        )
     }
 
     private func requireCLI() throws -> String {
         guard let path = Self.cliPath() else {
             throw RouteProcessError.launchFailed(
-                "windscribe-cli not found. Install the Windscribe client for macOS."
+                "windscribe-cli not found. Install or reopen the Windscribe client for macOS."
             )
         }
         return path
@@ -174,72 +368,128 @@ struct WindscribeProvider: VPNProvider {
     // MARK: - Status
 
     func probeStatus() async -> ProviderStatus {
-        guard let path = Self.cliPath() else { return .unavailable }
+        let bundle = Self.appURL()
+        let version = VPNClientLocator.appVersion(at: bundle)
+        guard let path = Self.cliPath() else {
+            if let bundle {
+                return ProviderStatus(
+                    cliPath: nil, installed: true, loggedIn: false,
+                    detail: "Windscribe app detected, but CLI helper was not found inside it.",
+                    advisory: "Open Windscribe once or reinstall it if a recent update moved windscribe-cli.",
+                    appVersion: version, appPath: bundle.path
+                )
+            }
+            return .unavailable
+        }
 
         let text: String
         do {
-            text = try await run(["status"], timeout: 20)
+            text = try await run(["status"], timeout: 15)
         } catch {
             return ProviderStatus(
                 cliPath: path, installed: true, loggedIn: false,
-                detail: "Client installed, but the app is not responding.",
-                advisory: "Open the Windscribe app and sign in, then refresh."
+                detail: "Installed, but the Windscribe app is not responding.",
+                advisory: "Open the Windscribe app and sign in, then press Refresh.",
+                appVersion: version, appPath: bundle?.path
             )
         }
 
         let fields = CLIOutput.keyValuePairs(text)
-        let login = fields["login"] ?? fields["login state"] ?? ""
-        let connect = fields["connection"] ?? fields["connect state"] ?? fields["status"] ?? "Unknown"
-        let internet = fields["internet"] ?? fields["internet connectivity"] ?? ""
-        let rawIP = fields["ip"] ?? fields["public ip"]
-        let ip = rawIP?.components(separatedBy: " ").first
+        let login = fields["login"] ?? fields["login state"] ?? fields["account"] ?? fields["auth"] ?? ""
+        let connect = fields["connection"] ?? fields["connect state"] ?? fields["status"] ?? fields["state"] ?? "Disconnected"
+        let internet = fields["internet"] ?? fields["internet connectivity"] ?? fields["network"] ?? ""
+        let rawIP = fields["ip"] ?? fields["public ip"] ?? fields["vpn ip"] ?? fields["external ip"]
+        let ip = CLIOutput.extractIPv4(rawIP)
 
-        let isLoggedIn = login.lowercased().contains("logged in")
-            || (text.lowercased().contains("logged in") && !text.lowercased().contains("not logged in"))
+        let loweredLogin = login.lowercased()
+        let loweredText = text.lowercased()
+        let isLoggingIn = loweredLogin.contains("logging in")
+        let isLoggedIn = !isLoggingIn && (
+            loweredLogin.contains("logged in")
+            || loweredLogin.contains("signed in")
+            || loweredLogin == "true"
+            || (loweredText.contains("logged in") && !loweredText.contains("not logged in"))
+        )
+
+        var detailParts: [String] = []
+        if isLoggingIn {
+            detailParts.append("Signing in")
+        } else {
+            detailParts.append(connect)
+        }
+        if !internet.isEmpty && internet.lowercased() != "available" {
+            detailParts.append("Internet: \(internet)")
+        }
+
+        let advisory: String? = isLoggedIn
+            ? nil
+            : (isLoggingIn
+               ? "Windscribe is still signing in. Finish signing in inside the Windscribe app, then press Refresh."
+               : "Sign in inside the Windscribe app to test live Windscribe tunnels.")
 
         return ProviderStatus(
             cliPath: path,
             installed: true,
             loggedIn: isLoggedIn,
-            detail: [connect, internet.isEmpty ? nil : internet]
-                .compactMap { $0 }
-                .joined(separator: " · "),
+            detail: detailParts.joined(separator: " · "),
             tunnel: TunnelState.parse(connect),
-            publicIP: ip
+            publicIP: ip,
+            advisory: advisory,
+            appVersion: version,
+            appPath: bundle?.path
         )
     }
 
     func tunnelState() async -> TunnelState {
         guard let text = try? await run(["status"], timeout: 15) else { return .unknown }
         let fields = CLIOutput.keyValuePairs(text)
-        let connect = fields["connection"] ?? fields["connect state"] ?? fields["status"] ?? ""
+        let connect = fields["connection"] ?? fields["connect state"] ?? fields["status"] ?? fields["state"] ?? ""
         return TunnelState.parse(connect)
     }
 
     func publicIP() async -> String? {
         guard let text = try? await run(["status"], timeout: 15) else { return nil }
         let fields = CLIOutput.keyValuePairs(text)
-        let rawIP = fields["ip"] ?? fields["public ip"]
-        let ip = rawIP?.components(separatedBy: " ").first
-        return (ip?.isEmpty == false && ip?.lowercased() != "unknown") ? ip : nil
+        let rawIP = fields["ip"] ?? fields["public ip"] ?? fields["vpn ip"] ?? fields["external ip"]
+        return CLIOutput.extractIPv4(rawIP)
     }
 
     // MARK: - Protocols
 
     func protocolOptions() async -> [ProtocolOption] {
         let available = Self.cliPath() != nil
-        var options: [ProtocolOption] = []
 
-        for proto in Self.protocolOrder {
+        // Discover any newly added CLI protocols from `windscribe-cli ports --help`
+        // so Windscribe updates that introduce protocols keep working automatically.
+        var order = Self.protocolOrder
+        if available, let help = try? await run(["ports", "--help"], timeout: 8) {
+            for raw in help.split(separator: "\n") {
+                let line = raw.trimmingCharacters(in: .whitespaces)
+                if line.lowercased().hasPrefix("protocol ") {
+                    let rest = line.dropFirst("protocol".count)
+                    let tokens = rest
+                        .lowercased()
+                        .split(whereSeparator: { $0 == "," || $0.isWhitespace })
+                        .map(String.init)
+                        .filter { !$0.isEmpty && $0.allSatisfy({ $0.isLetter || $0.isNumber }) }
+                    for token in tokens where !order.contains(token) {
+                        order.append(token)
+                    }
+                }
+            }
+        }
+
+        var options: [ProtocolOption] = []
+        for proto in order {
             var ports = Self.fallbackPorts[proto] ?? []
-            if available, let text = try? await run(["ports", proto], timeout: 15) {
+            if available, let text = try? await run(["ports", proto], timeout: 10) {
                 let live = CLIOutput.parseIntList(text)
                 if !live.isEmpty { ports = live }
             }
             options.append(ProtocolOption(
                 id: proto,
                 title: Self.prettyName(proto),
-                note: Self.protocolNotes[proto] ?? "",
+                note: Self.protocolNotes[proto] ?? "Protocol reported directly by your installed Windscribe client.",
                 ports: ports
             ))
         }
@@ -254,15 +504,17 @@ struct WindscribeProvider: VPNProvider {
         case "tcp": return "TCP"
         case "stealth": return "Stealth"
         case "wstunnel": return "WStunnel"
+        case "amneziawg": return "AmneziaWG"
         default: return proto.capitalized
         }
     }
 
     // MARK: - Locations
 
-    /// Windscribe's own `locations` command returns an empty payload, so the
-    /// list comes from the bundled file — the same dataset the public status
-    /// endpoint serves — with a user refresh layered over it.
+    /// Prefers the rich `WebsiteStatus` JSON (carries exact ISO country codes
+    /// and continents), then falls back to Windscribe's live `windscribe-cli
+    /// locations` command (added/restored in Windscribe 2.25+) so an API
+    /// schema change never leaves the picker empty.
     func loadLocations() async -> [VPNLocation] {
         if FileManager.default.fileExists(atPath: RoutePaths.cachedLocations.path) {
             let locs = Self.parseLocations(at: RoutePaths.cachedLocations)
@@ -275,10 +527,68 @@ struct WindscribeProvider: VPNProvider {
                 return locs
             }
         }
+        if let cliLocs = await Self.loadLocationsFromCLI(), !cliLocs.isEmpty {
+            return cliLocs
+        }
         if let count = try? await Self.refreshLocations(), count > 0 {
             return Self.parseLocations(at: RoutePaths.cachedLocations)
         }
         return []
+    }
+
+    /// Parses live `windscribe-cli locations` output (v2.25+), e.g.:
+    /// `US Central - Atlanta - Magic City (10 Gbps)`
+    /// `Germany - Frankfurt - Castle (10 Gbps)`
+    static func loadLocationsFromCLI() async -> [VPNLocation]? {
+        guard let cli = cliPath(),
+              let output = try? await RouteProcess.run(cli, ["locations"], timeout: 12),
+              !output.timedOut else {
+            return nil
+        }
+        let cleaned = CLIOutput.stripLogLines(output.stdout)
+        var out: [VPNLocation] = []
+        for raw in cleaned.split(separator: "\n") {
+            var line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty else { continue }
+            let low = line.lowercased()
+            if low.hasPrefix("best location") || low.hasPrefix("error") || low.hasPrefix("usage") {
+                continue
+            }
+            // Strip trailing bandwidth tag like `(10 Gbps)`
+            if let paren = line.range(of: #"\s*\([^)]*\)\s*$"#, options: .regularExpression) {
+                line = String(line[..<paren.lowerBound]).trimmingCharacters(in: .whitespaces)
+            }
+            let parts = line.components(separatedBy: " - ")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+            guard parts.count >= 2 else { continue }
+
+            let rawCountry = parts[0]
+            let country: String
+            let code: String
+            if rawCountry.hasPrefix("US ") || rawCountry == "US" {
+                country = "United States"; code = "US"
+            } else if rawCountry.hasPrefix("Canada") {
+                country = "Canada"; code = "CA"
+            } else if rawCountry == "UK" || rawCountry == "United Kingdom" {
+                country = "United Kingdom"; code = "GB"
+            } else {
+                country = rawCountry
+                code = ""
+            }
+            let city = parts[1]
+            let node = parts.count >= 3 ? parts.dropFirst(2).joined(separator: " - ") : ""
+            out.append(VPNLocation(
+                id: "cli|\(country)|\(city)|\(node)",
+                city: city,
+                node: node,
+                country: country,
+                countryCode: code,
+                continent: "",
+                isPremium: false
+            ))
+        }
+        return out.isEmpty ? nil : out.sorted { ($0.country, $0.city, $0.node) < ($1.country, $1.city, $1.node) }
     }
 
     static func parseLocations(at url: URL) -> [VPNLocation] {
@@ -362,8 +672,13 @@ struct WindscribeProvider: VPNProvider {
     func beginConnect(_ target: RouteTarget) async throws {
         let route = target.port.map { "\(target.proto):\($0)" } ?? target.proto
         // -n returns as soon as the request is accepted, so the engine owns
-        // the deadline and can time the transition itself.
-        let text = try await run(["connect", "-n", target.identifier, route], timeout: 25)
+        // the deadline and can time the transition itself. If a future
+        // Windscribe CLI update removes `-n`, fall back cleanly without `-n`.
+        var text = try await run(["connect", "-n", target.identifier, route], timeout: 25)
+        let lowered = text.lowercased()
+        if lowered.contains("unknown flag") || lowered.contains("unrecognized") || lowered.contains("usage:") {
+            text = try await run(["connect", target.identifier, route], timeout: 25)
+        }
         if let failure = Self.failureMessage(in: text) {
             throw RouteProcessError.launchFailed(failure)
         }
@@ -415,14 +730,30 @@ struct SurfsharkProvider: VPNProvider {
          "Tests DNS resolution, ICMP latency/packet loss, and UDP reachability to each Surfshark server."),
     ]
 
+    private static let bundleIDs = [
+        "com.surfshark.vpnclient.macos.direct",
+        "com.surfshark.vpnclient.macos",
+        "com.surfshark.vpnclient",
+    ]
+
     private static let appClustersPath = "/Applications/Surfshark.app/Contents/Resources/clusters.json"
 
     // MARK: - Locating the client
 
+    static func appURL() -> URL? {
+        VPNClientLocator.findApp(bundleIDs: bundleIDs, appNames: ["Surfshark"])
+    }
+
+    static func appClustersURL() -> URL? {
+        VPNClientLocator.findResourceFile(
+            in: appURL(),
+            preferredRelativePaths: ["Contents/Resources/clusters.json"],
+            matchingFileName: "clusters.json"
+        )
+    }
+
     static func cliPath() -> String? {
-        if FileManager.default.fileExists(atPath: "/Applications/Surfshark.app") {
-            return "/Applications/Surfshark.app"
-        }
+        if let app = appURL() { return app.path }
         if let found = RouteProcess.which("surfshark") { return found }
         return nil
     }
@@ -430,16 +761,18 @@ struct SurfsharkProvider: VPNProvider {
     // MARK: - Status
 
     func probeStatus() async -> ProviderStatus {
-        let appInstalled = Self.cliPath() != nil
+        let bundle = Self.appURL()
+        let version = VPNClientLocator.appVersion(at: bundle)
+        let appInstalled = bundle != nil || Self.cliPath() != nil
         let tunnel = await tunnelState()
 
         let detail: String
         if !appInstalled {
-            detail = "Surfshark.app not in /Applications · Direct server check still available"
+            detail = "App not found · Direct server check still works"
         } else if tunnel == .connected {
-            detail = "Connected · Direct server check (leaves your active VPN untouched)"
+            detail = "Connected · Direct check (keeps active VPN)"
         } else {
-            detail = "Ready · Direct server check (leaves your active VPN untouched)"
+            detail = "Detected · Direct check (keeps active VPN)"
         }
 
         return ProviderStatus(
@@ -449,7 +782,9 @@ struct SurfsharkProvider: VPNProvider {
             detail: detail,
             tunnel: tunnel,
             publicIP: nil,
-            advisory: nil
+            advisory: nil,
+            appVersion: version,
+            appPath: bundle?.path
         )
     }
 
@@ -487,9 +822,9 @@ struct SurfsharkProvider: VPNProvider {
             let locs = Self.parseClusters(at: RoutePaths.cachedSurfsharkLocations)
             if !locs.isEmpty { return locs }
         }
-        // 2. Prefer live clusters.json from the installed Surfshark.app bundle.
-        let appClustersURL = URL(fileURLWithPath: Self.appClustersPath)
-        if FileManager.default.fileExists(atPath: appClustersURL.path) {
+        // 2. Prefer live clusters.json from the installed Surfshark.app bundle
+        //    (located dynamically even if an update moves it).
+        if let appClustersURL = Self.appClustersURL() {
             let locs = Self.parseClusters(at: appClustersURL)
             if !locs.isEmpty { return locs }
         }
@@ -522,8 +857,7 @@ struct SurfsharkProvider: VPNProvider {
         }
 
         // Offline / blocked fallback: re-sync from installed Surfshark.app bundle.
-        let appURL = URL(fileURLWithPath: Self.appClustersPath)
-        if FileManager.default.fileExists(atPath: appURL.path),
+        if let appURL = appClustersURL(),
            let data = try? Data(contentsOf: appURL),
            !parseClusters(at: appURL).isEmpty {
             try? data.write(to: RoutePaths.cachedSurfsharkLocations, options: .atomic)
@@ -542,10 +876,14 @@ struct SurfsharkProvider: VPNProvider {
 
         var out: [VPNLocation] = []
         for cluster in json {
-            let country = (cluster["country"] as? String)?.trimmingCharacters(in: .whitespaces) ?? "Unknown"
-            let countryCode = (cluster["countryCode"] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
-            let location = (cluster["location"] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
-            let connectionName = (cluster["connectionName"] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
+            let country = ((cluster["country"] ?? cluster["countryName"]) as? String)?
+                .trimmingCharacters(in: .whitespaces) ?? "Unknown"
+            let countryCode = ((cluster["countryCode"] ?? cluster["code"]) as? String)?
+                .trimmingCharacters(in: .whitespaces) ?? ""
+            let location = ((cluster["location"] ?? cluster["city"]) as? String)?
+                .trimmingCharacters(in: .whitespaces) ?? ""
+            let connectionName = ((cluster["connectionName"] ?? cluster["hostname"] ?? cluster["host"] ?? cluster["domain"]) as? String)?
+                .trimmingCharacters(in: .whitespaces) ?? ""
             let region = (cluster["region"] as? String) ?? ""
 
             guard !country.isEmpty, !connectionName.isEmpty else { continue }
@@ -813,6 +1151,11 @@ struct ExpressVPNProvider: VPNProvider {
     let kind: ProviderKind = .expressvpn
     let displayName = "ExpressVPN"
 
+    private static let bundleIDs = [
+        "com.express.vpn",
+        "com.expressvpn.ExpressVPN",
+    ]
+
     /// `auto` is deliberately absent. It picks a protocol per network, which
     /// makes the protocol column meaningless in a run.
     private static let protocols: [(id: String, title: String, note: String)] = [
@@ -828,22 +1171,22 @@ struct ExpressVPNProvider: VPNProvider {
 
     // MARK: - Locating the client
 
+    static func appURL() -> URL? {
+        VPNClientLocator.findApp(bundleIDs: bundleIDs, appNames: ["ExpressVPN"])
+    }
+
     static func cliPath() -> String? {
-        if FileManager.default.isExecutableFile(atPath: "/Applications/ExpressVPN.app/Contents/MacOS/expressvpnctl") {
-            return "/Applications/ExpressVPN.app/Contents/MacOS/expressvpnctl"
-        }
-        if let found = RouteProcess.which("expressvpnctl") { return found }
-        for path in ["/usr/local/bin/expressvpnctl", "/opt/homebrew/bin/expressvpnctl"]
-        where FileManager.default.isExecutableFile(atPath: path) {
-            return path
-        }
-        return nil
+        VPNClientLocator.findCLI(
+            in: appURL(),
+            exactNames: ["expressvpnctl", "expressvpn"],
+            fuzzySubstrings: ["expressvpn", "ctl"]
+        )
     }
 
     private func requireCLI() throws -> String {
         guard let path = Self.cliPath() else {
             throw RouteProcessError.launchFailed(
-                "expressvpnctl not found. Install the ExpressVPN client for macOS."
+                "expressvpnctl not found. Install or reopen the ExpressVPN client for macOS."
             )
         }
         return path
@@ -877,10 +1220,14 @@ struct ExpressVPNProvider: VPNProvider {
         if output.timedOut {
             throw RouteProcessError.timedOut(timeout)
         }
-        let text = (output.stdout + "\n" + output.stderr)
+        let text = CLIOutput.stripANSI(output.stdout + "\n" + output.stderr)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard output.exitCode == 0 else {
-            throw RouteProcessError.launchFailed("ExpressVPN could not complete the command. Open its app and check the connection.")
+            let firstLine = text.split(separator: "\n").first.map(String.init) ?? ""
+            let msg = firstLine.isEmpty
+                ? "ExpressVPN could not complete the command. Open its app and check the connection."
+                : firstLine
+            throw RouteProcessError.launchFailed(msg)
         }
         let lowered = text.lowercased()
         if lowered.contains("gui client must be running")
@@ -898,27 +1245,73 @@ struct ExpressVPNProvider: VPNProvider {
     // MARK: - Status
 
     func probeStatus() async -> ProviderStatus {
-        guard let path = Self.cliPath() ?? (ExpressVPNMCPSettings.endpoint() != nil ? "ExpressVPN MCP" : nil) else { return .unavailable }
+        let bundle = Self.appURL()
+        let version = VPNClientLocator.appVersion(at: bundle)
+        let cli = Self.cliPath() ?? (ExpressVPNMCPSettings.endpoint() != nil ? "ExpressVPN MCP" : nil)
+        guard let path = cli else {
+            if let bundle {
+                return ProviderStatus(
+                    cliPath: nil, installed: true, loggedIn: false,
+                    detail: "ExpressVPN app detected, but expressvpnctl was not found.",
+                    advisory: "Open ExpressVPN once or update to the latest macOS release.",
+                    appVersion: version, appPath: bundle.path
+                )
+            }
+            return .unavailable
+        }
 
         let text: String
         do {
-            text = try await run(["status"], timeout: 25)
+            text = try await run(["status"], timeout: 15)
         } catch {
             return ProviderStatus(
                 cliPath: path, installed: true, loggedIn: false,
                 detail: "Installed, but the background service is not answering.",
                 advisory: ExpressVPNMCPSettings.endpoint() != nil
                     ? "MCP is configured but not answering. Check ExpressVPN’s MCP settings or choose Use CLI in Housekeeping."
-                    : Self.daemonAdvisory
+                    : Self.daemonAdvisory,
+                appVersion: version, appPath: bundle?.path
             )
         }
 
         let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-        let state = lines.first { !$0.isEmpty } ?? "Unknown"
+        let firstLine = lines.first { !$0.isEmpty } ?? "Unknown"
         let fields = CLIOutput.keyValuePairs(text)
-        let location = fields["location"]
 
-        let protocolName = (try? await run(["get", "protocol"], timeout: 15)) ?? ""
+        // ExpressVPN 14.x prints `Connected to usa-washington-dc` on line 1
+        // and `Protocol in use: LightwayUdp` rather than `Location:`.
+        var location = fields["location"] ?? fields["region"]
+        if location == nil, firstLine.lowercased().hasPrefix("connected to ") {
+            let slug = String(firstLine.dropFirst("connected to ".count))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !slug.isEmpty { location = slug }
+        }
+
+        let stateLabel: String
+        let tunnel = TunnelState.parse(firstLine)
+        switch tunnel {
+        case .connected: stateLabel = "Connected"
+        case .disconnected: stateLabel = "Disconnected"
+        case .connecting: stateLabel = "Connecting"
+        case .disconnecting: stateLabel = "Disconnecting"
+        case .unknown: stateLabel = firstLine
+        }
+
+        let statusProto = fields["protocol in use"] ?? fields["protocol"]
+        let rawProto: String
+        if let statusProto, !statusProto.isEmpty {
+            rawProto = statusProto
+        } else {
+            rawProto = (try? await run(["get", "protocol"], timeout: 10)) ?? ""
+        }
+
+        let vpnIPRaw = try? await run(["get", "vpnip"], timeout: 8)
+        let vpnIP = CLIOutput.extractIPv4(vpnIPRaw)
+
+        let transport = ExpressVPNMCPSettings.endpoint() != nil ? "MCP" : nil
+        let detail = [transport, stateLabel, location, rawProto.isEmpty ? nil : rawProto.lowercased()]
+            .compactMap { $0 }
+            .joined(separator: " · ")
 
         return ProviderStatus(
             cliPath: path,
@@ -926,45 +1319,94 @@ struct ExpressVPNProvider: VPNProvider {
             // `status` does not report login, but a daemon that answers is a
             // daemon with an activated account behind it.
             loggedIn: true,
-            detail: [ExpressVPNMCPSettings.endpoint() != nil ? "MCP" : "CLI", state, location, protocolName.isEmpty ? nil : protocolName.lowercased()]
-                .compactMap { $0 }
-                .joined(separator: " · "),
-            tunnel: TunnelState.parse(state),
-            publicIP: (try? await run(["get", "vpnip"], timeout: 12)) ?? nil,
-            advisory: nil
+            detail: detail,
+            tunnel: tunnel,
+            publicIP: vpnIP,
+            advisory: nil,
+            appVersion: version,
+            appPath: bundle?.path
         )
     }
 
     func tunnelState() async -> TunnelState {
-        guard let text = try? await run(["get", "connectionstate"], timeout: 15) else {
-            return .unknown
+        if let text = try? await run(["get", "connectionstate"], timeout: 12) {
+            return TunnelState.parse(text)
         }
-        return TunnelState.parse(text)
+        if let text = try? await run(["status"], timeout: 12),
+           let first = text.split(separator: "\n").first {
+            return TunnelState.parse(String(first))
+        }
+        return .unknown
     }
 
     func publicIP() async -> String? {
-        guard let text = try? await run(["get", "vpnip"], timeout: 15) else { return nil }
-        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return value.isEmpty || value.lowercased() == "unknown" ? nil : value
+        guard let text = try? await run(["get", "vpnip"], timeout: 12) else { return nil }
+        return CLIOutput.extractIPv4(text)
     }
 
     // MARK: - Protocols
 
     func protocolOptions() async -> [ProtocolOption] {
-        Self.protocols.map {
+        var list = Self.protocols.map {
             ProtocolOption(id: $0.id, title: $0.title, note: $0.note, ports: [])
         }
+        // Dynamically inspect `expressvpnctl --help` so any new protocol added
+        // by a future ExpressVPN update (e.g. `amneziawg`) appears automatically.
+        if ExpressVPNMCPSettings.endpoint() == nil,
+           let help = try? await run(["--help"], timeout: 8) {
+            var captureNext = false
+            for raw in help.split(separator: "\n") {
+                let line = raw.trimmingCharacters(in: .whitespaces).lowercased()
+                if line.hasPrefix("- protocol ") {
+                    captureNext = true
+                    continue
+                }
+                if captureNext {
+                    captureNext = false
+                    if line.hasPrefix("values:") {
+                        let vals = line.dropFirst("values:".count)
+                            .split(whereSeparator: { $0 == "," || $0.isWhitespace })
+                            .map(String.init)
+                            .filter { !$0.isEmpty && $0 != "auto" && $0.allSatisfy({ $0.isLetter || $0.isNumber }) }
+                        for v in vals where !list.contains(where: { $0.id == v }) {
+                            list.append(ProtocolOption(
+                                id: v,
+                                title: v == "amneziawg" ? "AmneziaWG" : v.capitalized,
+                                note: "Protocol reported by your installed ExpressVPN client.",
+                                ports: []
+                            ))
+                        }
+                    }
+                }
+            }
+        }
+        return list
     }
 
     // MARK: - Locations
 
     func loadLocations() async -> [VPNLocation] {
-        guard let text = try? await run(["get", "regions"], timeout: 25) else { return [] }
-        return text.split(separator: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && $0.lowercased() != "smart" }
-            .map { Self.describe(region: $0) }
-            .sorted { ($0.country, $0.city, $0.node) < ($1.country, $1.city, $1.node) }
+        let rawText: String
+        if let live = try? await run(["get", "regions"], timeout: 20), !live.isEmpty {
+            try? live.write(to: RoutePaths.cachedExpressRegions, atomically: true, encoding: .utf8)
+            rawText = live
+        } else if let cached = try? String(contentsOf: RoutePaths.cachedExpressRegions, encoding: .utf8), !cached.isEmpty {
+            rawText = cached
+        } else {
+            return []
+        }
+
+        var seen = Set<String>()
+        var out: [VPNLocation] = []
+        for raw in rawText.split(separator: "\n") {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            // Tolerate future CLI versions that print extra columns after the slug.
+            let slug = trimmed.split(whereSeparator: { $0.isWhitespace }).first.map(String.init) ?? trimmed
+            guard !slug.isEmpty, slug.lowercased() != "smart", seen.insert(slug).inserted else { continue }
+            out.append(Self.describe(region: slug))
+        }
+        return out.sorted { ($0.country, $0.city, $0.node) < ($1.country, $1.city, $1.node) }
     }
 
     /// ExpressVPN names regions as slugs — `germany-frankfurt-1`, `uk-london`,

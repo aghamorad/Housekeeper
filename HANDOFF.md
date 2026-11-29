@@ -1,3 +1,33 @@
+## 2026-11-29 — Housekeeper 0.38.5 (81): Update-Resilient Multi-VPN Route Sweep (Windscribe 2.25.8, Surfshark 4.31.0, ExpressVPN 14.3.1) & Active-VPN Protection Guard
+
+**What changed:**
+1. **Update-Resilient VPN Discovery (`Routes/RouteProviders.swift` `VPNClientLocator`):**
+   - Locates installed VPN apps dynamically via macOS LaunchServices (`NSWorkspace.shared.urlForApplication(withBundleIdentifier:)`) + `/Applications` & `~/Applications` fallback, reads live `CFBundleShortVersionString` (`Windscribe 2.25.8`, `Surfshark 4.31.0`, `ExpressVPN 14.3.1`), searches inside `Contents/{MacOS,Helpers,Resources,SharedSupport,Library/Helpers}` with exact + fuzzy CLI matching, and recursively finds `clusters.json` even if an app update moves binaries or resources.
+2. **Update-Proof Schema Parsing & Dynamic Discovery (`Routes/RouteProviders.swift`, `Routes/RouteLog.swift`, `Routes/RouteModels.swift`):**
+   - `CLIOutput` strips ANSI + JSON log lines, parses both `Key: Value` prose and JSON objects, and extracts clean IPv4 literals (`extractIPv4`).
+   - **Windscribe:** Supports both `2.24.x` (`Login state:` / `Connect state:` / `Public IP:`) and `2.25.8+` (`Login:` / `Connection:` / `IP:`) status schemas, dynamically discovers protocols from `windscribe-cli ports --help`, adds live `windscribe-cli locations` fallback (`200` locations), and falls back gracefully if a future update removes `-n` from `connect`.
+   - **ExpressVPN:** Parses `14.3.1+` `"Connected to <region>"` & `"Protocol in use: ..."` cleanly, dynamically discovers protocols from `expressvpnctl --help`, and caches `get regions` to `expressvpn_regions.txt`.
+   - **Surfshark:** Dynamic bundle `clusters.json` locator + schema-tolerant JSON key matching (`connectionName`/`hostname`/`host`/`domain`), keeping `managesSystemTunnel = false` (100% direct non-destructive probes).
+3. **Live Multi-Client Detection UI & Active-VPN Safety Guard (`Routes/RoutesModel.swift`, `UI/RoutesView.swift`):**
+   - Probes all 3 VPN clients concurrently (100% read-only) so **Windscribe**, **Surfshark**, and **ExpressVPN** all appear side-by-side with live status dots, versions, and readiness badges.
+   - Detects any currently connected VPN (`activeConnectedVPN`), defaults to zero-disconnect Surfshark Direct Check when a VPN is already active, removes redundant opaque `HousekeepingBackdrop` inside `RoutesView`, and asks for explicit confirmation before running a tunnel-switching sweep while a VPN is live.
+
+## 2026-11-29 — Housekeeper 0.38.4 (80, `bcbec0f`): Hovering Two-Sheet Maroon Liquid Glass, Zero Grey Titlebar Strip, Control-Center Floating Menu Bar Panel & Full Screen Verified
+
+**What changed (0.38.2 → 0.38.4):**
+1. **True Hovering Two-Sheet Maroon Liquid Glass Window (`HousekeepingApp.swift`, `AppDelegate.swift`, `UI/ContentView.swift`, `UI/RetroStyles.swift`, `UI/ModernChrome.swift`):**
+   - Configured the main `NSWindow` to be transparent (`isOpaque = false`, `backgroundColor = .clear`, `hasShadow = false` while windowed; opaque rich maroon in Full Screen via `willEnterFullScreenNotification`/`didExitFullScreenNotification`) with two separated `28pt` continuous rounded maroon Liquid Glass sheets (`LiquidGlassGroup(spacing: 14)`) hovering side-by-side over the desktop wallpaper — **zero** solid outer box behind them.
+   - Eliminated the `28px` opaque grey top titlebar bridge by using `.windowStyle(.hiddenTitleBar)` + `AppDelegate.clearTitlebarChrome(in:)` while preserving **100% working native macOS Full Screen** (`AXFullScreenButton` verified `present = true, enabled = true` via System Events) via delayed `.titled`/`.fullSizeContentView`/`.fullScreenPrimary`/`zoomButton.isEnabled = true` re-assertion and an integrated Full Screen toggle inside the workspace sheet header.
+2. **Hovering Control-Center Maroon Liquid Glass Menu Bar Panel (`MenuBar/StatusItemController.swift`, `MenuBar/MenuBarPanel.swift`):**
+   - Replaced the opaque `NSPopover` box with a transparent borderless `FloatingGlassPanel: NSPanel` (`isOpaque = false`, `backgroundColor = .clear`, `hasShadow = false`, global outside-click & Escape dismiss) so `24–26pt` glass modules, `20pt` tiles, and `Capsule()` bars hover directly over the wallpaper.
+3. **Verified:**
+   - `./script/typecheck.sh` (`-warnings-as-errors`): PASS
+   - `./script/test_safety.sh`: 381 assertions PASS
+   - `python3 script/test_background_mcp.py`: 85 assertions PASS
+   - Visually inspected live `housekeeper_0384_main.png` (zero grey strip, zero outer frame, crisp maroon glass, traffic lights cleanly inside sidebar) & `menubar_0382.png`; live idle CPU **`0.0%`**, RAM **`240 MB`**.
+   - Universal `dist/Housekeeper-macOS-universal.zip` built (`52` universal Mach-O files, SHA256 `68644cd75f7ccf1677127afc4c8d50e40aaeedb30c992187a02031addad3a385`), installed in `/Applications/Housekeeper.app`, and `bcbec0f` pushed to `origin/main`.
+   - **GitHub Release `v0.38.4` intentionally held** per Morad's request until his additional items/requests are reviewed and included.
+
 ## 2026-11-29 — Housekeeper 0.38.2 (78): Seamless Edge-to-Edge Maroon Liquid Glass, Native Full Screen Restored & Runtime Dock Icon White-Box Fix
 
 **What changed:**

@@ -18,14 +18,33 @@ final class RoutesModel: ObservableObject {
 
     // MARK: - Provider
 
-    @Published var providerKind: ProviderKind = .windscribe {
+    @Published var providerKind: ProviderKind = .surfshark {
         didSet {
             guard providerKind != oldValue else { return }
             resetForProviderChange()
         }
     }
     @Published private(set) var status: ProviderStatus = .unavailable
+    @Published private(set) var providerStatuses: [ProviderKind: ProviderStatus] = [:]
     @Published private(set) var isRefreshing = false
+
+    var providerManagesSystemTunnel: Bool { provider.managesSystemTunnel }
+
+    /// The first detected VPN client currently holding an active tunnel, if any
+    /// (e.g. ExpressVPN connected to `usa-washington-dc`). Used to protect the
+    /// user's live connection before running a tunnel-switching sweep.
+    var activeConnectedVPN: (kind: ProviderKind, status: ProviderStatus)? {
+        for kind in ProviderKind.allCases {
+            if let st = providerStatuses[kind], st.tunnel == .connected {
+                return (kind, st)
+            }
+        }
+        return nil
+    }
+
+    var detectedClientsCount: Int {
+        ProviderKind.allCases.filter { providerStatuses[$0]?.installed == true }.count
+    }
 
     // MARK: - Where the traffic can come out
 
@@ -112,6 +131,7 @@ final class RoutesModel: ObservableObject {
 
     private var provider: any VPNProvider { ProviderRegistry.provider(for: providerKind) }
     private var hasLoaded = false
+    private var hasAutoSelectedProvider = false
 
     /// The engine is a second object, and the screen reads its progress on every
     /// frame. Nothing forwards an engine change to this model by default, so a
@@ -133,12 +153,64 @@ final class RoutesModel: ObservableObject {
         await refreshAll()
     }
 
+    /// Probes every supported VPN client concurrently (read-only; never touches
+    /// or disconnects any active tunnel) so the UI displays live detection
+    /// badges for Windscribe, Surfshark, and ExpressVPN simultaneously.
+    func probeAllProviders() async {
+        let probed: [(ProviderKind, ProviderStatus)] = await withTaskGroup(
+            of: (ProviderKind, ProviderStatus).self
+        ) { group in
+            for p in ProviderRegistry.all {
+                group.addTask {
+                    let st = await p.probeStatus()
+                    return (p.kind, st)
+                }
+            }
+            var pairs: [(ProviderKind, ProviderStatus)] = []
+            for await pair in group {
+                pairs.append(pair)
+            }
+            return pairs
+        }
+        var map = providerStatuses
+        for (k, st) in probed {
+            map[k] = st
+        }
+        providerStatuses = map
+    }
+
     func refreshAll() async {
         isRefreshing = true
         defer { isRefreshing = false }
 
+        await probeAllProviders()
+
+        // On first open, pick the safest ready client automatically:
+        // if any VPN is actively connected, keep Surfshark (direct check, zero
+        // disconnects) selected; otherwise prefer the first installed ready client.
+        if !hasAutoSelectedProvider {
+            hasAutoSelectedProvider = true
+            if activeConnectedVPN != nil {
+                if providerKind != .surfshark {
+                    providerKind = .surfshark
+                    return
+                }
+            } else if providerStatuses[providerKind]?.isDrivable != true {
+                if let best = ProviderKind.allCases.first(where: { providerStatuses[$0]?.isDrivable == true }) {
+                    if providerKind != best {
+                        providerKind = best
+                        return
+                    }
+                }
+            }
+        }
+
         let active = provider
-        status = await active.probeStatus()
+        if let cachedStatus = providerStatuses[active.kind] {
+            status = cachedStatus
+        } else {
+            status = await active.probeStatus()
+        }
         locations = await active.loadLocations()
         protocols = await active.protocolOptions()
 
@@ -154,6 +226,8 @@ final class RoutesModel: ObservableObject {
             banner = "No server list came back from \(active.displayName)."
         } else if !status.installed {
             banner = status.detail
+        } else {
+            banner = nil
         }
 
         // A simple-mode preset applied before the protocol list arrived would
