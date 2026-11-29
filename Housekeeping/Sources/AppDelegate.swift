@@ -31,24 +31,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Load rules
         RuleEngine.shared.loadRules()
 
-        // The octopus belongs to the app, not to the window: it goes up here, at
-        // launch, so it is in the menu bar whether or not a window is open — which
-        // is the point of having it there at all.
-        enforceDefinitiveAppIcon()
+        // Do NOT assign `NSApp.applicationIconImage` at runtime: on macOS 26/27
+        // setting a dynamic NSImage bypasses the Liquid Glass bundle icon pipeline
+        // and puts the Dock icon inside a white squircle-jail box.
         StatusItemController.shared.install()
         DockVisibility.applySavedPreference()
-    }
-
-    private func enforceDefinitiveAppIcon() {
-        if let icnsURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
-           let img = NSImage(contentsOf: icnsURL) {
-            NSApp.applicationIconImage = img
-            return
-        }
-        if let pngURL = Bundle.main.url(forResource: "AppIcon", withExtension: "png"),
-           let img = NSImage(contentsOf: pngURL) {
-            NSApp.applicationIconImage = img
-        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -79,13 +66,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         for window in NSApp.windows where window.level == .normal {
             configureMainWindow(window)
         }
-        NotificationCenter.default.addObserver(
-            forName: NSWindow.didBecomeMainNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            guard let window = notification.object as? NSWindow else { return }
-            self?.configureMainWindow(window)
+        for name in [
+            NSWindow.didBecomeMainNotification,
+            NSWindow.willEnterFullScreenNotification,
+            NSWindow.didExitFullScreenNotification
+        ] {
+            NotificationCenter.default.addObserver(
+                forName: name,
+                object: nil,
+                queue: .main
+            ) { [weak self] notification in
+                guard let window = notification.object as? NSWindow else { return }
+                self?.configureMainWindow(window)
+            }
         }
     }
 
@@ -96,13 +89,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let isSettings = window.identifier?.rawValue.localizedCaseInsensitiveContains("settings") == true
             || window.title == "Settings"
         guard !isSettings else { return }
-        window.styleMask.insert(.resizable)
-        window.styleMask.insert(.fullSizeContentView)
+        window.styleMask.insert([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
+        window.isMovableByWindowBackground = true
+        let inFullScreen = window.styleMask.contains(.fullScreen)
+        window.isOpaque = inFullScreen
+        window.backgroundColor = inFullScreen
+            ? NSColor(srgbRed: 38/255, green: 10/255, blue: 12/255, alpha: 1)
+            : .clear
+        window.hasShadow = false
         window.collectionBehavior.remove(.fullScreenAuxiliary)
         window.collectionBehavior.remove(.fullScreenNone)
         window.collectionBehavior.insert(.fullScreenPrimary)
+        window.standardWindowButton(.zoomButton)?.isEnabled = true
         window.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
     }
 

@@ -97,7 +97,7 @@ struct ContentView: View {
         }
             .animation(.spring(response: 0.26, dampingFraction: 0.88), value: appState.workspace)
             .environment(\.uiStyle, style)
-            .housekeepingSurface(style)
+            .housekeepingSurface(style, transparentMainWindow: true)
             // Support resizing all the way into native macOS Full Screen.
             .frame(minWidth: 940, maxWidth: .infinity, minHeight: 620, maxHeight: .infinity)
             .background(WindowFullScreenConfigurator().frame(width: 0, height: 0))
@@ -406,6 +406,7 @@ private struct ToolNotificationsModifier: ViewModifier {
 /// focus rings — which otherwise stay system blue inside a red app.
 struct HousekeepingSurface: ViewModifier {
     let style: UIStyle
+    var transparentMainWindow: Bool = false
     @AppStorage("housekeeping.appearance") private var appearance = "system"
     @AppStorage("housekeeping.textZoomStep") private var textZoomStep = 0
 
@@ -433,15 +434,22 @@ struct HousekeepingSurface: ViewModifier {
     func body(content: Content) -> some View {
         content
             .dynamicTypeSize(dynamicTypeSize)
-            .background { HousekeepingBackdrop(style: style) }
+            .background {
+                if style.isRetro || !transparentMainWindow {
+                    HousekeepingBackdrop(style: style)
+                        .ignoresSafeArea()
+                } else {
+                    Color.clear.ignoresSafeArea()
+                }
+            }
             .preferredColorScheme(colorScheme)
             .tint(style.accentShaded)
     }
 }
 
 extension View {
-    func housekeepingSurface(_ style: UIStyle) -> some View {
-        modifier(HousekeepingSurface(style: style))
+    func housekeepingSurface(_ style: UIStyle, transparentMainWindow: Bool = false) -> some View {
+        modifier(HousekeepingSurface(style: style, transparentMainWindow: transparentMainWindow))
     }
 }
 
@@ -510,38 +518,45 @@ struct ScreenChrome<Content: View>: View {
                     credit
                 }
             } else {
-                // True macOS 26/27 Liquid Glass shell: floating 22pt glass sidebar
-                // beside a matching floating 22pt rounded workspace stage — zero
-                // harsh full-height split seams.
-                HStack(spacing: 12) {
-                    JobBar()
-                    VStack(spacing: 0) {
-                        modernTopBar
-                        screen
+                // Signature macOS 26/27 Hovering Maroon Liquid Glass Template:
+                // Two separated 28pt maroon Liquid Glass sheets hovering directly
+                // over the desktop wallpaper with zero solid outer frame behind them.
+                LiquidGlassGroup(spacing: 14) {
+                    HStack(spacing: 14) {
+                        JobBar()
+
+                        VStack(spacing: 0) {
+                            modernTopBar
+                            screen
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background {
+                            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                                .fill(HousekeepingPalette.background.opacity(0.62))
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                        .liquidGlassChrome(
+                            in: RoundedRectangle(cornerRadius: 28, style: .continuous),
+                            tint: HousekeepingPalette.button.opacity(0.36)
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                                .strokeBorder(
+                                    LinearGradient(
+                                        colors: [
+                                            Color.white.opacity(0.28),
+                                            HousekeepingPalette.accent.opacity(0.24),
+                                            Color.white.opacity(0.08)
+                                        ],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    ),
+                                    lineWidth: 0.85
+                                )
+                        }
+                        .shadow(color: .black.opacity(0.28), radius: 18, x: 0, y: 10)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background {
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .fill(HousekeepingPalette.panel.opacity(0.34))
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .strokeBorder(
-                                LinearGradient(
-                                    colors: [
-                                        HousekeepingPalette.accent.opacity(0.24),
-                                        HousekeepingPalette.button.opacity(0.14)
-                                    ],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                ),
-                                lineWidth: 0.75
-                            )
-                    }
-                    .padding(.top, 12)
-                    .padding(.trailing, 12)
-                    .padding(.bottom, 12)
+                    .padding(6)
                 }
                 .ignoresSafeArea(.container, edges: .top)
             }
@@ -664,7 +679,7 @@ struct ScreenChrome<Content: View>: View {
             }
         }
         .padding(.horizontal, 18)
-        .padding(.top, 14)
+        .padding(.top, 22)
         .padding(.bottom, 10)
         .overlay(alignment: .bottom) {
             Rectangle()
@@ -884,7 +899,7 @@ private struct JobBar: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 10)
+            .padding(.horizontal, 14).padding(.top, 38).padding(.bottom, 10)
             .contentShape(Rectangle())
             .onTapGesture {
                 HousekeepingFeedback.press()
@@ -1043,29 +1058,30 @@ private struct JobBar: View {
                 .padding(.horizontal, 18).padding(.bottom, 12)
         }
         .background {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(HousekeepingPalette.sidebar.opacity(0.62))
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(HousekeepingPalette.sidebar.opacity(0.58))
         }
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .liquidGlassChrome(in: RoundedRectangle(cornerRadius: 22, style: .continuous), tint: HousekeepingPalette.button.opacity(0.18))
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .liquidGlassChrome(
+            in: RoundedRectangle(cornerRadius: 28, style: .continuous),
+            tint: HousekeepingPalette.button.opacity(0.42)
+        )
         .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
                 .strokeBorder(
                     LinearGradient(
                         colors: [
-                            HousekeepingPalette.accent.opacity(0.28),
-                            HousekeepingPalette.button.opacity(0.16)
+                            Color.white.opacity(0.30),
+                            HousekeepingPalette.accent.opacity(0.26),
+                            Color.white.opacity(0.08)
                         ],
-                        startPoint: .top,
-                        endPoint: .bottom
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
                     ),
-                    lineWidth: 0.75
+                    lineWidth: 0.85
                 )
         }
-        .shadow(color: .black.opacity(0.26), radius: 14, x: 0, y: 6)
-        .padding(.leading, 12)
-        .padding(.top, 38)
-        .padding(.bottom, 12)
+        .shadow(color: .black.opacity(0.28), radius: 18, x: 0, y: 10)
     }
 
     private var allJobs: [Job] { hardwareJobs + readingJobs + holdingJobs + appJobs + routeJobs + deviceJobs }
@@ -3687,10 +3703,23 @@ private final class FullScreenProbeView: NSView {
 
     static func applyFullScreenSupport(to window: NSWindow) {
         guard window.level == .normal, window.styleMask.contains(.titled) else { return }
-        window.styleMask.insert(.resizable)
+        let isSettings = window.identifier?.rawValue.localizedCaseInsensitiveContains("settings") == true
+            || window.title == "Settings"
+        guard !isSettings else { return }
+        window.styleMask.insert([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.isMovableByWindowBackground = true
+        let inFullScreen = window.styleMask.contains(.fullScreen)
+        window.isOpaque = inFullScreen
+        window.backgroundColor = inFullScreen
+            ? NSColor(srgbRed: 38/255, green: 10/255, blue: 12/255, alpha: 1)
+            : .clear
+        window.hasShadow = false
         window.collectionBehavior.remove(.fullScreenAuxiliary)
         window.collectionBehavior.remove(.fullScreenNone)
         window.collectionBehavior.insert(.fullScreenPrimary)
+        window.standardWindowButton(.zoomButton)?.isEnabled = true
         window.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
     }
 }

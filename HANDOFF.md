@@ -1,3 +1,10 @@
+## 2026-11-29 — Housekeeper 0.38.2 (78): Seamless Edge-to-Edge Maroon Liquid Glass, Native Full Screen Restored & Runtime Dock Icon White-Box Fix
+
+**What changed:**
+1. **Removed Redundant Outer Frame Around Right Workspace (`UI/ContentView.swift`):** Removed the extra `22pt` box/border/padding around the right workspace so the translucent maroon Liquid Glass canvas flows seamlessly edge-to-edge behind the floating `22pt` maroon Liquid Glass left sidebar (matching native macOS 26/27 apps).
+2. **Restored Native macOS Full Screen (`HousekeepingApp.swift`, `AppDelegate.swift`, `UI/ContentView.swift`):** Switched back from `.windowStyle(.hiddenTitleBar)` (which silently disabled the green Full Screen button) to `.windowStyle(.titleBar)` paired with `.fullSizeContentView`, `titlebarAppearsTransparent = true`, `titleVisibility = .hidden`, `.ignoresSafeArea()` on `HousekeepingBackdrop`, `.fullScreenPrimary`, and `standardWindowButton(.zoomButton)?.isEnabled = true` — giving both working native Full Screen AND zero grey titlebar strip.
+3. **Eliminated Runtime Dock Icon White Box (`AppDelegate.swift`):** Deleted `enforceDefinitiveAppIcon()` (`NSApp.applicationIconImage = img`), which on macOS 26/27 overwrote the native full-bleed Liquid Glass bundle icon with a dynamic `NSImage` bitmap and forced macOS to wrap the running Dock icon in a white squircle-jail plate.
+
 ## 2026-11-28 — Housekeeper 0.38.1 (77): Trademark Maroon Liquid Glass Restored + Full-Bleed Opaque `AppIcon.icns` (Zero White Dock Box)
 
 **What changed:**

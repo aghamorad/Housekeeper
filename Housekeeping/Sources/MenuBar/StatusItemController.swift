@@ -215,8 +215,15 @@ final class WindowOpener {
     }
 }
 
+/// Transparent borderless panel used for Control-Center-style hovering Liquid Glass
+/// modules under the menu bar icon (zero opaque popover frame or arrow box).
+private final class FloatingGlassPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
 @MainActor
-final class StatusItemController: NSObject, NSPopoverDelegate {
+final class StatusItemController: NSObject {
     static let shared = StatusItemController()
 
     /// Twenty-four frames at twelve a second is a two-second loop. The mark's breath
@@ -226,6 +233,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     private static let frameCount = 24
     private static let frameInterval = 1.0 / 12
     private static let markSize: CGFloat = 18
+    private static let panelWidth: CGFloat = 412
 
     private var item: NSStatusItem?
     private var timer: Timer?
@@ -234,7 +242,10 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     private var pendingResize: DispatchWorkItem?
     private var frames: [NSImage] = []
     private var tick = 0
-    private var popover: NSPopover?
+    private var glassPanel: FloatingGlassPanel?
+    private var hostingController: NSHostingController<MenuBarPanel>?
+    private var outsideClickMonitor: Any?
+    private var escapeKeyMonitor: Any?
     private var lastClose = Date.distantPast
 
     private override init() { super.init() }
@@ -347,7 +358,11 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         }
     }
 
-    // MARK: - The panel
+    // MARK: - The hovering Control-Center Liquid Glass panel
+
+    private var isPanelVisible: Bool {
+        glassPanel?.isVisible == true
+    }
 
     @objc private func handleClick() {
         if NSApp.currentEvent?.type == .rightMouseUp {
@@ -355,68 +370,119 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             return
         }
 
-        if let popover, popover.isShown {
-            popover.performClose(nil)
+        if isPanelVisible {
+            closePanel()
             return
         }
 
-        // A transient popover closes on the same click that lands on the button.
-        // Without this guard the click that dismisses the panel would also be the
-        // click that opens it again, and the octopus could never be clicked shut.
         guard Date().timeIntervalSince(lastClose) > 0.18 else { return }
-        // A turn later, so the mouse-up that got us here is finished before the
-        // popover exists. Shown from inside the action it is shown *during* that
-        // click, and a transient popover reads the rest of the click as a click
-        // outside itself and shuts again immediately.
         DispatchQueue.main.async { [weak self] in self?.showPanel() }
     }
 
-    /// Opens the panel from somewhere other than the octopus itself.
-    ///
-    /// The panel is the app's smallest screen and the only one with no route to it
-    /// but a mouse: the status item is the sole way in, and a menu bar a reader
-    /// cannot see or reach leaves every reading behind it out of reach. With this,
-    /// the panel is a job like everything else — in the Jobs menu, and on a key.
     func presentPanel() {
-        guard popover?.isShown != true else {
-            popover?.performClose(nil)
+        if isPanelVisible {
+            closePanel()
             return
         }
-        // A transient popover closes on the click that opens it, so the opening
-        // waits for this click to finish — the same reason the octopus does.
         DispatchQueue.main.async { [weak self] in self?.showPanel() }
     }
 
     private func showPanel() {
-        guard let button = item?.button, popover?.isShown != true else { return }
+        guard let button = item?.button, !isPanelVisible else { return }
 
-        // The reader may have turned the login item off in System Settings since
-        // the panel was last seen; the switch should say what is true now.
         LoginItem.shared.refresh()
+        let panel = ensureGlassPanel()
 
-        let popover = panel()
+        hostingController?.view.layoutSubtreeIfNeeded()
+        let fitting = hostingController?.view.fittingSize ?? NSSize(width: Self.panelWidth, height: 640)
+        let width = max(Self.panelWidth, fitting.width)
+        let height = max(240, min(fitting.height, maxAllowedPanelHeight(for: button)))
 
-        // Active first: a popover shown into an inactive app is dismissed by the
-        // activation that follows it.
+        position(panel, relativeTo: button, size: NSSize(width: width, height: height))
+
         NSApp.activate(ignoringOtherApps: true)
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        panel.makeKeyAndOrderFront(nil)
         button.highlight(true)
+        installDismissMonitors()
 
-        // Put the panel on screen before measuring it or reading the machine.
-        // Both walk every process, and doing that first is what made a click on
-        // the octopus look like it had done nothing at all.
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
             SystemVitals.shared.start()
-            popover.contentViewController?.view.layoutSubtreeIfNeeded()
-            let fitting = popover.contentViewController?.view.fittingSize ?? .zero
-            if fitting.height > 0 {
-                popover.contentSize = NSSize(width: max(392, fitting.width), height: fitting.height)
+            guard let self, let panel = self.glassPanel, panel.isVisible else { return }
+            self.hostingController?.view.layoutSubtreeIfNeeded()
+            let updated = self.hostingController?.view.fittingSize ?? .zero
+            if updated.height > 0 {
+                self.resize(to: updated.height)
             }
         }
     }
 
-    private func panel() -> NSPopover {
-        if let popover { return popover }
+    private func closePanel() {
+        removeDismissMonitors()
+        pendingResize?.cancel()
+        pendingResize = nil
+        glassPanel?.orderOut(nil)
+        lastClose = Date()
+        item?.button?.highlight(false)
+        SystemVitals.shared.stop()
+        NotificationCenter.default.post(name: .housekeepingPanelClosed, object: nil)
+    }
+
+    private func installDismissMonitors() {
+        removeDismissMonitors()
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Task { @MainActor in
+                self?.closePanel()
+            }
+        }
+        escapeKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [weak self] event in
+            guard let self, let panel = self.glassPanel, panel.isVisible else { return event }
+            if event.type == .keyDown, event.keyCode == 53 {
+                self.closePanel()
+                return nil
+            }
+            if event.type == .leftMouseDown, event.window !== panel, event.window !== self.item?.button?.window {
+                self.closePanel()
+            }
+            return event
+        }
+    }
+
+    private func removeDismissMonitors() {
+        if let monitor = outsideClickMonitor {
+            NSEvent.removeMonitor(monitor)
+            outsideClickMonitor = nil
+        }
+        if let monitor = escapeKeyMonitor {
+            NSEvent.removeMonitor(monitor)
+            escapeKeyMonitor = nil
+        }
+    }
+
+    private func maxAllowedPanelHeight(for button: NSStatusBarButton) -> CGFloat {
+        let screen = button.window?.screen ?? NSScreen.main
+        let visibleHeight = screen?.visibleFrame.height ?? 860
+        return max(420, visibleHeight - 24)
+    }
+
+    private func position(_ panel: NSPanel, relativeTo button: NSStatusBarButton, size: NSSize) {
+        let screen = button.window?.screen ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let buttonRect: NSRect
+        if let win = button.window {
+            buttonRect = win.convertToScreen(button.convert(button.bounds, to: nil))
+        } else {
+            buttonRect = NSRect(x: visible.maxX - 48, y: visible.maxY, width: 28, height: 22)
+        }
+
+        let idealX = buttonRect.midX - size.width / 2
+        let clampedX = min(max(idealX, visible.minX + 10), visible.maxX - size.width - 10)
+        let topY = min(buttonRect.minY - 6, visible.maxY - 6)
+        let originY = max(visible.minY + 10, topY - size.height)
+        panel.setFrame(NSRect(x: round(clampedX), y: round(originY), width: ceil(size.width), height: ceil(size.height)), display: true)
+    }
+
+    private func ensureGlassPanel() -> FloatingGlassPanel {
+        if let glassPanel { return glassPanel }
 
         let root = MenuBarPanel(
             vitals: SystemVitals.shared,
@@ -429,7 +495,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             onMediaDock: { [weak self] in self?.openMediaDock() },
             onBookbind: { [weak self] in self?.openBookbind() },
             onQuit: { NSApp.terminate(nil) },
-            onClose: { [weak self] in self?.popover?.performClose(nil) },
+            onClose: { [weak self] in self?.closePanel() },
             onDisk: { [weak self] in self?.openDisk() },
             onBatteryHealth: { [weak self] in self?.openBatteryHealth() },
             onSpeedTest: { [weak self] in self?.openSpeedTest() },
@@ -446,37 +512,46 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             onResize: { [weak self] height in self?.resize(to: height) }
         )
 
-        let popover = NSPopover()
-        popover.behavior = .transient
-        popover.animates = true
-        popover.appearance = NSAppearance(named: .darkAqua)
-        popover.contentViewController = NSHostingController(rootView: root)
-        popover.delegate = self
-        self.popover = popover
-        return popover
+        let controller = NSHostingController(rootView: root)
+        controller.view.wantsLayer = true
+        controller.view.layer?.backgroundColor = NSColor.clear.cgColor
+
+        let panel = FloatingGlassPanel(
+            contentRect: NSRect(x: 0, y: 0, width: Self.panelWidth, height: 640),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.level = .popUpMenu
+        panel.appearance = NSAppearance(named: .darkAqua)
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        panel.hidesOnDeactivate = false
+        panel.isMovable = false
+        panel.contentViewController = controller
+
+        self.hostingController = controller
+        self.glassPanel = panel
+        return panel
     }
 
-    /// A page inside the panel is taller than the overview, and the popover is only
-    /// measured once, when it is built. So the page reports its own height and the
-    /// popover is resized here. It anchors at the arrow, so growth goes downward.
-    ///
-    /// Debounced, because resizing a popover makes its hosting view lay out again,
-    /// and laying out again reports a height, which asks for another resize. The
-    /// old version chased that round trip as fast as the run loop would carry it:
-    /// with the panel open, Housekeeping sat at about a fifth of a core, all of it
-    /// spent asking a 352-point panel how tall it was. Waiting for the reports to
-    /// stop before acting on the last one ends it — the popover is resized once,
-    /// to the height the page actually settled at.
     private func resize(to height: CGFloat) {
-        guard let popover, popover.isShown, height > 0 else { return }
-        let target = NSSize(width: 392, height: ceil(height))
-        guard abs(popover.contentSize.height - target.height) > 1 else { return }
+        guard let panel = glassPanel, panel.isVisible, height > 0 else { return }
+        let maxHeight = item?.button.map { maxAllowedPanelHeight(for: $0) } ?? 860
+        let targetHeight = min(ceil(height), maxHeight)
+        guard abs(panel.frame.height - targetHeight) > 1 else { return }
 
         pendingResize?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self, let popover = self.popover, popover.isShown else { return }
-            guard abs(popover.contentSize.height - target.height) > 1 else { return }
-            popover.contentSize = target
+            guard let self, let panel = self.glassPanel, panel.isVisible else { return }
+            guard abs(panel.frame.height - targetHeight) > 1 else { return }
+            var frame = panel.frame
+            let topEdge = frame.maxY
+            frame.size.height = targetHeight
+            frame.origin.y = max(10, topEdge - targetHeight)
+            panel.setFrame(frame, display: true, animate: false)
         }
         pendingResize = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
@@ -518,19 +593,9 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     /// leaving it attached to the status item, which would take the left click back.
     private func showMenu() {
         guard let button = item?.button else { return }
+        closePanel()
         let menu = buildMenu()
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
-    }
-
-    func popoverDidClose(_ notification: Notification) {
-        // Nothing measures the machine while the panel is shut.
-        SystemVitals.shared.stop()
-        // The panel keeps its state between openings, which is what lets a detail
-        // page survive the popover resizing underneath it. Without this, reopening
-        // the panel would land on whatever page was last looked at.
-        NotificationCenter.default.post(name: .housekeepingPanelClosed, object: nil)
-        item?.button?.highlight(false)
-        lastClose = Date()
     }
 
     // MARK: - The menu

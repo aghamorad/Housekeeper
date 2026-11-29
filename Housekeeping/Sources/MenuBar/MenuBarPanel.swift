@@ -103,34 +103,71 @@ struct MenuBarPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-            hairline
+        LiquidGlassGroup(spacing: 10) {
+            VStack(alignment: .leading, spacing: 10) {
+                // Floating Hero Maroon Liquid Glass Capsule Card
+                VStack(alignment: .leading, spacing: 0) {
+                    header
+                    deviceSummary
+                }
+                .background(
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .fill(HousekeepingInk.surface.opacity(0.42))
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .liquidGlassChrome(
+                    in: RoundedRectangle(cornerRadius: 26, style: .continuous),
+                    tint: HousekeepingInk.red.opacity(0.45)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.28), HousekeepingInk.redLifted.opacity(0.18), Color.white.opacity(0.06)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 0.8
+                        )
+                )
 
-            if let process = openProcess {
-                processDetail(process)
-            } else if let room = openRoom {
-                roomDetail(room)
-            } else {
-                deviceSummary
-                rooms
-                topResourceConsumers
-            }
+                if let process = openProcess {
+                    processDetail(process)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                .fill(HousekeepingInk.surface.opacity(0.46))
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .liquidGlassChrome(
+                            in: RoundedRectangle(cornerRadius: 24, style: .continuous),
+                            tint: HousekeepingInk.red.opacity(0.42)
+                        )
+                } else if let room = openRoom {
+                    roomDetail(room)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                .fill(HousekeepingInk.surface.opacity(0.46))
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .liquidGlassChrome(
+                            in: RoundedRectangle(cornerRadius: 24, style: .continuous),
+                            tint: HousekeepingInk.red.opacity(0.42)
+                        )
+                } else {
+                    rooms
+                    topResourceConsumers
+                }
 
-            hairline
-            door
-            credit
-        }
-        .frame(width: 392)
-        .background {
-            ZStack {
-                NativeVisualEffectView(material: .popover, blendingMode: .behindWindow)
-                HousekeepingInk.surface.opacity(0.84)
+                door
+                credit
             }
+            .padding(10)
         }
-        // The popover is sized once, from the view it was built with. A detail
-        // page is taller than the overview, so the page reports its own height
-        // and the status item resizes the popover to it.
+        .frame(width: 412)
+        .background(Color.clear)
+        // The panel is sized dynamically from the SwiftUI content height.
         .background(
             GeometryReader { proxy in
                 Color.clear.preference(key: PanelHeightKey.self, value: proxy.size.height)
@@ -319,8 +356,6 @@ struct MenuBarPanel: View {
 
     private var rooms: some View {
         VStack(alignment: .leading, spacing: 8) {
-            sectionLabel("THE ROOMS")
-
             LazyVGrid(
                 columns: [
                     GridItem(.flexible(), spacing: 10),
@@ -355,13 +390,16 @@ struct MenuBarPanel: View {
                 }
             } label: {
                 HStack(spacing: 5) {
-                    Text(showAdvancedSensors ? "Hide Network & Graphics" : "Show Network & Graphics")
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    Text(showAdvancedSensors ? "Hide Network & Graphics" : "Network & Graphics")
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                     Image(systemName: showAdvancedSensors ? "chevron.up" : "chevron.down")
                         .font(.system(size: 8.5, weight: .bold))
                 }
-                .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.8))
-                .padding(.vertical, 2)
+                .foregroundStyle(HousekeepingInk.text.opacity(0.86))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(HousekeepingInk.surface.opacity(0.35), in: Capsule())
+                .liquidGlassChrome(in: Capsule(), tint: HousekeepingInk.red.opacity(0.36), interactive: true)
             }
             .buttonStyle(.plain)
             .focusable(false)
@@ -386,8 +424,6 @@ struct MenuBarPanel: View {
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 12)
     }
 
     private func roomButton<Card: View>(
@@ -657,11 +693,30 @@ struct MenuBarPanel: View {
                     }
                     .padding(.trailing, 2)
                 }
-                .frame(height: isTopConsumersExpanded ? 280 : 138)
+                .frame(height: isTopConsumersExpanded ? 260 : 126)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 12)
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(HousekeepingInk.surface.opacity(0.42))
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .liquidGlassChrome(
+            in: RoundedRectangle(cornerRadius: 24, style: .continuous),
+            tint: HousekeepingInk.red.opacity(0.40)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.26), HousekeepingInk.redLifted.opacity(0.16), Color.white.opacity(0.06)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 0.75
+                )
+        )
     }
 
     private func consumerRow(_ process: ProcessLoad, value: String, isCPU: Bool) -> some View {
@@ -1562,10 +1617,8 @@ struct MenuBarPanel: View {
                 ))
                 .toggleStyle(.switch)
                 .controlSize(.mini)
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(HousekeepingInk.secondaryText)
-                // Same reason as the door buttons: the panel opens key, and the
-                // switch would arrive with a blue ring around it.
+                .font(.system(size: 11, weight: .medium, design: .rounded))
+                .foregroundStyle(HousekeepingInk.text.opacity(0.85))
                 .focusable(false)
 
                 Spacer(minLength: 4)
@@ -1575,52 +1628,71 @@ struct MenuBarPanel: View {
                 } label: {
                     HStack(spacing: 3) {
                         Image(systemName: "arrow.triangle.2.circlepath")
-                            .font(.system(size: 9))
+                            .font(.system(size: 9.5))
                         Text("Updates")
-                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                            .font(.system(size: 11, weight: .medium, design: .rounded))
                     }
-                    .foregroundStyle(HousekeepingInk.secondaryText)
+                    .foregroundStyle(HousekeepingInk.text.opacity(0.88))
                 }
                 .buttonStyle(.plain)
                 .focusable(false)
                 .help("Check for Housekeeping updates")
 
                 Text("·")
-                    .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.4))
+                    .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.5))
 
                 Button("Quit") { onQuit() }
                     .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(HousekeepingInk.secondaryText)
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundStyle(HousekeepingInk.redLifted)
                     .focusable(false)
                     .help("Quit Housekeeping. The octopus leaves the menu bar.")
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(HousekeepingInk.surface.opacity(0.42), in: Capsule())
+            .liquidGlassChrome(in: Capsule(), tint: HousekeepingInk.red.opacity(0.40))
+            .overlay(
+                Capsule()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.26), Color.white.opacity(0.06)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 0.7
+                    )
+            )
 
             if loginItem.needsApproval {
                 HStack(spacing: 4) {
                     Text("macOS is waiting for you to allow it.")
-                        .font(.system(size: 10, design: .monospaced))
+                        .font(.system(size: 10.5, design: .rounded))
                         .foregroundStyle(HousekeepingInk.caution)
                     Button("Allow…") { loginItem.openSystemSettings() }
                         .buttonStyle(.plain)
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                         .foregroundStyle(HousekeepingInk.redLifted)
                         .focusable(false)
                     Spacer(minLength: 0)
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(HousekeepingInk.surface.opacity(0.45), in: Capsule())
+                .liquidGlassChrome(in: Capsule(), tint: HousekeepingInk.caution.opacity(0.3))
             }
 
             if let problem = loginItem.problem {
                 Text(problem)
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(.system(size: 10.5, design: .rounded))
                     .foregroundStyle(HousekeepingInk.negative)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(HousekeepingInk.surface.opacity(0.45), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
     }
 
     /// The popover closes before the window opens, so the click does not leave a
@@ -1658,9 +1730,12 @@ struct MenuBarPanel: View {
     private var credit: some View {
         Text("Made by Morad · Housekeeper \(version) · \(HardwareProfile.kind)")
             .font(.system(size: 10, weight: .medium, design: .rounded))
-            .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.62))
+            .foregroundStyle(HousekeepingInk.text.opacity(0.72))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .background(HousekeepingInk.surface.opacity(0.32), in: Capsule())
+            .liquidGlassChrome(in: Capsule(), tint: HousekeepingInk.red.opacity(0.28))
             .frame(maxWidth: .infinity)
-            .padding(.bottom, 10)
     }
 
     private var version: String {
@@ -1696,19 +1771,25 @@ struct VitalsCard<Content: View>: View {
                 .foregroundStyle(HousekeepingInk.secondaryText)
             content
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading)
+        .padding(14)
+        .frame(maxWidth: .infinity, minHeight: 94, alignment: .topLeading)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(HousekeepingInk.surfaceRaised)
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(HousekeepingInk.surface.opacity(0.42))
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .liquidGlassChrome(
+            in: RoundedRectangle(cornerRadius: 24, style: .continuous),
+            tint: HousekeepingInk.red.opacity(0.42),
+            interactive: true
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .strokeBorder(
                     LinearGradient(
-                        colors: [Color.white.opacity(0.18), Color.white.opacity(0.05)],
-                        startPoint: .top,
-                        endPoint: .bottom
+                        colors: [Color.white.opacity(0.28), HousekeepingInk.redLifted.opacity(0.18), Color.white.opacity(0.06)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
                     ),
                     lineWidth: 0.75
                 )
@@ -1731,38 +1812,50 @@ struct DoorButton: View {
         } label: {
             VStack(spacing: 5) {
                 Image(systemName: icon)
-                    .font(.system(size: 14.5, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .symbolRenderingMode(.monochrome)
                     .frame(width: 22, height: 18, alignment: .center)
                     .foregroundStyle(isHovered ? HousekeepingInk.redLifted : HousekeepingInk.text)
-                    .scaleEffect(isHovered && !reduceMotion ? 1.09 : 1.0)
+                    .scaleEffect(isHovered && !reduceMotion ? 1.10 : 1.0)
                 Text(title)
                     .font(.system(size: 10.5, weight: .medium, design: .rounded))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                     .foregroundStyle(HousekeepingInk.text)
             }
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .frame(maxWidth: .infinity, minHeight: 54)
             .padding(.horizontal, 4)
-            .padding(.vertical, 6)
+            .padding(.vertical, 7)
             .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(isHovered ? HousekeepingInk.red.opacity(0.24) : HousekeepingInk.surfaceRaised)
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(isHovered ? HousekeepingInk.red.opacity(0.42) : HousekeepingInk.surface.opacity(0.40))
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .liquidGlassChrome(
+                in: RoundedRectangle(cornerRadius: 20, style: .continuous),
+                tint: isHovered ? HousekeepingInk.redLifted.opacity(0.50) : HousekeepingInk.red.opacity(0.38),
+                interactive: true
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .strokeBorder(
-                        isHovered ? HousekeepingInk.redLifted.opacity(0.6) : HousekeepingInk.hairline,
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(isHovered ? 0.38 : 0.24),
+                                HousekeepingInk.redLifted.opacity(isHovered ? 0.45 : 0.14),
+                                Color.white.opacity(0.06)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
                         lineWidth: 0.75
                     )
             )
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .animation(HousekeepingMotion.hover, value: isHovered)
         }
         .buttonStyle(DoorPressableStyle())
         .onHover { isHovered = $0 }
-        // A plain button still takes keyboard focus, and the panel opens already
-        // key — the first button would arrive wearing a blue ring nobody put there.
         .focusable(false)
     }
 }

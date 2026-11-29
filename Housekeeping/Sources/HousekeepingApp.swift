@@ -21,7 +21,7 @@ struct HousekeepingApp: App {
             ContentView()
                 .environmentObject(appState)
         }
-        .windowStyle(.hiddenTitleBar)
+        .windowStyle(.titleBar)
         .windowResizability(.automatic)
         .defaultSize(width: 1080, height: 720)
         .commands {
