@@ -1,3 +1,22 @@
+## 2026-11-29 — Housekeeper 0.38.7 (83): Full Reliability Audit + Dedicated "AI Junk" & "Purgeable Space" Sections in Clean Up
+
+**What changed:**
+1. **Full Reliability & Silent-Failure Bug Sweep:**
+   - Made `PrivilegedHelper.uninstall()` `async throws` off `@MainActor` (`Task.detached`), checked `terminationStatus`, and surfaced real cancel/error messages in `SettingsView.swift` (previously silently marked the helper removed even if the user clicked Cancel!).
+   - Replaced silent `try? await PrivilegedHelper.shared.install()` in `ContentView.swift`'s legacy-helper alert with explicit error alert feedback.
+   - Fixed inert Cancel button in `RoutesView.swift` (`audit_ui_controls.py` now reports `0` inert controls across all 142 Swift files).
+   - Removed duplicated `.onAppear` / `.onReceive` shortcut modifiers on `CleanerView.cleanerBrowser`.
+   - Improved Finder AppleScript cancel/error reporting in `CleanerModel.swift` and `UninstallerModernView.swift`.
+   - Updated `HousekeepingBackdrop` (`ModernChrome.swift`) so all 15 sub-screens render seamlessly on the hovering translucent maroon Liquid Glass workspace sheet instead of painting an extra opaque inner slab.
+2. **New Clean Up → AI Junk Section (`CleanerModels.swift`, `ModelStorageGuard.swift`, `ProtectedDataPolicy.swift`, `CleanerScanner.swift`, `CleanerModel.swift`, `CleanerView.swift`):**
+   - Scans disposable local-AI clutter: `~/.omlx/cache` (KV-cache & GPU sidecars — ~20 GB on Morad's Mac), `~/.omlx/{logs,downloads}`, `~/.cache/huggingface/hub/.locks`, `~/.cache/huggingface/{xet,datasets}`, `~/.ollama/logs`, `~/.lmstudio/{logs,cache}`, `~/.cache/{triton,torch/inductor,torch/kernels,mlx}`, AI app logs/caches, Electron GPU/HTTP caches for AI desktop apps, and aborted `*.incomplete` / `*-partial*` / `*.part` / `*.tmp` model download fragments.
+   - Added `.omlx/models` to `ModelStorageGuard.roots` and verified `ModelStorageGuard.isDisposableAIJunk` strictly protects all completed model weights (`~/.omlx/models`, Hugging Face weights, Ollama, LM Studio).
+   - Included safe `aiJunk` in **Smart Select Safe Junk**.
+3. **New Clean Up → Purgeable Space Section (`CleanerModels.swift`, `TrashService.swift` `PurgeableSpaceService`, `CleanerModel.swift`, `CleanerView.swift`, `HousekeepingCLI.swift`):**
+   - Displays live macOS APFS **Purgeable Space**, **Strictly Free**, and **Available Total** metrics plus **APFS Local Time Machine Snapshots** (`tmutil listlocalsnapshots /`).
+   - Adds 1-click **Reclaim Purgeable Space** (`tmutil thinlocalsnapshots` off `@MainActor` with honest before/after reporting), **Refresh Reading**, and **Open macOS Storage Settings**.
+4. **Verified:** `-warnings-as-errors`, `381` safety + `85` MCP assertions, `0` inert controls across 142 Swift files, `0 BAN / 0 WARN / 0 INFO` anti-slop scan.
+
 ## 2026-11-29 — Housekeeper 0.38.6 (82): Fixed "Merge Into One" Background-Item Repair (Ad-Hoc `# designated =>` Code-Signature Requirement, Off-Main-Thread `osascript`, Reactive `@Published` Banner & Visible Error Reporting)
 
 **Root cause of "Merge Into One" doing nothing when clicked:**

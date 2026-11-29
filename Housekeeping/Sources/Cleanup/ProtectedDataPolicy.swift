@@ -89,6 +89,13 @@ enum ProtectedDataPolicy {
         let homePath = home.standardizedFileURL.path
         let path = url.standardizedFileURL.path
 
+        // Explicit disposable AI scratch caches (oMLX KV-cache, stale Hugging Face
+        // locks, aborted `.incomplete` downloads, AI app GPU/HTTP caches) are
+        // allowed while actual model weight directories stay strictly refused.
+        if ModelStorageGuard.isDisposableAIJunk(url, home: home) {
+            return .allowed
+        }
+
         // Model storage is refused wherever it lives. The prefix list is
         // checked here rather than the content walk: this runs for every
         // candidate on every shelf, and a tree walk per candidate turns a scan

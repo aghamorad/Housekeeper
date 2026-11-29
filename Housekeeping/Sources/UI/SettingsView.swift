@@ -139,14 +139,20 @@ struct SettingsView: View {
                                 .buttonStyle(.borderedProminent)
                                 .disabled(installingHelper)
                             }
-                            Button("Remove Helper") {
-                                do {
-                                    try helper.uninstall()
-                                    helperNotice = "The helper was removed. Privileged actions will ask for a password again."
-                                } catch {
-                                    helperNotice = error.localizedDescription
+                            Button(installingHelper ? "Removing…" : "Remove Helper") {
+                                installingHelper = true
+                                Task {
+                                    do {
+                                        try await helper.uninstall()
+                                        helperNotice = "The helper was removed. Privileged actions will ask for a password again."
+                                    } catch {
+                                        helperNotice = error.localizedDescription
+                                    }
+                                    installingHelper = false
+                                    helper.refresh()
                                 }
                             }
+                            .disabled(installingHelper)
                         }
                     } else {
                         Button(installingHelper ? "Installing…" : "Set Up Once") {

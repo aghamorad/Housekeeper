@@ -69,7 +69,9 @@ struct RoutesView: View {
         // by accident. Escape closes the sheet once the run is over.
         .interactiveDismissDisabled(model.engine.isRunning)
         .alert("Your VPN is currently connected", isPresented: $showLiveTunnelWarning) {
-            Button("Keep Current VPN (Cancel)", role: .cancel) {}
+            Button("Keep Current VPN (Cancel)", role: .cancel) {
+                showLiveTunnelWarning = false
+            }
             if model.providerKind != .surfshark {
                 Button("Switch to Surfshark Direct Check") {
                     model.providerKind = .surfshark

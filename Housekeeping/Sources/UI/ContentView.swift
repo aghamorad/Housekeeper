@@ -15,6 +15,8 @@ struct ContentView: View {
     @State private var showQuickJump: Bool = false
     @State private var quickJumpQuery: String = ""
     @State private var showLegacyHelperAlert = false
+    @State private var helperUpgradeError: String? = nil
+    @State private var showHelperUpgradeErrorAlert = false
     @State private var showUpdateAvailableAlert = false
     @State private var updateAvailableMessage = ""
     @State private var promptedUpdateCommit: String? = nil
@@ -154,13 +156,28 @@ struct ContentView: View {
             }
             .alert("Replace the old root helper?", isPresented: $showLegacyHelperAlert) {
                 Button("Replace It Now") {
-                    Task { try? await PrivilegedHelper.shared.install() }
+                    Task {
+                        do {
+                            try await PrivilegedHelper.shared.install()
+                            PrivilegedHelper.shared.refresh()
+                        } catch {
+                            helperUpgradeError = error.localizedDescription
+                            showHelperUpgradeErrorAlert = true
+                        }
+                    }
                 }
                 Button("Later", role: .cancel) {
                     showLegacyHelperAlert = false
                 }
             } message: {
                 Text("The previous version installed a background helper inside the app folder, which your own account can modify. This version moves it to a system folder that only the system can write to, and checks that the program calling it is Housekeeper's signed app. One administrator password is needed, once.")
+            }
+            .alert("Helper Update Notice", isPresented: $showHelperUpgradeErrorAlert) {
+                Button("OK", role: .cancel) {
+                    showHelperUpgradeErrorAlert = false
+                }
+            } message: {
+                Text(helperUpgradeError ?? "Could not update the background helper.")
             }
             .onChange(of: appState.selfUpdateState) { state in
                 if case .available(let report) = state, promptedUpdateCommit != report.remoteCommit {

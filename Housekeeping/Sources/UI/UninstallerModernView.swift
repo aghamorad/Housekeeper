@@ -456,12 +456,20 @@ final class UninstallerModel: ObservableObject {
                 let proc = Process()
                 proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
                 proc.arguments = ["-e", script]
+                let errPipe = Pipe()
+                proc.standardError = errPipe
+                proc.standardOutput = FileHandle.nullDevice
                 try? proc.run()
                 proc.waitUntilExit()
                 if !fm.fileExists(atPath: url.path) {
                     moved.insert(id)
                 } else {
-                    errors.append("\(url.lastPathComponent) — \(error.localizedDescription)")
+                    let rawErr = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                    if rawErr.localizedCaseInsensitiveContains("user canceled") || rawErr.contains("(-128)") {
+                        errors.append("\(url.lastPathComponent) — administrator prompt was cancelled")
+                    } else {
+                        errors.append("\(url.lastPathComponent) — \(error.localizedDescription)")
+                    }
                 }
             }
         }

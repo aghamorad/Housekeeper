@@ -30,10 +30,92 @@ enum ModelStorageGuard {
         ".mlx-lm",
         ".lmstudio",
         ".ollama",
+        ".omlx/models",
         "Models",
         "Library/Application Support/ComfyUI",
         "Library/Containers/com.liuliu.draw-things"
     ]
+
+    /// Exact rebuildable AI scratch paths — KV-caches, transfer chunks, stale
+    /// download locks, daemon logs, and AI desktop Electron GPU/HTTP caches.
+    /// Actual model weight directories (`.omlx/models`, `.cache/huggingface/hub`,
+    /// `.ollama/models`, `.lmstudio/models`) are NEVER in this list.
+    static let disposableAIJunkPrefixes: [String] = [
+        ".omlx/cache",
+        ".omlx/logs",
+        ".omlx/downloads",
+        ".cache/huggingface/hub/.locks",
+        ".cache/huggingface/xet",
+        ".cache/huggingface/datasets",
+        ".ollama/logs",
+        ".lmstudio/logs",
+        ".lmstudio/cache",
+        ".cache/triton",
+        ".cache/torch/inductor",
+        ".cache/torch/kernels",
+        ".cache/mlx"
+    ]
+
+    /// Known AI desktop apps whose Electron/Chromium cache folders inside
+    /// `Library/Application Support/<App>/` are strictly rebuildable scratch data.
+    private static let aiDesktopCacheRoots: [String] = [
+        "Claude", "ChatGPT", "Antigravity", "Cursor", "Jan", "LM Studio", "OpenCode"
+    ]
+    private static let disposableSubfolderNames: Set<String> = [
+        "Cache", "Code Cache", "GPUCache", "DawnGraphiteCache",
+        "DawnWebGPUCache", "CachedData", "Crashpad", "logs"
+    ]
+
+    /// True ONLY for proven rebuildable AI runtime caches, logs, stale locks,
+    /// or aborted download fragments (never completed model weight files).
+    static func isDisposableAIJunk(
+        _ url: URL,
+        home: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> Bool {
+        guard let relative = relativePath(url, home: home) else { return false }
+
+        // Never treat a completed weight file as disposable junk.
+        let ext = url.pathExtension.lowercased()
+        if weightExtensions.contains(ext) { return false }
+
+        // 1. Explicit rebuildable AI runtime cache/log/lock paths.
+        if disposableAIJunkPrefixes.contains(where: { relative == $0 || relative.hasPrefix($0 + "/") }) {
+            return true
+        }
+
+        // 2. Explicit Chromium/Electron cache subfolders of AI desktop apps.
+        for app in aiDesktopCacheRoots {
+            let prefix = "Library/Application Support/\(app)/"
+            if relative.hasPrefix(prefix) {
+                let tail = String(relative.dropFirst(prefix.count))
+                let firstSegment = tail.split(separator: "/").first.map(String.init) ?? ""
+                if disposableSubfolderNames.contains(firstSegment) {
+                    return true
+                }
+            }
+        }
+
+        // 3. Individual aborted/incomplete download fragment files inside AI roots
+        //    (e.g. `*.incomplete`, `*-partial*`, `*.part`, `*.download`, `*.tmp`).
+        var isDir: ObjCBool = false
+        let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
+        if !exists || !isDir.boolValue {
+            let name = url.lastPathComponent.lowercased()
+            let inAIRoot = roots.contains(where: { relative.hasPrefix($0 + "/") }) || relative.hasPrefix(".omlx/")
+            if inAIRoot && (
+                name.hasSuffix(".incomplete")
+                || name.hasSuffix(".part")
+                || name.hasSuffix(".download")
+                || name.hasSuffix(".tmp")
+                || name.hasSuffix(".lock")
+                || name.contains("-partial")
+            ) {
+                return true
+            }
+        }
+
+        return false
+    }
 
     /// Draw Things writes `*.ckpt-tensordata`; Hugging Face writes safetensors,
     /// gguf and npz; Core ML writes mlpackage. `bin` is only counted when the
@@ -56,6 +138,9 @@ enum ModelStorageGuard {
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         deep: Bool = true
     ) -> Bool {
+        if isDisposableAIJunk(url, home: home) {
+            return false
+        }
         if let relative = relativePath(url, home: home),
            roots.contains(where: { relative == $0 || relative.hasPrefix($0 + "/") }) {
             return true

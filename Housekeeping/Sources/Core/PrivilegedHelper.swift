@@ -316,21 +316,47 @@ final class PrivilegedHelper: ObservableObject {
     }
 
     /// Removes the daemon. Used by the uninstall path and by the settings screen.
-    func uninstall() throws {
+    func uninstall() async throws {
+        isInstalling = true
+        defer { isInstalling = false }
+
         let script = """
         #!/bin/bash
-        /bin/launchctl bootout system/\( Self.launchdLabel) >/dev/null 2>&1 || true
+        set -e
+        /bin/launchctl bootout system/\(Self.launchdLabel) >/dev/null 2>&1 || true
         /bin/rm -f "\(Self.daemonPlistPath)" "\(Self.ownerPath)" "\(Self.socketPath)" "\(Self.helperBinaryPath)" "\(Self.clientRequirementPath)"
         """
         let temp = FileManager.default.temporaryDirectory
             .appendingPathComponent("housekeeper-helper-remove-\(UUID().uuidString).sh")
         try script.write(to: temp, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: temp) }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        process.arguments = ["-e", "do shell script \"/bin/bash '\(temp.path)'\" with administrator privileges"]
-        try process.run()
-        process.waitUntilExit()
+
+        let tempPath = temp.path
+        let result: (status: Int32, stderr: String) = try await Task.detached(priority: .userInitiated) {
+            let escaped = tempPath.replacingOccurrences(of: "\"", with: "\\\"")
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            process.arguments = ["-e", "do shell script \"/bin/bash '\(escaped)'\" with administrator privileges"]
+            let errorPipe = Pipe()
+            process.standardError = errorPipe
+            process.standardOutput = FileHandle.nullDevice
+            try process.run()
+            process.waitUntilExit()
+            let raw = String(data: errorPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return (process.terminationStatus, raw)
+        }.value
+
+        if result.status != 0 {
+            refresh()
+            if result.stderr.localizedCaseInsensitiveContains("user canceled")
+                || result.stderr.contains("(-128)") {
+                throw PrivilegedHelperError.installFailed("Administrator prompt was cancelled. The helper was not removed.")
+            }
+            throw PrivilegedHelperError.installFailed(
+                result.stderr.isEmpty ? "The helper could not be removed." : result.stderr
+            )
+        }
         isAvailable = false
         associationRepairNeeded = Self.computeNeedsAssociationRepair()
     }

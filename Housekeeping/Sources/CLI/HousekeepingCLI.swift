@@ -174,7 +174,7 @@ enum HousekeepingCLI {
 
         if json {
             var shelves: [[String: Any]] = []
-            for shelf in CleanCategory.allCases where shelf != .uninstall && shelf != .trash {
+            for shelf in CleanCategory.allCases where shelf != .uninstall && shelf != .trash && shelf != .purgeableSpace {
                 let rows = byShelf[shelf] ?? []
                 let items: [[String: Any]] = rows.map { candidate in
                     var entry: [String: Any] = [
@@ -205,7 +205,7 @@ enum HousekeepingCLI {
 
         say("Housekeeping — Clean Up, read only. Nothing has been moved.")
         say("")
-        for shelf in CleanCategory.allCases where shelf != .uninstall && shelf != .trash {
+        for shelf in CleanCategory.allCases where shelf != .uninstall && shelf != .trash && shelf != .purgeableSpace {
             let rows = byShelf[shelf] ?? []
             guard !rows.isEmpty else { continue }
             let bytes = rows.reduce(Int64(0)) { $0 + $1.size }

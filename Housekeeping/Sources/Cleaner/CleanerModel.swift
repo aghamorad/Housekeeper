@@ -35,6 +35,8 @@ final class CleanerModel: ObservableObject {
     @Published private(set) var candidates: [CleanCandidate] = []
     @Published private(set) var apps: [InstalledApp] = []
     @Published private(set) var trash = TrashSummary()
+    @Published private(set) var purgeable = PurgeableSpaceSummary()
+    @Published private(set) var isReclaimingPurgeable = false
     @Published private(set) var notes: [String] = []
     @Published private(set) var progressLine = ""
     @Published private(set) var workProgress: UninstallProgress?
@@ -146,6 +148,7 @@ final class CleanerModel: ObservableObject {
         apps = snapshot.apps
         includedRelatedPaths = defaultRelatedPaths(snapshot.apps)
         trash = snapshot.trash
+        purgeable = snapshot.purgeable
         notes = snapshot.notes
         lastScan = Date()
         completedCategories = Set(CleanCategory.allCases)
@@ -227,17 +230,45 @@ final class CleanerModel: ObservableObject {
         for index in candidates.indices { candidates[index].isSelected = false }
     }
 
-    /// One-tap Smart Select for safe, rebuildable caches (Mole & Purge style).
-    /// Harmless application caches and temporary residue are selected with one click.
+    /// One-tap Smart Select for safe, rebuildable caches (Everyday Junk, AI Junk,
+    /// and Orphaned Leftovers — never downloaded AI models or personal files).
     func selectSafeCaches() {
         guard phase == .ready else { return }
+        let protection = ProtectionList()
         for index in candidates.indices {
             let item = candidates[index]
-            if (item.category == .everydayJunk || item.category == .orphans) && !ProtectionList().isProtected(item.url) {
+            if (item.category == .everydayJunk || item.category == .aiJunk || item.category == .orphans)
+                && !protection.isProtected(item.url) {
                 candidates[index].isSelected = true
             } else {
                 candidates[index].isSelected = false
             }
+        }
+    }
+
+    // MARK: - Purgeable Space
+
+    func refreshPurgeableSpace() {
+        guard !isReclaimingPurgeable else { return }
+        Task {
+            let summary = await Task.detached(priority: .userInitiated) {
+                PurgeableSpaceService.read()
+            }.value
+            self.purgeable = summary
+        }
+    }
+
+    func reclaimPurgeableSpace() {
+        guard !isReclaimingPurgeable else { return }
+        isReclaimingPurgeable = true
+        let target = purgeable.purgeableBytes
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                PurgeableSpaceService.reclaim(targetBytes: target)
+            }.value
+            self.purgeable = result.summary
+            self.outcome = result.note
+            self.isReclaimingPurgeable = false
         }
     }
 
@@ -596,12 +627,20 @@ final class CleanerModel: ObservableObject {
                 let proc = Process()
                 proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
                 proc.arguments = ["-e", "tell application \"Finder\" to delete (POSIX file \"\(escaped)\" as alias)"]
+                let errPipe = Pipe()
+                proc.standardError = errPipe
+                proc.standardOutput = FileHandle.nullDevice
                 try? proc.run()
                 proc.waitUntilExit()
                 if !fm.fileExists(atPath: path) {
                     moved.insert(path)
                 } else {
-                    failed.append("\(url.lastPathComponent) — \(error.localizedDescription)")
+                    let rawErr = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                    if rawErr.localizedCaseInsensitiveContains("user canceled") || rawErr.contains("(-128)") {
+                        failed.append("\(url.lastPathComponent) — administrator prompt was cancelled")
+                    } else {
+                        failed.append("\(url.lastPathComponent) — \(error.localizedDescription)")
+                    }
                 }
             }
         }

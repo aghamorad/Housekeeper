@@ -77,6 +77,11 @@ struct CleanerScanner {
         var candidates = scanner.everydayJunk()
         publish(candidates, category: .everydayJunk)
 
+        progress("Scanning for local AI runtime junk & incomplete downloads…")
+        let aiClutter = scanner.aiJunk()
+        candidates += aiClutter
+        publish(candidates, category: .aiJunk)
+
         progress("Scanning for orphaned app leftovers…")
         let orphans = OrphanScanner.scan(progress: progress)
         candidates += orphans
@@ -110,8 +115,13 @@ struct CleanerScanner {
         completed.insert(.uninstall)
         partial(CleanerSnapshot(candidates: publishable(candidates), apps: apps, trash: TrashSummary(), notes: []), completed)
 
+        progress("Checking APFS purgeable space & local snapshots…")
+        let purgeable = PurgeableSpaceService.read()
+        completed.insert(.purgeableSpace)
+
         progress("Counting the Trash…")
         let trash = TrashService.summary()
+        completed.insert(.trash)
 
         // Anything already on the left-alone list is not offered again. The
         // list is read fresh from disk so a path protected a moment ago in a
@@ -148,8 +158,183 @@ struct CleanerScanner {
             candidates: CleanCandidate.nonOverlapping(candidates).sorted { $0.size > $1.size },
             apps: apps,
             trash: trash,
-            notes: notes
+            notes: notes,
+            purgeable: purgeable
         )
+    }
+
+    // MARK: - AI Junk (Local AI Runtimes, KV-Caches, Stale Locks & Aborted Downloads)
+
+    /// Finds disposable clutter created by local AI tools (oMLX KV-cache, stale
+    /// Hugging Face `.locks` & `xet` chunks, aborted `.incomplete` / `-partial`
+    /// downloads, PyTorch/Triton shader caches, AI app logs & Electron GPU
+    /// caches) while strictly leaving actual downloaded models untouched.
+    private func aiJunk() -> [CleanCandidate] {
+        var found: [CleanCandidate] = []
+        var seenPaths = Set<String>()
+        let fm = FileManager.default
+
+        func record(_ url: URL, name: String, detail: String, minSize: Int64 = 1) {
+            let std = url.standardizedFileURL
+            guard seenPaths.insert(std.path).inserted else { return }
+            guard fm.fileExists(atPath: std.path), !isInsideQuarantine(std) else { return }
+            let size = measure(std)
+            guard size >= minSize else { return }
+            found.append(CleanCandidate(
+                url: std,
+                size: size,
+                modified: Self.modified(std),
+                category: .aiJunk,
+                name: name,
+                detail: detail
+            ))
+        }
+
+        // 1. Known rebuildable local-AI runtime caches, KV-caches & logs.
+        let fixedLocations: [(relative: String, name: String, detail: String, minSize: Int64)] = [
+            (".omlx/cache", "oMLX KV & Prompt Cache", "Paged KV-cache and GPU sidecars built by oMLX. Rebuilds automatically; your models in ~/.omlx/models stay untouched.", 1_024),
+            (".omlx/logs", "oMLX Server Logs", "Local oMLX server log files.", 1_024),
+            (".omlx/downloads", "oMLX Temporary Downloads", "Staging folder for interrupted oMLX downloads.", 1_024),
+            (".cache/huggingface/hub/.locks", "Hugging Face Download Locks", "Stale lock files left behind after Hugging Face model downloads.", 0),
+            (".cache/huggingface/xet", "Hugging Face Xet Chunk Cache", "Temporary transfer chunk cache used by Hugging Face Xet downloads.", 1_024),
+            (".cache/huggingface/datasets", "Hugging Face Datasets Cache", "Rebuildable Arrow dataset staging cache (not model weights).", 1_048_576),
+            (".ollama/logs", "Ollama Logs", "Local Ollama daemon log files.", 1_024),
+            (".lmstudio/logs", "LM Studio Logs", "LM Studio diagnostic log files.", 1_024),
+            (".lmstudio/cache", "LM Studio Runtime Cache", "LM Studio temporary cache (your downloaded models stay untouched).", 1_048_576),
+            (".cache/triton", "Triton Kernel Cache", "Compiled GPU kernels cached by Triton. Rebuilds automatically on demand.", 1_048_576),
+            (".cache/torch/inductor", "PyTorch Inductor Cache", "Compiled PyTorch Inductor graph cache. Rebuilds automatically.", 1_048_576),
+            (".cache/torch/kernels", "PyTorch Kernel Cache", "Compiled PyTorch runtime kernels.", 1_048_576),
+            (".cache/mlx", "MLX Runtime Cache", "Apple Silicon MLX temporary runtime cache.", 1_048_576)
+        ]
+
+        for entry in fixedLocations {
+            if Task.isCancelled { break }
+            let url = home.appendingPathComponent(entry.relative)
+            // Extra safety check: if a directory somehow contains model weight files, skip it.
+            if entry.relative != ".omlx/cache",
+               ModelStorageGuard.containsWeights(url, depthLimit: 4, budget: 500) {
+                continue
+            }
+            if entry.relative == ".cache/huggingface/hub/.locks" {
+                // `.locks` holds many 0-byte lock files; offer it whenever non-empty.
+                let items = (try? fm.contentsOfDirectory(atPath: url.path)) ?? []
+                if !items.isEmpty {
+                    let std = url.standardizedFileURL
+                    if seenPaths.insert(std.path).inserted {
+                        found.append(CleanCandidate(
+                            url: std,
+                            size: max(measure(std), Int64(items.count) * 4_096),
+                            modified: Self.modified(std),
+                            category: .aiJunk,
+                            name: "\(entry.name) (\(items.count) repo\(items.count == 1 ? "" : "s"))",
+                            detail: entry.detail
+                        ))
+                    }
+                }
+                continue
+            }
+            record(url, name: entry.name, detail: entry.detail, minSize: entry.minSize)
+        }
+
+        // 2. AI desktop app Electron/Chromium GPU & HTTP caches (never settings/chats).
+        let aiDesktopApps = ["Claude", "ChatGPT", "Antigravity", "Cursor", "Jan", "LM Studio", "OpenCode"]
+        let cacheSubs: [(sub: String, label: String)] = [
+            ("Cache", "HTTP Cache"),
+            ("Code Cache", "JS Code Cache"),
+            ("GPUCache", "GPU Shader Cache"),
+            ("DawnGraphiteCache", "WebGPU Cache"),
+            ("DawnWebGPUCache", "WebGPU Cache"),
+            ("CachedData", "Compiled Bytecode Cache"),
+            ("Crashpad", "Crash Reports"),
+            ("logs", "App Logs")
+        ]
+        for app in aiDesktopApps {
+            if Task.isCancelled { break }
+            let base = home.appendingPathComponent("Library/Application Support/\(app)", isDirectory: true)
+            guard fm.fileExists(atPath: base.path) else { continue }
+            for item in cacheSubs {
+                let target = base.appendingPathComponent(item.sub, isDirectory: true)
+                record(
+                    target,
+                    name: "\(app) — \(item.label)",
+                    detail: "Rebuildable \(item.label.lowercased()) for \(app). Your chats, settings, and models are untouched.",
+                    minSize: 512_000
+                )
+            }
+        }
+
+        // 3. AI entries in ~/Library/Caches and ~/Library/Logs.
+        let aiKeywords = ["omlx", "ollama", "lmstudio", "openai", "claude", "anthropic", "codex", "whisper", "comfyui", "draw-things", "huggingface"]
+        for (relDir, kind) in [("Library/Caches", "Cache"), ("Library/Logs", "Log")] {
+            let dir = home.appendingPathComponent(relDir, isDirectory: true)
+            let children = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isSymbolicLinkKey], options: [])) ?? []
+            for child in children {
+                if Task.isCancelled { break }
+                let low = child.lastPathComponent.lowercased()
+                guard aiKeywords.contains(where: { low.contains($0) }) else { continue }
+                let vals = try? child.resourceValues(forKeys: [.isSymbolicLinkKey])
+                guard vals?.isSymbolicLink != true else { continue }
+                record(
+                    child,
+                    name: "\(child.lastPathComponent) (\(kind))",
+                    detail: "AI app \(kind.lowercased()) in ~/\(relDir). Rebuilds automatically when needed.",
+                    minSize: 64_000
+                )
+            }
+        }
+
+        // 4. Aborted / incomplete model downloads (*.incomplete, *-partial*, *.part, *.tmp)
+        //    inside model directories — strictly individual fragment files, never finished weights.
+        let downloadScanRoots = [
+            (".cache/huggingface/hub", "Hugging Face"),
+            (".ollama/models/blobs", "Ollama"),
+            (".omlx/models", "oMLX"),
+            (".lmstudio/models", "LM Studio")
+        ]
+        for (relRoot, label) in downloadScanRoots {
+            if Task.isCancelled { break }
+            let rootURL = home.appendingPathComponent(relRoot, isDirectory: true)
+            guard fm.fileExists(atPath: rootURL.path) else { continue }
+            let rootDepth = rootURL.standardizedFileURL.pathComponents.count
+            guard let walk = fm.enumerator(
+                at: rootURL,
+                includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey, .totalFileAllocatedSizeKey, .fileSizeKey],
+                options: [.skipsPackageDescendants],
+                errorHandler: { _, _ in true }
+            ) else { continue }
+
+            var budget = 3_000
+            while let entry = walk.nextObject() as? URL {
+                if Task.isCancelled { break }
+                budget -= 1
+                if budget <= 0 { break }
+                if entry.standardizedFileURL.pathComponents.count - rootDepth > 5 {
+                    walk.skipDescendants()
+                    continue
+                }
+                let name = entry.lastPathComponent.lowercased()
+                if name == ".locks" {
+                    walk.skipDescendants()
+                    continue
+                }
+                let isFragment = name.hasSuffix(".incomplete")
+                    || name.hasSuffix(".part")
+                    || name.hasSuffix(".download")
+                    || name.hasSuffix(".tmp")
+                    || name.contains("-partial")
+                guard isFragment else { continue }
+                let vals = try? entry.resourceValues(forKeys: [.isRegularFileKey])
+                guard vals?.isRegularFile == true else { continue }
+                record(
+                    entry,
+                    name: "Incomplete \(label) Download (\(entry.lastPathComponent))",
+                    detail: "Interrupted partial download left in ~/\(relRoot). Safe to clear; finished models are untouched.",
+                    minSize: 1
+                )
+            }
+        }
+
+        return found
     }
 
     // MARK: - Everyday junk
@@ -227,8 +412,6 @@ struct CleanerScanner {
             (".m2/repository", "Java libraries downloaded by Maven."),
             (".cache/go-build", "Go's build cache."),
             ("go/pkg/mod/cache/download", "Go module downloads."),
-            (".cache/huggingface/hub", "Hugging Face AI model weights and tokenizer downloads. Re-fetched if needed."),
-            (".cache/mlx-vlm", "Apple Silicon MLX vision model cache."),
             (".cache/codex-runtimes", "Codex Python and local environment runtimes."),
             ("Library/Containers/com.apple.AMPArtworkAgent/Data/Documents/artwork", "Apple Music cached album covers. Safely rebuilds automatically on demand."),
             ("Library/Caches/CloudKit", "CloudKit sync and data transfer cache."),

@@ -36,11 +36,13 @@ struct HousekeepingBackdrop: View {
                 NativeVisualEffectView(material: .sidebar, blendingMode: .behindWindow)
                 HousekeepingPalette.sidebar.opacity(scheme == .dark ? 0.36 : 0.30)
             } else {
-                NativeVisualEffectView(material: .underWindowBackground, blendingMode: .behindWindow)
-                HousekeepingPalette.background.opacity(scheme == .dark ? 0.84 : 0.78)
+                // ContentView already renders the hovering 28pt maroon Liquid Glass
+                // workspace sheet behind sub-screens, so keep sub-screen backdrops
+                // transparent with just a whisper-quiet ruby ambient glow.
+                Color.clear
                 RadialGradient(
                     colors: [
-                        HousekeepingPalette.button.opacity(scheme == .dark ? 0.22 : 0.08),
+                        HousekeepingPalette.button.opacity(scheme == .dark ? 0.14 : 0.06),
                         .clear
                     ],
                     center: .topTrailing,

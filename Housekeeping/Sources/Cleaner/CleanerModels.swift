@@ -9,11 +9,13 @@ import AppKit
 /// already been used, files that are merely big, apps, and the Trash.
 enum CleanCategory: String, CaseIterable, Identifiable, Sendable {
     case everydayJunk
+    case aiJunk
     case orphans
     case developerLeftovers
     case installers
     case largeFiles
     case uninstall
+    case purgeableSpace
     case trash
 
     var id: String { rawValue }
@@ -21,11 +23,13 @@ enum CleanCategory: String, CaseIterable, Identifiable, Sendable {
     var title: String {
         switch self {
         case .everydayJunk: return "Everyday Junk"
+        case .aiJunk: return "AI Junk"
         case .orphans: return "Orphaned Leftovers"
         case .developerLeftovers: return "Developer Leftovers"
         case .installers: return "Installers"
         case .largeFiles: return "Big & Old Files"
         case .uninstall: return "Uninstall Apps"
+        case .purgeableSpace: return "Purgeable Space"
         case .trash: return "Trash"
         }
     }
@@ -33,11 +37,13 @@ enum CleanCategory: String, CaseIterable, Identifiable, Sendable {
     var systemImage: String {
         switch self {
         case .everydayJunk: return "sparkles"
+        case .aiJunk: return "cpu"
         case .orphans: return "person.crop.circle.badge.minus"
         case .developerLeftovers: return "hammer"
         case .installers: return "shippingbox"
         case .largeFiles: return "doc.zipper"
         case .uninstall: return "xmark.app"
+        case .purgeableSpace: return "arrow.3.trianglepath"
         case .trash: return "trash"
         }
     }
@@ -47,6 +53,8 @@ enum CleanCategory: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .everydayJunk:
             return "Caches, logs and temporary files that apps rebuild on their own."
+        case .aiJunk:
+            return "Local AI caches, stale locks, and aborted downloads — never your models."
         case .orphans:
             return "Support folders, caches, and containers left by apps already uninstalled."
         case .developerLeftovers:
@@ -57,6 +65,8 @@ enum CleanCategory: String, CaseIterable, Identifiable, Sendable {
             return "Large files that may have been forgotten."
         case .uninstall:
             return "Applications and their related support files."
+        case .purgeableSpace:
+            return "APFS local snapshots and macOS-held purgeable disk space."
         case .trash:
             return "What is already in the Trash. Emptying it cannot be undone."
         }
@@ -67,16 +77,20 @@ enum CleanCategory: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .everydayJunk:
             return "These are the folders apps use as scratch space. macOS and the apps rebuild them when they need them again, so an app may need to rebuild or download data on its next launch. Cached offline content and saved window state may be lost; inspect anything you still use."
+        case .aiJunk:
+            return "Temporary clutter left behind by local AI runtimes and tools — such as oMLX KV-caches, stale Hugging Face download locks, aborted .incomplete/.partial downloads, compiled shader caches, and AI app logs. Your downloaded models (~/.omlx/models, Hugging Face weights, Ollama, LM Studio) are strictly protected and never listed here."
         case .orphans:
-            return "When you drag an app to the Trash, macOS leaves behind its preferences, container sandboxes, and application support folders in ~/Library. None of the applications that created these files are installed on your Mac anymore. All moved files are protected in Quarantine."
+            return "When you drag an app to the Trash, macOS leaves behind its preferences, container sandboxes, and application support folders in ~/Library. None of the applications that created these files are installed on your Mac anymore."
         case .developerLeftovers:
             return "These are things a build or a package manager made. Every one of them can be made again from the project's source, usually by running the same command that made it the first time. Only folders that can be proved to belong to a project are listed."
         case .installers:
-            return "These are downloaded disk images and installer packages. Housekeeping has not verified whether you ran them or can download them again. Check before moving one. Quarantine keeps a recoverable copy on this disk."
+            return "These are downloaded disk images and installer packages. Housekeeping has not verified whether you ran them or can download them again. Check before moving one."
         case .largeFiles:
-            return "These are simply the biggest files on your Mac. Size says nothing about importance, so nothing here is ticked for you — open one before deciding. Everything moved can be put back from Quarantine."
+            return "These are simply the biggest files on your Mac. Size says nothing about importance, so nothing here is ticked for you — open one before deciding."
         case .uninstall:
-            return "Inspect an app and expand its related files. These may include settings, documents, accounts, or shared vendor data. Related files are left in place by default; tick an exact path only if you want it moved too. Review the exact paths before uninstalling. Quarantine can restore moved items."
+            return "Inspect an app and expand its related files. These may include settings, documents, accounts, or shared vendor data. Related files are left in place by default; tick an exact path only if you want it moved too."
+        case .purgeableSpace:
+            return "macOS holds extra 'purgeable' disk space in APFS local Time Machine snapshots, system caches, and on-demand cloud files. Reclaiming it safely asks macOS to thin local snapshots and release purgeable storage without deleting any of your files."
         case .trash:
             return "The Trash is the one place in Housekeeping where something can be lost for good. Emptying it permanently deletes what is in it, and there is no Quarantine copy afterwards."
         }
@@ -225,6 +239,20 @@ struct TrashSummary: Equatable, Sendable {
     var isEmpty: Bool { count == 0 }
 }
 
+/// Live APFS purgeable space and local Time Machine snapshots on the boot volume.
+struct PurgeableSpaceSummary: Equatable, Sendable {
+    var totalCapacity: Int64 = 0
+    var strictAvailable: Int64 = 0
+    var importantAvailable: Int64 = 0
+    var purgeableBytes: Int64 = 0
+    var localSnapshots: [String] = []
+    var lastReclaimNote: String? = nil
+
+    var hasPurgeableOrSnapshots: Bool {
+        purgeableBytes > 0 || !localSnapshots.isEmpty
+    }
+}
+
 struct CleanerSnapshot: Sendable {
     let candidates: [CleanCandidate]
     let apps: [InstalledApp]
@@ -232,6 +260,7 @@ struct CleanerSnapshot: Sendable {
     /// Problems worth mentioning but not worth stopping for — a folder that
     /// could not be read, a Trash that could not be counted.
     let notes: [String]
+    var purgeable: PurgeableSpaceSummary = PurgeableSpaceSummary()
 }
 
 /// Shared ordering for measured paths. Unknown dates always follow known dates.

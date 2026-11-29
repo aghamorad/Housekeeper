@@ -39,7 +39,7 @@ struct CleanerView: View {
                 header
                 if model.phase == .scanning { scanProgress }
                 if model.phase == .working { activeCleanupProgress }
-                if model.category != .trash { browsingControls }
+                if model.category != .trash && model.category != .purgeableSpace { browsingControls }
                 HStack(alignment: .top, spacing: 12) {
                     sidebar
                         .frame(width: 216)
@@ -57,13 +57,6 @@ struct CleanerView: View {
         }
         .frame(minWidth: 900, maxWidth: .infinity, minHeight: 620, maxHeight: .infinity)
         .preferredColorScheme(style.isRetro ? .light : nil)
-        .onAppear { model.scanIfNeeded() }
-        .onReceive(NotificationCenter.default.publisher(for: .housekeepingSelectAll)) { _ in
-            model.selectSafeCaches()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .housekeepingDeselectAll)) { _ in
-            model.clearSelection()
-        }
         .sheet(item: $inspectedCandidate) { candidate in
             candidateInspector(candidate)
                 .housekeepingSurface(style)
@@ -180,8 +173,8 @@ struct CleanerView: View {
                 .background(style.rowBackground, in: Capsule())
                 .overlay(Capsule().stroke(style.border, lineWidth: 0.8))
 
-                if model.phase == .ready && (model.count(in: .everydayJunk) > 0 || model.count(in: .orphans) > 0) {
-                    let safeTotal = model.total(in: .everydayJunk) + model.total(in: .orphans)
+                if model.phase == .ready && (model.count(in: .everydayJunk) > 0 || model.count(in: .aiJunk) > 0 || model.count(in: .orphans) > 0) {
+                    let safeTotal = model.total(in: .everydayJunk) + model.total(in: .aiJunk) + model.total(in: .orphans)
                     Button {
                         model.selectSafeCaches()
                     } label: {
@@ -197,7 +190,7 @@ struct CleanerView: View {
                         .foregroundStyle(style.accent)
                     }
                     .buttonStyle(.plain)
-                    .help("Select all harmless, rebuildable caches with one click.")
+                    .help("Select harmless Everyday Junk, AI Junk, and Orphaned Leftovers with one click (your AI models are never selected).")
                 }
 
                 Button {
@@ -329,6 +322,11 @@ struct CleanerView: View {
         switch category {
         case .uninstall:
             return model.apps.isEmpty ? "No apps found" : "\(model.apps.count) apps"
+        case .purgeableSpace:
+            if model.purgeable.purgeableBytes > 0 {
+                return model.purgeable.purgeableBytes.sizeDescription
+            }
+            return model.purgeable.localSnapshots.isEmpty ? "None held" : "\(model.purgeable.localSnapshots.count) snapshot\(model.purgeable.localSnapshots.count == 1 ? "" : "s")"
         case .trash:
             // "Empty" is a claim about what is in there. When macOS refused to
             // hand the folder over, Housekeeping has not counted anything and
@@ -348,6 +346,8 @@ struct CleanerView: View {
         switch model.category {
         case .uninstall:
             uninstallPane
+        case .purgeableSpace:
+            purgeablePane
         case .trash:
             trashPane
         default:
@@ -732,6 +732,163 @@ struct CleanerView: View {
         )
     }
 
+    // MARK: - Purgeable Space
+
+    private var purgeablePane: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                ThemePanel(padding: 14) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "arrow.3.trianglepath")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(style.accent)
+                            Text("macOS Purgeable Space")
+                                .font(style.labelFont)
+                            Spacer()
+                            if model.isReclaimingPurgeable {
+                                ProgressView()
+                                    .controlSize(.small)
+                            }
+                        }
+
+                        Text(CleanCategory.purgeableSpace.explanation)
+                            .font(style.smallFont)
+                            .foregroundColor(style.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        HStack(spacing: 10) {
+                            purgeableMetricTile(
+                                title: "Purgeable Space",
+                                value: model.purgeable.purgeableBytes.sizeDescription,
+                                caption: "Held by macOS APFS",
+                                highlight: model.purgeable.purgeableBytes > 0
+                            )
+                            purgeableMetricTile(
+                                title: "Strictly Free",
+                                value: model.purgeable.strictAvailable.sizeDescription,
+                                caption: "Immediately writable",
+                                highlight: false
+                            )
+                            purgeableMetricTile(
+                                title: "Available Total",
+                                value: model.purgeable.importantAvailable.sizeDescription,
+                                caption: "Free + purgeable",
+                                highlight: false
+                            )
+                        }
+
+                        HStack(spacing: 8) {
+                            ThemeButton(
+                                title: model.isReclaimingPurgeable ? "Reclaiming…" : "Reclaim Purgeable Space",
+                                systemImage: "arrow.3.trianglepath",
+                                isPrimary: true,
+                                isEnabled: !model.isReclaimingPurgeable && model.phase == .ready,
+                                help: "Safely thins APFS local Time Machine snapshots via Apple's tmutil without touching any of your files."
+                            ) {
+                                model.reclaimPurgeableSpace()
+                            }
+
+                            ThemeButton(
+                                title: "Refresh Reading",
+                                systemImage: "arrow.clockwise",
+                                isEnabled: !model.isReclaimingPurgeable,
+                                help: "Re-read live APFS free and purgeable space."
+                            ) {
+                                model.refreshPurgeableSpace()
+                            }
+
+                            ThemeButton(
+                                title: "Open macOS Storage Settings",
+                                systemImage: "externaldrive",
+                                help: "Opens System Settings → Storage to review iCloud Drive and System Data."
+                            ) {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.settings.Storage") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                        }
+
+                        if let note = model.purgeable.lastReclaimNote {
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: "info.circle.fill")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(style.positive)
+                                Text(note)
+                                    .font(style.smallFont)
+                                    .foregroundColor(style.text)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(style.positive.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                ThemePanel(padding: 14) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("APFS Local Time Machine Snapshots")
+                                .font(style.labelFont)
+                            Spacer()
+                            Text("\(model.purgeable.localSnapshots.count) found")
+                                .font(style.smallFont)
+                                .foregroundColor(style.secondaryText)
+                        }
+                        if model.purgeable.localSnapshots.isEmpty {
+                            Text("No local Time Machine snapshots are currently held on this volume. Remaining purgeable space is managed automatically by macOS (iCloud Drive, Spotlight, and system caches) and freed on demand when an app needs room.")
+                                .font(style.smallFont)
+                                .foregroundColor(style.secondaryText)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            ForEach(model.purgeable.localSnapshots, id: \.self) { snap in
+                                HStack(spacing: 8) {
+                                    Image(systemName: "clock.arrow.circlepath")
+                                        .font(.system(size: 11))
+                                        .foregroundColor(style.accent)
+                                    Text(snap)
+                                        .font(style.pathFont)
+                                        .foregroundColor(style.text)
+                                        .textSelection(.enabled)
+                                    Spacer()
+                                }
+                                .padding(.vertical, 3)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+
+    private func purgeableMetricTile(title: String, value: String, caption: String, highlight: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(style.secondaryText)
+            Text(value)
+                .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundColor(highlight ? style.accent : style.text)
+                .lineLimit(1)
+            Text(caption)
+                .font(.system(size: 10.5))
+                .foregroundColor(style.secondaryText)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(highlight ? style.accent.opacity(0.12) : style.groupingBackground.opacity(0.65))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(highlight ? style.accent.opacity(0.45) : style.border, lineWidth: 0.75)
+        )
+    }
+
     // MARK: - Trash
 
     private var trashPane: some View {
@@ -826,7 +983,7 @@ struct CleanerView: View {
             HStack(spacing: 10) {
                 AskHousekeeperButton(topic: housekeeperTopic, title: "Explain this screen")
                 Spacer()
-                if model.category != .uninstall && model.category != .trash {
+                if model.category != .uninstall && model.category != .trash && model.category != .purgeableSpace {
                     let shown = model.visibleCandidates(in: model.category)
                     let selectedShown = shown.filter(\.isSelected)
                     ThemeButton(
@@ -1022,6 +1179,8 @@ struct CleanerView: View {
             switch category {
             case .uninstall:
                 facts.append("Uninstall: \(model.apps.count) applications listed outside Apple's own. Ticking one moves the app and the files found beside it.")
+            case .purgeableSpace:
+                facts.append("Purgeable Space: \(model.purgeable.purgeableBytes.sizeDescription) purgeable, \(model.purgeable.localSnapshots.count) local Time Machine snapshots.")
             case .trash:
                 facts.append("Trash: \(model.trash.count) items, \(model.trash.size.sizeDescription).")
             default:
