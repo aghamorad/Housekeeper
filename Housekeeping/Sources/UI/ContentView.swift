@@ -98,6 +98,7 @@ struct ContentView: View {
             .animation(.spring(response: 0.26, dampingFraction: 0.88), value: appState.workspace)
             .environment(\.uiStyle, style)
             .housekeepingSurface(style, transparentMainWindow: true)
+            .ignoresSafeArea(.container, edges: .top)
             // Support resizing all the way into native macOS Full Screen.
             .frame(minWidth: 940, maxWidth: .infinity, minHeight: 620, maxHeight: .infinity)
             .background(WindowFullScreenConfigurator().frame(width: 0, height: 0))
@@ -3708,6 +3709,7 @@ private final class FullScreenProbeView: NSView {
         guard !isSettings else { return }
         window.styleMask.insert([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
         window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
         window.titleVisibility = .hidden
         window.isMovableByWindowBackground = true
         let inFullScreen = window.styleMask.contains(.fullScreen)

@@ -91,6 +91,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         guard !isSettings else { return }
         window.styleMask.insert([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
         window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
         window.titleVisibility = .hidden
         window.isMovableByWindowBackground = true
         let inFullScreen = window.styleMask.contains(.fullScreen)
