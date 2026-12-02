@@ -1626,7 +1626,13 @@ struct SafetyTests {
         try await uninstallAndBulkQuarantineTests(home: home.resolvingSymlinksInPath())
         try spaceAnalyzerTests(testRoot: testRoot)
 
-        print("Housekeeping safety, scanner, classification, explanation, last-used age, running-application, quarantine, quarantine-migration, cleanup-history, left-alone-list, working-copy-guard, path-display, office-add-in-audit, two-folder-reconcile, cleaner-scope, space-lens, and trash-scope tests passed: \(assertionCount) assertions")
+        // Regression guard: TunnelState.parse("Disconnecting") must never collide with "connecting" substring.
+        try expect(TunnelState.parse("Disconnecting") == .disconnecting, "TunnelState.parse must return .disconnecting for Disconnecting.")
+        try expect(TunnelState.parse("Disconnected") == .disconnected, "TunnelState.parse must return .disconnected for Disconnected.")
+        try expect(TunnelState.parse("Connecting...") == .connecting, "TunnelState.parse must return .connecting for Connecting.")
+        try expect(TunnelState.parse("Connected to germany-frankfurt-1") == .connected, "TunnelState.parse must return .connected for ExpressVPN 14.3.1+ status.")
+
+        print("Housekeeping safety, scanner, classification, explanation, last-used age, running-application, quarantine, quarantine-migration, cleanup-history, left-alone-list, working-copy-guard, path-display, office-add-in-audit, two-folder-reconcile, cleaner-scope, space-lens, trash-scope, and route-tunnel-state tests passed: \(assertionCount) assertions")
     }
 
     @MainActor

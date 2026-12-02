@@ -1,3 +1,15 @@
+## 2026-12-02 — Housekeeper 0.38.8 (84): Interactive Spotlight Guide, Route Sweep `TunnelState.parse("Disconnecting")` Fix & Harness Engineering
+
+**What changed (lessons applied from RouteSweep `v0.4.0`):**
+1. **Route Sweep `TunnelState.parse("Disconnecting")` Bug Fixed + Regression Test (`Routes/RouteModels.swift`, `Routes/RouteEngine.swift`, `HousekeepingTests/SafetyTests.swift`, `script/test_safety.sh`):**
+   - Fixed the substring collision where `"disconnecting"` matched `contains("connecting")` and returned `.connecting` instead of `.disconnecting`.
+   - Moved `BaselineSample` into `RouteModels.swift` and added 4 permanent regression assertions to `SafetyTests.swift` (total: **385 assertions**).
+2. **Interactive Spotlight + Curved-Arrow Guided Tutorial (`UI/OverviewView.swift`):**
+   - Added a **Guide** capsule button in the Command Deck header launching a 4-step spotlight walkthrough (Live Storage & Safe Scan → 4 Everyday Launch Tiles → Instant Tool Search → Mascot & Text Zoom) with a dimmed cutout, glowing maroon halo ring, curved dashed arrow, and frosted maroon speech-bubble callout.
+3. **Harness Engineering (`AGENTS.md`, `docs/failures/001–003`, `script/check_harness.py`):**
+   - Codified Housekeeper's safety invariants, Dock-icon alpha rules, `TunnelState` disconnecting guard, and past failure memory into an automated stdlib checker (`4/4` pass).
+4. **Verified:** `check_harness.py` (`4/4`), `typecheck.sh` (`-warnings-as-errors`), `test_safety.sh` (`385` assertions), `test_background_mcp.py` (`85` assertions), `audit_ui_controls.py` (`0` inert controls / `142` files), `scan_ui_slop.py` (`0 BAN / 0 WARN`), universal build installed at `/Applications/Housekeeper.app`, pushed & released as `v0.38.8`.
+
 ## 2026-11-29 — Housekeeper 0.38.7 (83): Full Reliability Audit + Dedicated "AI Junk" & "Purgeable Space" Sections in Clean Up
 
 **What changed:**

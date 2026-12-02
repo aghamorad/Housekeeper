@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Housekeeper (macOS) Harness & Drift Checker (stdlib-only)."""
+from __future__ import annotations
+import pathlib, re, sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+ERRORS: list[str] = []
+CHECKS: list[str] = []
+
+def ok(m: str) -> None: CHECKS.append(f"[PASS] {m}")
+def fail(m: str) -> None: ERRORS.append(f"[FAIL] {m}")
+def read(rel: str) -> str:
+    p = ROOT / rel
+    if not p.exists(): fail(f"Missing {rel}"); return ""
+    return p.read_text(encoding="utf-8")
+
+plist = read("Housekeeping/Info.plist")
+mv = re.search(r"<key>CFBundleShortVersionString</key>\s*<string>([^<]+)</string>", plist)
+mb = re.search(r"<key>CFBundleVersion</key>\s*<string>([^<]+)</string>", plist)
+if mv and mb: ok(f"Info.plist version {mv.group(1)} (build {mb.group(1)})")
+else: fail("Info.plist missing version/build")
+
+swift_files = list((ROOT / "Housekeeping/Sources").rglob("*.swift"))
+banned = [
+    (r"codesign.*--force", "App re-signing banned"),
+    (r"spctl.*master-disable", "Disabling Gatekeeper banned"),
+    (r"NSApp\.applicationIconImage\s*=", "Runtime Dock icon override causes macOS 26 white box"),
+    (r"rant-game", "Private RANT repo must never be linked"),
+]
+hits = []
+for f in swift_files:
+    txt = f.read_text(encoding="utf-8")
+    for pat, why in banned:
+        if re.search(pat, txt):
+            hits.append(f"{f.relative_to(ROOT)}: {why}")
+if hits:
+    for h in hits: fail(h)
+else: ok(f"Safety & Dock-icon invariants clean across {len(swift_files)} Swift files")
+
+rm = read("Housekeeping/Sources/Routes/RouteModels.swift")
+if 'if s.contains("disconnecting") { return .disconnecting }' not in rm:
+    fail("RouteModels.swift missing TunnelState disconnecting-before-connecting guard")
+else:
+    ok("TunnelState disconnecting guard verified in RouteModels.swift")
+
+notes = sorted((ROOT / "docs/failures").glob("*.md")) if (ROOT / "docs/failures").exists() else []
+if len(notes) < 3: fail("Expected >= 3 failure memory notes in docs/failures/")
+else: ok(f"Failure memory verified ({len(notes)} notes)")
+
+for c in CHECKS: print(c)
+for e in ERRORS: print(e, file=sys.stderr)
+print(f"\nHarness Check Summary: {len(CHECKS)} passed, {len(ERRORS)} failed")
+sys.exit(0 if not ERRORS else 1)

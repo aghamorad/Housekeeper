@@ -14,6 +14,9 @@ struct OverviewView: View {
     @State private var filterText = ""
     @State private var mergingBackgroundItem = false
     @State private var backgroundMergeMessage: String?
+    @State private var tourStep: Int? = nil
+
+    private static let tourDoneKey = "housekeeping.overviewTourDone.v1"
 
     private struct ToolEntry: Identifiable {
         let id: String
@@ -61,6 +64,7 @@ struct OverviewView: View {
                 }
 
                 OverviewStorageCard(scan: { appState.startScan() }, browse: { appState.showDiskBrowser = true })
+                    .housekeeperTourTarget(.storage)
 
                 OverviewActivity(model: appState.cleaner) { appState.showClean = true }
 
@@ -90,10 +94,12 @@ struct OverviewView: View {
                 // 4 tactile everyday launch tiles
                 if filterText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     heroQuickDeck
+                        .housekeeperTourTarget(.heroDeck)
                 }
 
                 // Instant filter bar across every tool in the kitchen sink
                 searchBar
+                    .housekeeperTourTarget(.search)
 
                 let query = filterText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 if query.isEmpty {
@@ -105,6 +111,11 @@ struct OverviewView: View {
             .frame(maxWidth: 960, alignment: .leading)
             .padding(26)
             .frame(maxWidth: .infinity, alignment: .top)
+        }
+        .overlayPreferenceValue(HousekeeperTourKey.self) { anchors in
+            HousekeeperGuidedTourOverlay(anchors: anchors, stepIndex: $tourStep, accent: style.accent) {
+                UserDefaults.standard.set(true, forKey: Self.tourDoneKey)
+            }
         }
     }
 
@@ -150,6 +161,7 @@ struct OverviewView: View {
             }
             .animation(.spring(response: 0.32, dampingFraction: 0.65), value: mascotHovered)
             .help("Click or right-click the Housekeeper to talk, scan, or zoom text.")
+            .housekeeperTourTarget(.mascot)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text("Housekeeper")
@@ -159,6 +171,27 @@ struct OverviewView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 16)
+
+            Button {
+                filterText = ""
+                withAnimation(.easeOut(duration: 0.18)) {
+                    tourStep = 0
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "safari")
+                        .font(.system(size: 11.5, weight: .semibold))
+                    Text("Guide")
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                .foregroundStyle(style.accent)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 5.5)
+                .background(Capsule().fill(style.accent.opacity(0.14)))
+                .overlay(Capsule().strokeBorder(style.accent.opacity(0.45), lineWidth: 0.75))
+            }
+            .buttonStyle(.plain)
+            .help("Take the 30-second interactive walkthrough")
 
             HStack(spacing: 8) {
                 Label(Host.current().localizedName ?? "This Mac", systemImage: "desktopcomputer")
@@ -734,6 +767,248 @@ struct SidebarNavigationRow: View {
             pill.matchedGeometryEffect(id: "sidebarActivePill", in: selectionNamespace)
         } else {
             pill
+        }
+    }
+}
+
+// MARK: - Interactive Spotlight & Curved-Arrow Guided Tutorial
+
+private enum HousekeeperTourTargetID: String, CaseIterable, Hashable {
+    case storage
+    case heroDeck
+    case search
+    case mascot
+}
+
+private struct HousekeeperTourKey: PreferenceKey {
+    static let defaultValue: [HousekeeperTourTargetID: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [HousekeeperTourTargetID: Anchor<CGRect>], nextValue: () -> [HousekeeperTourTargetID: Anchor<CGRect>]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+private extension View {
+    func housekeeperTourTarget(_ id: HousekeeperTourTargetID) -> some View {
+        anchorPreference(key: HousekeeperTourKey.self, value: .bounds) { [id: $0] }
+    }
+}
+
+private struct HousekeeperTourStep {
+    let target: HousekeeperTourTargetID
+    let title: String
+    let body: String
+
+    static let all: [HousekeeperTourStep] = [
+        HousekeeperTourStep(
+            target: .storage,
+            title: "1. Live Mac storage & safe scan",
+            body: "See real free space at a glance. Click Scan Mac or Browse Drive anytime — nothing is ever moved or deleted until you approve."
+        ),
+        HousekeeperTourStep(
+            target: .heroDeck,
+            title: "2. Four everyday launch tiles",
+            body: "Jump straight into Clean Up (including AI Junk & Purgeable Space), Space Lens, Cloudflare Clean VPN, or Route Sweep with one click."
+        ),
+        HousekeeperTourStep(
+            target: .search,
+            title: "3. Find any tool in seconds",
+            body: "Type a word like \"vpn\", \"fan\", \"bookbind\", or \"dns\" right here — or press ⌘/ anywhere in the app for Quick Jump."
+        ),
+        HousekeeperTourStep(
+            target: .mascot,
+            title: "4. Talk to Housekeeper or zoom text",
+            body: "Click the mascot to ask questions about your Mac, or right-click it anytime to scan or scale text larger (⌘+ / ⌘-)."
+        ),
+    ]
+}
+
+private struct HousekeeperGuidedTourOverlay: View {
+    let anchors: [HousekeeperTourTargetID: Anchor<CGRect>]
+    @Binding var stepIndex: Int?
+    let accent: Color
+    let onFinish: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        if let idx = stepIndex, HousekeeperTourStep.all.indices.contains(idx) {
+            let step = HousekeeperTourStep.all[idx]
+            GeometryReader { geo in
+                let rawRect: CGRect = anchors[step.target].map { geo[$0] } ?? CGRect(x: 40, y: 120, width: 320, height: 90)
+                let spot = rawRect.insetBy(dx: -8, dy: -8)
+                let p = place(spot: spot, in: geo.size)
+
+                ZStack(alignment: .topLeading) {
+                    HousekeeperSpotlightMask(cutout: spot, radius: 18)
+                        .fill(Color.black.opacity(0.62), style: FillStyle(eoFill: true))
+                        .onTapGesture { advance(from: idx) }
+
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(accent, lineWidth: 2.5)
+                        .shadow(color: accent.opacity(0.55), radius: 14)
+                        .frame(width: spot.width, height: spot.height)
+                        .position(x: spot.midX, y: spot.midY)
+                        .allowsHitTesting(false)
+
+                    HousekeeperCurvedArrow(start: p.arrowStart, control: p.arrowControl, end: p.arrowEnd, color: accent)
+                        .allowsHitTesting(false)
+
+                    bubble(step: step, index: idx)
+                        .frame(width: p.size.width)
+                        .position(x: p.origin.x + p.size.width / 2, y: p.origin.y + p.size.height / 2)
+                }
+            }
+            .transition(.opacity)
+        }
+    }
+
+    private func bubble(step: HousekeeperTourStep, index: Int) -> some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 10) {
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(LinearGradient(colors: [accent, accent.opacity(0.75)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 34, height: 34)
+                    .overlay {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Step \(index + 1) of \(HousekeeperTourStep.all.count)")
+                        .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(accent)
+                    Text(step.title)
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .foregroundStyle(.primary)
+                }
+                Spacer(minLength: 0)
+            }
+
+            Text(step.body)
+                .font(.system(size: 12.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .lineSpacing(2)
+
+            HStack(spacing: 8) {
+                HStack(spacing: 4) {
+                    ForEach(0..<HousekeeperTourStep.all.count, id: \.self) { i in
+                        Capsule()
+                            .fill(i == index ? accent : Color.primary.opacity(0.18))
+                            .frame(width: i == index ? 16 : 6, height: 6)
+                    }
+                }
+                Spacer(minLength: 4)
+                Button("Skip") {
+                    stepIndex = nil
+                    onFinish()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(.secondary)
+
+                if index > 0 {
+                    Button("Back") {
+                        withAnimation(.easeOut(duration: 0.18)) { stepIndex = index - 1 }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+
+                Button(index == HousekeeperTourStep.all.count - 1 ? "Got it!" : "Next") {
+                    advance(from: index)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(accent)
+                .controlSize(.small)
+            }
+        }
+        .padding(18)
+        .background(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(colorScheme == .dark
+                      ? Color(red: 0.15, green: 0.06, blue: 0.08).opacity(0.96)
+                      : Color.white.opacity(0.97))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(accent.opacity(0.65), lineWidth: 1.4)
+        )
+        .shadow(color: Color.black.opacity(0.40), radius: 26, y: 10)
+    }
+
+    private func advance(from idx: Int) {
+        if idx + 1 >= HousekeeperTourStep.all.count {
+            withAnimation(.easeOut(duration: 0.18)) { stepIndex = nil }
+            onFinish()
+        } else {
+            withAnimation(.easeOut(duration: 0.18)) { stepIndex = idx + 1 }
+        }
+    }
+
+    private struct Placement {
+        let origin: CGPoint
+        let size: CGSize
+        let arrowStart: CGPoint
+        let arrowControl: CGPoint
+        let arrowEnd: CGPoint
+    }
+
+    private func place(spot: CGRect, in size: CGSize) -> Placement {
+        let bw: CGFloat = 340
+        let bh: CGFloat = 190
+        let gap: CGFloat = 42
+
+        if spot.maxY + gap + bh < size.height - 16 {
+            let bx = max(18, min(size.width - bw - 18, spot.midX - bw / 2))
+            let by = spot.maxY + gap
+            let s = CGPoint(x: bx + bw * 0.5, y: by - 4)
+            let e = CGPoint(x: spot.midX, y: spot.maxY + 6)
+            return Placement(origin: CGPoint(x: bx, y: by), size: CGSize(width: bw, height: bh),
+                             arrowStart: s, arrowControl: CGPoint(x: s.x + 22, y: (s.y + e.y) / 2), arrowEnd: e)
+        } else {
+            let bx = max(18, min(size.width - bw - 18, spot.midX - bw / 2))
+            let by = max(18, spot.minY - bh - gap)
+            let s = CGPoint(x: bx + bw * 0.5, y: by + bh + 4)
+            let e = CGPoint(x: spot.midX, y: spot.minY - 6)
+            return Placement(origin: CGPoint(x: bx, y: by), size: CGSize(width: bw, height: bh),
+                             arrowStart: s, arrowControl: CGPoint(x: s.x - 22, y: (s.y + e.y) / 2), arrowEnd: e)
+        }
+    }
+}
+
+private struct HousekeeperSpotlightMask: Shape {
+    let cutout: CGRect
+    let radius: CGFloat
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.addRect(rect)
+        p.addRoundedRect(in: cutout, cornerSize: CGSize(width: radius, height: radius))
+        return p
+    }
+}
+
+private struct HousekeeperCurvedArrow: View {
+    let start: CGPoint
+    let control: CGPoint
+    let end: CGPoint
+    let color: Color
+
+    var body: some View {
+        Canvas { ctx, _ in
+            var line = Path()
+            line.move(to: start)
+            line.addQuadCurve(to: end, control: control)
+            ctx.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 2.8, lineCap: .round, dash: [7, 5]))
+
+            let angle = atan2(end.y - control.y, end.x - control.x)
+            let len: CGFloat = 11
+            let spread: CGFloat = 0.48
+            var head = Path()
+            head.move(to: end)
+            head.addLine(to: CGPoint(x: end.x - len * cos(angle - spread), y: end.y - len * sin(angle - spread)))
+            head.addLine(to: CGPoint(x: end.x - len * cos(angle + spread), y: end.y - len * sin(angle + spread)))
+            head.closeSubpath()
+            ctx.fill(head, with: .color(color))
         }
     }
 }

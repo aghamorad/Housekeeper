@@ -1,15 +1,5 @@
 import Foundation
 
-/// A measurement taken with no tunnel up, for comparison against the routes.
-struct BaselineSample: Codable, Sendable {
-    var pingMs: Double?
-    var jitterMs: Double?
-    var packetLoss: Double?
-    var fetchSeconds: Double?
-    var fetchSucceeded: Bool = false
-    var testedAt: Date = Date()
-}
-
 /// Drives a provider through a list of routes, one at a time.
 ///
 /// Sequential by necessity: a VPN client holds one tunnel, so two connects
