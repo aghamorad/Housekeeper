@@ -312,7 +312,7 @@ struct ContentView: View {
             QuickJumpDestination(id: "terminal", title: "Terminal Health", subtitle: "Audit shell PATH & CLI links", icon: "wrench.and.screwdriver", keywords: "path cli brew symlinks") {
                 appState.showSetupCheck = true
             },
-            QuickJumpDestination(id: "models", title: "Local AI Models", subtitle: "MLX, Ollama & Hugging Face storage", icon: "cpu", keywords: "llm mlx ollama") {
+            QuickJumpDestination(id: "models", title: "AI Advisor & Models", subtitle: "Best LLMs, image tools, agents & local RAM", icon: "cpu", keywords: "llm mlx ollama advisor image mflux agents hermes") {
                 appState.showLocalModels = true
             },
             QuickJumpDestination(id: "diff", title: "Two Folders Diff", subtitle: "Compare two folders side by side", icon: "arrow.left.arrow.right", keywords: "reconcile compare sync") {

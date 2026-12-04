@@ -322,7 +322,7 @@ struct OverviewView: View {
 
                 OverviewHeroTile(
                     title: "AI Advisor",
-                    subtitle: "Best models, image tools & agents",
+                    subtitle: "LLMs, image tools & agents",
                     icon: "cpu"
                 ) { appState.showLocalModels = true }
             }
