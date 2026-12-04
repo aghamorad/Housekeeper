@@ -1100,7 +1100,7 @@ struct UninstallerModernView: View {
                     Text(model.usesQuarantine ? "Move Apps to Quarantine" : "Uninstall Apps to Trash")
                         .font(.system(size: 18, weight: .bold))
                     Text(model.usesQuarantine
-                         ? "Selected apps and ticked leftovers move into ~/Housekeeping Quarantine where you can restore them anytime."
+                         ? "Selected apps and ticked leftovers move into ~/Housekeeper Quarantine where you can restore them anytime."
                          : "Selected apps and ticked leftovers go straight to macOS Trash. Untick any leftover you want to keep.")
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)

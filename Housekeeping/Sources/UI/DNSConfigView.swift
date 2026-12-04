@@ -54,7 +54,7 @@ struct DNSConfigView: View {
     private var header: some View {
         HStack(spacing: 14) {
             ThemeButton(title: "Back", systemImage: "chevron.left",
-                        help: "Go back to Housekeeping.") {
+                        help: "Go back to Housekeeper.") {
                 appState.showDNSSwitcher = false
             }
 

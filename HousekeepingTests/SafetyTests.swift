@@ -445,8 +445,8 @@ struct SafetyTests {
 
         let visibleEngine = CleanupEngine(homeDirectory: home, fileManager: fileManager)
         try expect(
-            visibleEngine.quarantineURL == home.appendingPathComponent("Housekeeping Quarantine", isDirectory: true),
-            "Quarantine must default to a visible folder at the top of the home directory."
+            visibleEngine.quarantineURL == home.appendingPathComponent("Housekeeper Quarantine", isDirectory: true),
+            "Quarantine must default to Housekeeper Quarantine at the top of the home directory."
         )
         let adopted = visibleEngine.adoptLegacyQuarantineIfNeeded()
         try expect(adopted == 1, "A transaction left in the hidden quarantine folder must be moved into the visible one.")
@@ -464,6 +464,48 @@ struct SafetyTests {
             !fileManager.fileExists(atPath: legacyRoot.path) || legacyLeftovers.isEmpty,
             "Walking quarantine out must leave the old hidden folder empty rather than deleting it or its contents."
         )
+
+        // Any item quarantined under the older "Housekeeping Quarantine" folder
+        // name must automatically migrate into "Housekeeper Quarantine" and restore cleanly.
+        let housekeepingLegacyRoot = CleanupEngine.legacyHousekeepingQuarantineURL(homeDirectory: home)
+        let housekeepingLegacyEngine = CleanupEngine(
+            homeDirectory: home,
+            quarantineRoot: housekeepingLegacyRoot,
+            fileManager: fileManager
+        )
+        let housekeepingLegacyCache = home.appendingPathComponent("Library/Caches/com.example.housekeeping-name", isDirectory: true)
+        try writeFixture("housekeeping-legacy", in: housekeepingLegacyCache, fileManager: fileManager)
+        let housekeepingLegacyItem = item(path: housekeepingLegacyCache, category: .cache, safety: .safeToReplace, association: .confirmed)
+        _ = try await housekeepingLegacyEngine.cleanup(items: [housekeepingLegacyItem])
+        let afterFolderRenameEngine = CleanupEngine(homeDirectory: home, fileManager: fileManager)
+        let adoptedHousekeepingFolder = afterFolderRenameEngine.adoptLegacyQuarantineIfNeeded()
+        try expect(
+            adoptedHousekeepingFolder == 1,
+            "A transaction left in Housekeeping Quarantine must migrate into Housekeeper Quarantine."
+        )
+        guard let migratedEntry = afterFolderRenameEngine.quarantineEntries().first(where: { $0.originalPath == housekeepingLegacyCache.path }) else {
+            throw TestFailure.assertion("A migrated item from Housekeeping Quarantine must be readable from Housekeeper Quarantine.")
+        }
+        try expect(
+            migratedEntry.quarantinePath.hasPrefix(afterFolderRenameEngine.quarantineURL.path),
+            "The migrated manifest must point inside Housekeeper Quarantine."
+        )
+        try afterFolderRenameEngine.restore(migratedEntry)
+        try expect(
+            fileManager.fileExists(atPath: housekeepingLegacyCache.path),
+            "An item migrated from Housekeeping Quarantine must restore cleanly."
+        )
+
+        // Verify hardware AI Advisor calculations across tiers.
+        let m5Pro48 = HardwareProfile.recommendAIStack(chipName: "Apple M5 Pro", isAppleSilicon: true, ramGB: 48, freeRAMGB: 24)
+        try expect(m5Pro48.tierTitle.contains("Heavy Local Tier"), "48 GB Apple Silicon must classify into Heavy Local Tier.")
+        try expect(m5Pro48.imageHeadline.contains("mflux"), "Heavy Local Tier must recommend mflux for local image generation.")
+
+        let air16 = HardwareProfile.recommendAIStack(chipName: "Apple M4", isAppleSilicon: true, ramGB: 16, freeRAMGB: 8)
+        try expect(air16.tierTitle.contains("16 GB Compact Tier"), "16 GB Apple Silicon must classify into 16 GB Compact Tier.")
+
+        let intel32 = HardwareProfile.recommendAIStack(chipName: "Intel Core i9", isAppleSilicon: false, ramGB: 32, freeRAMGB: 16)
+        try expect(intel32.tierTitle.contains("Intel CPU Mode"), "Intel Macs must stay in Intel CPU Mode with cloud image fallback.")
 
         // The app used to be called something else, and the visible quarantine
         // folder carried that name. Anything an older build put there has to be

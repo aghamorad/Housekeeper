@@ -97,9 +97,9 @@ struct ModelsView: View {
     private var header: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("Local Models & AI Runtimes")
+                Text("AI Advisor & Local Models")
                     .font(style.titleFont)
-                Text("Every model and AI runtime on this Mac: which tools intersect with it, what is necessary to keep, and what is extra or safe to clean.")
+                Text("Calculates the best local LLMs, image tools, and AI agents for this Mac's chip and RAM, and manages what is loaded in memory.")
                     .font(style.smallFont)
                     .foregroundColor(style.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -126,51 +126,101 @@ struct ModelsView: View {
     private var hardwareAdvisorCard: some View {
         let isIntel = HardwareProfile.isIntel
         let ramGB = HardwareProfile.physicalMemoryGB
+        let freeGB = max(1, Int(Double(model.memory.free) / 1_073_741_824.0))
+        let stack = HardwareProfile.recommendAIStack(ramGB: ramGB, freeRAMGB: freeGB)
         let recommendedModel = HardwareProfile.recommendedLocalModelTag
         let hasOMLX = HardwareProfile.isOMLXInstalled
         let hasMLX = HardwareProfile.isMLXInstalled
         let hasOllama = HardwareProfile.isOllamaInstalled
+        let hasMflux = HardwareProfile.isMfluxInstalled
+        let hasDrawThings = HardwareProfile.isDrawThingsInstalled
+        let hasOCU = HardwareProfile.isOCUInstalled
+        let hasCua = HardwareProfile.isCuaDriverInstalled
+        let harnesses = HardwareProfile.detectInstalledHarnesses().filter(\.installed)
         let installedRuntimes = HardwareProfile.installedLocalRuntimes
         let hasNativeAppleSiliconAI = !isIntel && (hasOMLX || hasMLX)
         let localModelCount = model.groups.filter { $0.runtime != .huggingFace }.flatMap(\.models).count
 
-        return ThemePanel(padding: 14) {
-            VStack(alignment: .leading, spacing: 10) {
+        return ThemePanel(padding: 16) {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .center, spacing: 10) {
                     Image(systemName: hasNativeAppleSiliconAI ? "checkmark.seal.fill" : (isIntel ? "cpu" : "cpu.fill"))
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundColor(hasNativeAppleSiliconAI ? style.positive : style.accent)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("This Mac: \(HardwareProfile.displayLabel) · \(ramGB) GB RAM")
+                        Text(stack.tierTitle)
                             .font(style.labelFont)
-                        Text(advisorExplanation(
-                            isIntel: isIntel,
-                            hasOMLX: hasOMLX,
-                            hasMLX: hasMLX,
-                            installedRuntimes: installedRuntimes,
-                            localModelCount: localModelCount
-                        ))
-                        .font(style.smallFont)
-                        .foregroundColor(style.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
+                        Text(stack.concurrencyNote)
+                            .font(style.smallFont)
+                            .foregroundColor(style.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 8)
                 }
 
+                VStack(alignment: .leading, spacing: 8) {
+                    advisorRow(
+                        icon: "brain.head.profile",
+                        label: "Best Local LLM",
+                        headline: stack.brainHeadline,
+                        detail: stack.brainDetail
+                    )
+                    Divider()
+                    advisorRow(
+                        icon: "photo.on.rectangle.angled",
+                        label: "Best Image Gen",
+                        headline: stack.imageHeadline,
+                        detail: stack.imageDetail
+                    )
+                    Divider()
+                    advisorRow(
+                        icon: "cursorarrow.click.2",
+                        label: "Best Agent & Control",
+                        headline: stack.agentHeadline,
+                        detail: stack.agentDetail
+                    )
+                }
+                .padding(12)
+                .background(style.rowBackground.opacity(0.65), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
                 HStack(spacing: 12) {
                     if !installedRuntimes.isEmpty {
-                        Label("Detected: \(installedRuntimes.joined(separator: ", "))", systemImage: "checkmark.circle.fill")
+                        Label("Runtimes: \(installedRuntimes.joined(separator: ", "))", systemImage: "checkmark.circle.fill")
                             .font(style.smallFont)
                             .foregroundColor(style.positive)
-                    } else {
-                        Label("Best runtime: \(HardwareProfile.recommendedLocalRuntimeLabel)", systemImage: "checkmark.circle.fill")
-                            .font(style.smallFont)
-                            .foregroundColor(style.text)
                     }
-                    if !hasNativeAppleSiliconAI {
-                        Label("Recommended starter: \(recommendedModel)", systemImage: "sparkles")
-                            .font(style.smallFont)
-                            .foregroundColor(style.accent)
+                    if !isIntel {
+                        Label(
+                            hasMflux ? "mflux MLX ready" : (hasDrawThings ? "Draw Things ready" : "No local image CLI yet"),
+                            systemImage: (hasMflux || hasDrawThings) ? "checkmark.circle.fill" : "info.circle"
+                        )
+                        .font(style.smallFont)
+                        .foregroundColor((hasMflux || hasDrawThings) ? style.positive : style.secondaryText)
+                    }
+                    Label(
+                        (hasOCU && hasCua) ? "ocu + Cua Driver ready" : (hasOCU ? "ocu ready" : (hasCua ? "Cua Driver ready" : "No desktop control")),
+                        systemImage: (hasOCU || hasCua) ? "checkmark.circle.fill" : "exclamationmark.circle"
+                    )
+                    .font(style.smallFont)
+                    .foregroundColor((hasOCU && hasCua) ? style.positive : style.secondaryText)
+                }
+
+                if !harnesses.isEmpty {
+                    HStack(spacing: 8) {
+                        Text("Harnesses:")
+                            .font(style.smallFont.weight(.semibold))
+                            .foregroundColor(style.secondaryText)
+                        ForEach(harnesses) { h in
+                            Label(
+                                h.name,
+                                systemImage: h.hasComputerControl ? "checkmark.circle.fill" : "circle.dashed"
+                            )
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(h.hasComputerControl ? style.positive : style.secondaryText)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Color.primary.opacity(0.05), in: Capsule())
+                        }
                     }
                 }
 
@@ -195,6 +245,15 @@ struct ModelsView: View {
                                 help: "Opens \(modelsFolder.path) in Finder."
                             ) {
                                 NSWorkspace.shared.open(modelsFolder)
+                            }
+                        }
+                        if !hasMflux && ramGB >= 16 {
+                            ThemeButton(
+                                title: "Install mflux in Terminal",
+                                systemImage: "arrow.down.circle",
+                                help: "Installs mflux native Apple Silicon MLX image generator via uv."
+                            ) {
+                                runInTerminal(stack.mfluxSetupCommand)
                             }
                         }
                     } else if !hasOllama {
@@ -239,29 +298,30 @@ struct ModelsView: View {
         }
     }
 
-    private func advisorExplanation(
-        isIntel: Bool,
-        hasOMLX: Bool,
-        hasMLX: Bool,
-        installedRuntimes: [String],
-        localModelCount: Int
-    ) -> String {
-        if isIntel {
-            return "Intel Mac detected. Apple Silicon MLX engines do not run on Intel chips — use Ollama or LM Studio (GGUF models) or Housekeeper's built-in CPU chat instead."
+    private func advisorRow(icon: String, label: String, headline: String, detail: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(style.accent)
+                .frame(width: 20)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(label)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(style.secondaryText)
+                    Text("·")
+                        .foregroundColor(style.secondaryText)
+                    Text(headline)
+                        .font(style.smallFont.weight(.semibold))
+                        .foregroundColor(style.text)
+                }
+                Text(detail)
+                    .font(.system(size: 11.5))
+                    .foregroundColor(style.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
-        if hasOMLX {
-            let countPhrase = localModelCount > 0
-                ? "with \(localModelCount) local model\(localModelCount == 1 ? "" : "s") already on disk"
-                : "and ready for native Apple Silicon MLX models"
-            return "oMLX is already set up on this Mac \(countPhrase). You do not need Ollama or llama.cpp — MLX runs faster and uses unified memory directly."
-        }
-        if hasMLX {
-            return "Native Apple Silicon MLX models are already installed on this Mac — no Ollama or llama.cpp install needed."
-        }
-        if !installedRuntimes.isEmpty {
-            return "Apple Silicon detected with \(installedRuntimes.joined(separator: ", ")) installed. Native MLX (such as oMLX) is also supported on this chip."
-        }
-        return "Apple Silicon detected. Fast unified-memory MLX (such as oMLX), Ollama, and LM Studio all run natively on this Mac."
     }
 
     private func runInTerminal(_ command: String) {

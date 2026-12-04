@@ -218,7 +218,7 @@ struct ContentView: View {
         case .bookbind: return "Bookbind Studio"
         case .quarantine: return "Quarantine"
         case .protectionList: return "Protected Items"
-        case .localModels: return "Local AI Models"
+        case .localModels: return "AI Advisor & Models"
         case .fanControl: return "Cooling & Fans"
         case .uninstaller: return "Uninstall Apps"
         case .appRepair: return "Open a Downloaded App"
@@ -245,7 +245,7 @@ struct ContentView: View {
         case .bookbind: return "Merge loose audio into chaptered M4B"
         case .quarantine: return "Recoverable holding folder (30-day safety net)"
         case .protectionList: return "Folders & apps kept untouched"
-        case .localModels: return "Manage local MLX and Ollama models"
+        case .localModels: return "Best LLMs, image tools, agents, and RAM for this Mac"
         case .fanControl: return "Live thermal sensors and cooling"
         case .uninstaller: return "Remove apps along with leftover files"
         case .appRepair: return "Clear a download flag, nothing else"
@@ -824,7 +824,7 @@ private struct JobBar: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.uiStyle) private var style
     @AppStorage(CleanupModeSettings.quarantineModeKey) private var quarantineModeEnabled = false
-    @State private var showAdvancedTools: Bool = false
+    @AppStorage("housekeeper.sidebarMoreTools") private var showMoreSidebarTools = false
     @State private var mascotHovered: Bool = false
     @Namespace private var sidebarSelectionNS
 
@@ -950,10 +950,42 @@ private struct JobBar: View {
             }
             .help("Click or right-click the Housekeeper to talk, jump to any tool, or zoom text.")
 
+            Button {
+                HousekeepingFeedback.press()
+                NotificationCenter.default.post(name: .housekeepingOpenQuickJump, object: nil)
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Text("Quick Jump")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    Text("⌘/")
+                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .liquidGlassChrome(in: Capsule(), interactive: true)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 10)
+            .help("Jump to any Housekeeper tool (⌘/).")
+
+            let moreToolIDs: Set<String> = [
+                "left-alone", "dns-switcher", "vpn-tunnels", "repair-damaged-app",
+                "check-my-setup", "two-folders", "mediadock", "bookbind", "spoof-location"
+            ]
+            let isMoreExpanded = showMoreSidebarTools || (selectedJobID.map { moreToolIDs.contains($0) } ?? false)
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    // Category 1: System Care
-                    sidebarCategory("System Care") {
+                    // Category 1: Core Care
+                    sidebarCategory("Core Care") {
                         SidebarNavigationRow(title: "Dashboard", icon: "square.grid.2x2",
                                              selected: appState.workspace == nil && appState.showOverview,
                                              selectionNamespace: sidebarSelectionNS) {
@@ -969,46 +1001,20 @@ private struct JobBar: View {
                         if let job = allJobs.first(where: { $0.id == "uninstaller" }) {
                             sidebarJob(job, customTitle: "Uninstall Apps", customIcon: "xmark.app")
                         }
+                        if let job = allJobs.first(where: { $0.id == "browse-the-disk" }) {
+                            sidebarJob(job, customTitle: "Space Lens", customIcon: "internaldrive")
+                        }
+                        if let job = allJobs.first(where: { $0.id == "update-apps" }) {
+                            sidebarJob(job, customTitle: "Update Apps", customIcon: "arrow.triangle.2.circlepath")
+                        }
                         if (quarantineModeEnabled || appState.hasQuarantineItems),
                            let job = allJobs.first(where: { $0.id == "quarantine" }) {
                             sidebarJob(job, customTitle: "Quarantine", customIcon: "archivebox")
                         }
-                        if let job = allJobs.first(where: { $0.id == "left-alone" }) {
-                            sidebarJob(job, customTitle: "Protected Items", customIcon: "lock.shield")
-                        }
                     }
 
-                    // Category 2: Hardware & Vitals
-                    sidebarCategory("Hardware & Vitals") {
-                        if let job = allJobs.first(where: { $0.id == "fans-thermals" }) {
-                            sidebarJob(job, customTitle: "Cooling & Fans", customIcon: "fan.fill")
-                        }
-                        if let job = allJobs.first(where: { $0.id == "battery-health" }) {
-                            sidebarJob(job, customTitle: "Battery Health", customIcon: "battery.100.bolt")
-                        }
-                        if let job = allJobs.first(where: { $0.id == "background-activity" }) {
-                            sidebarJob(job, customTitle: "Background Activity", customIcon: "list.bullet.rectangle")
-                        }
-                        if let job = allJobs.first(where: { $0.id == "browse-the-disk" }) {
-                            sidebarJob(job, customTitle: "Space Lens", customIcon: "internaldrive")
-                        }
-                    }
-
-                    // Category 3: Creative Studios
-                    sidebarCategory("Creative Studios") {
-                        if let job = allJobs.first(where: { $0.id == "mediadock" }) {
-                            sidebarJob(job, customTitle: "Media Studio", customIcon: "play.rectangle.fill")
-                        }
-                        if let job = allJobs.first(where: { $0.id == "bookbind" }) {
-                            sidebarJob(job, customTitle: "Bookbind Studio", customIcon: "book.closed.fill")
-                        }
-                        if let job = allJobs.first(where: { $0.id == "two-folders" }) {
-                            sidebarJob(job, customTitle: "Two Folders Diff", customIcon: "arrow.left.arrow.right")
-                        }
-                    }
-
-                    // Category 4: Network & Routes
-                    sidebarCategory("Network & Routes") {
+                    // Category 2: Network & AI
+                    sidebarCategory("Network & AI") {
                         if let job = allJobs.first(where: { $0.id == "cloudflare-vpn" }) {
                             sidebarJob(job, customTitle: "Cloudflare Clean VPN", customIcon: "checkmark.shield.fill")
                         }
@@ -1018,30 +1024,75 @@ private struct JobBar: View {
                         if let job = allJobs.first(where: { $0.id == "test-routes" }) {
                             sidebarJob(job, customTitle: "Route Sweep", customIcon: "network")
                         }
-                        if let job = allJobs.first(where: { $0.id == "vpn-tunnels" }) {
-                            sidebarJob(job, customTitle: "VPN Tunnels", customIcon: "lock.shield")
-                        }
-                        if let job = allJobs.first(where: { $0.id == "dns-switcher" }) {
-                            sidebarJob(job, customTitle: "DNS Switcher", customIcon: "globe.badge.chevron.backward")
-                        }
-                        if let job = allJobs.first(where: { $0.id == "spoof-location" }) {
-                            sidebarJob(job, customTitle: "Spoof Location", customIcon: "location.slash")
+                        if let job = allJobs.first(where: { $0.id == "local-models" }) {
+                            sidebarJob(job, customTitle: "AI Advisor & Models", customIcon: "cpu")
                         }
                     }
 
-                    // Category 5: Maintenance & AI
-                    sidebarCategory("Maintenance & AI") {
-                        if let job = allJobs.first(where: { $0.id == "update-apps" }) {
-                            sidebarJob(job, customTitle: "Update Apps", customIcon: "arrow.triangle.2.circlepath")
+                    // Category 3: System
+                    sidebarCategory("System") {
+                        if let job = allJobs.first(where: { $0.id == "fans-thermals" }) {
+                            sidebarJob(job, customTitle: "Cooling & Fans", customIcon: "fan.fill")
                         }
-                        if let job = allJobs.first(where: { $0.id == "repair-damaged-app" }) {
-                            sidebarJob(job, customTitle: "Open a Downloaded App", customIcon: "checkmark.shield")
+                        if let job = allJobs.first(where: { $0.id == "battery-health" }) {
+                            sidebarJob(job, customTitle: "Battery Health", customIcon: "battery.100.bolt")
                         }
-                        if let job = allJobs.first(where: { $0.id == "check-my-setup" }) {
-                            sidebarJob(job, customTitle: "Terminal Health", customIcon: "wrench.and.screwdriver")
+                        if let job = allJobs.first(where: { $0.id == "background-activity" }) {
+                            sidebarJob(job, customTitle: "Background Activity", customIcon: "list.bullet.rectangle")
                         }
-                        if let job = allJobs.first(where: { $0.id == "local-models" }) {
-                            sidebarJob(job, customTitle: "Local AI Models", customIcon: "cpu")
+                    }
+
+                    // Collapsible More Tools
+                    VStack(alignment: .leading, spacing: 3) {
+                        Button {
+                            HousekeepingFeedback.press()
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                                showMoreSidebarTools.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text("More Tools")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(.secondary.opacity(0.75))
+                                Spacer(minLength: 0)
+                                Image(systemName: isMoreExpanded ? "chevron.down" : "chevron.right")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(.secondary.opacity(0.7))
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+
+                        if isMoreExpanded {
+                            if let job = allJobs.first(where: { $0.id == "left-alone" }) {
+                                sidebarJob(job, customTitle: "Protected Items", customIcon: "lock.shield")
+                            }
+                            if let job = allJobs.first(where: { $0.id == "dns-switcher" }) {
+                                sidebarJob(job, customTitle: "DNS Switcher", customIcon: "globe.badge.chevron.backward")
+                            }
+                            if let job = allJobs.first(where: { $0.id == "vpn-tunnels" }) {
+                                sidebarJob(job, customTitle: "VPN Tunnels", customIcon: "lock.shield")
+                            }
+                            if let job = allJobs.first(where: { $0.id == "repair-damaged-app" }) {
+                                sidebarJob(job, customTitle: "Open a Downloaded App", customIcon: "checkmark.shield")
+                            }
+                            if let job = allJobs.first(where: { $0.id == "check-my-setup" }) {
+                                sidebarJob(job, customTitle: "Terminal Health", customIcon: "wrench.and.screwdriver")
+                            }
+                            if let job = allJobs.first(where: { $0.id == "two-folders" }) {
+                                sidebarJob(job, customTitle: "Two Folders Diff", customIcon: "arrow.left.arrow.right")
+                            }
+                            if let job = allJobs.first(where: { $0.id == "mediadock" }) {
+                                sidebarJob(job, customTitle: "Media Studio", customIcon: "play.rectangle.fill")
+                            }
+                            if let job = allJobs.first(where: { $0.id == "bookbind" }) {
+                                sidebarJob(job, customTitle: "Bookbind Studio", customIcon: "book.closed.fill")
+                            }
+                            if let job = allJobs.first(where: { $0.id == "spoof-location" }) {
+                                sidebarJob(job, customTitle: "Spoof Location", customIcon: "location.slash")
+                            }
                         }
                     }
                 }
@@ -1192,6 +1243,7 @@ private struct JobBar: View {
         case .backgroundActivity: return "background-activity"
         case .dnsSwitcher: return "dns-switcher"
         case .speedTest: return "speed-test"
+        case .cloudflareVPN: return "cloudflare-vpn"
         default: return nil
         }
     }
@@ -3910,7 +3962,7 @@ private struct CleanupModeOnboardingSheet: View {
 
                 choiceCard(
                     title: "Quarantine Safety Net",
-                    subtitle: "Hold cleaned files and uninstalled apps inside ~/Housekeeping Quarantine first with a 1-click Undo button before deleting later.",
+                    subtitle: "Hold cleaned files and uninstalled apps inside ~/Housekeeper Quarantine first with a 1-click Undo button before deleting later.",
                     icon: "archivebox.fill",
                     selected: quarantineModeEnabled
                 ) {

@@ -10,6 +10,38 @@
 
 import Foundation
 
+struct ModelMemory {
+    var total: UInt64 = 0
+    var used: UInt64 = 0
+
+    var free: UInt64 { total > used ? total - used : 0 }
+    var freeFraction: Double { total > 0 ? Double(free) / Double(total) : 0 }
+
+    static func read() -> ModelMemory {
+        var memory = ModelMemory()
+        memory.total = ProcessInfo.processInfo.physicalMemory
+
+        var stats = vm_statistics64_data_t()
+        var count = mach_msg_type_number_t(
+            MemoryLayout<vm_statistics64_data_t>.stride / MemoryLayout<integer_t>.stride
+        )
+        let result = withUnsafeMutablePointer(to: &stats) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { rebound in
+                host_statistics64(mach_host_self(), HOST_VM_INFO64, rebound, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return memory }
+
+        // The same three figures the menu bar panel reads: what apps are using,
+        // what cannot be paged out, and what the compressor is holding. Free is
+        // what is left of the whole.
+        let page = UInt64(vm_kernel_page_size)
+        let used = (UInt64(stats.active_count) + UInt64(stats.wire_count) + UInt64(stats.compressor_page_count)) * page
+        memory.used = min(used, memory.total)
+        return memory
+    }
+}
+
 enum HardwareProfile {
 
     /// True on M1/M2/M3/M4 and later. False on every Intel Mac, and also false
@@ -220,5 +252,176 @@ enum HardwareProfile {
             return #"eval "$(/usr/local/bin/brew shellenv)" 2>/dev/null; brew install yt-dlp deno pipx && pipx ensurepath && pipx install spotdl && pipx install gamdl"#
         }
         return #"eval "$(/opt/homebrew/bin/brew shellenv)" 2>/dev/null; brew install yt-dlp deno pipx && pipx ensurepath && pipx install spotdl && pipx install gamdl"#
+    }
+
+    // MARK: - Mac AI & Agent Stack Advisor
+
+    /// Exact hardware chip marketing string (e.g. "Apple M5 Pro" or "Intel Core i9").
+    static let chipBrandName: String = {
+        var size: Int = 0
+        sysctlbyname("machdep.cpu.brand_string", nil, &size, nil, 0)
+        guard size > 0 else { return displayLabel }
+        var buf = [CChar](repeating: 0, count: size)
+        guard sysctlbyname("machdep.cpu.brand_string", &buf, &size, nil, 0) == 0 else { return displayLabel }
+        let raw = String(decoding: buf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return raw.isEmpty ? displayLabel : raw
+    }()
+
+    /// Installed `mflux` CLI binary (native Apple Silicon MLX image generation).
+    static var isMfluxInstalled: Bool {
+        guard isAppleSilicon else { return false }
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return FileManager.default.isExecutableFile(atPath: "\(home)/.local/bin/mflux-generate")
+            || FileManager.default.isExecutableFile(atPath: "\(home)/.local/bin/mflux-generate-z-image-turbo")
+    }
+
+    /// Installed Draw Things macOS app.
+    static var isDrawThingsInstalled: Bool {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return FileManager.default.fileExists(atPath: "/Applications/Draw Things.app")
+            || FileManager.default.fileExists(atPath: "\(home)/Applications/Draw Things.app")
+    }
+
+    /// Installed Open Computer Use (`ocu`) binary.
+    static var isOCUInstalled: Bool {
+        orderedHomebrewBinPaths.contains {
+            FileManager.default.isExecutableFile(atPath: "\($0)/open-computer-use")
+        }
+    }
+
+    /// Installed Cua Driver app.
+    static var isCuaDriverInstalled: Bool {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return FileManager.default.fileExists(atPath: "/Applications/CuaDriver.app/Contents/MacOS/cua-driver")
+            || FileManager.default.isExecutableFile(atPath: "\(home)/.local/bin/cua-driver")
+    }
+
+    /// Installed AI coding/chat harnesses and whether computer control is wired.
+    struct HarnessStatus: Identifiable, Equatable {
+        let id: String
+        let name: String
+        let installed: Bool
+        let hasComputerControl: Bool
+    }
+
+    static func detectInstalledHarnesses(homePath: String = FileManager.default.homeDirectoryForCurrentUser.path) -> [HarnessStatus] {
+        let fm = FileManager.default
+
+        let antigravityExists = fm.fileExists(atPath: "\(homePath)/.gemini/config")
+        let antigravityMCP = (try? String(contentsOfFile: "\(homePath)/.gemini/config/mcp_config.json", encoding: .utf8)) ?? ""
+        let antigravityHasCU = antigravityMCP.contains("cua-driver") || antigravityMCP.contains("open-computer-use")
+
+        let dshPath = "\(homePath)/.dsh/profiles/desktop/cordis.patch.yml"
+        let dshExists = fm.fileExists(atPath: "\(homePath)/.dsh")
+        let dshPatch = (try? String(contentsOfFile: dshPath, encoding: .utf8)) ?? ""
+        let dshHasCU = dshPatch.contains("cua-driver") || dshPatch.contains("open-computer-use")
+
+        let hermesPath = "\(homePath)/.hermes/config.yaml"
+        let hermesExists = fm.fileExists(atPath: "\(homePath)/.hermes")
+        let hermesYaml = (try? String(contentsOfFile: hermesPath, encoding: .utf8)) ?? ""
+        let hermesHasCU = hermesYaml.contains("open-computer-use") || hermesYaml.contains("cua-driver")
+
+        let claudeExists = fm.fileExists(atPath: "\(homePath)/.claude")
+        let codexExists = fm.fileExists(atPath: "\(homePath)/.codex")
+        let codexHasCU = fm.fileExists(atPath: "\(homePath)/.codex/computer-use")
+
+        return [
+            HarnessStatus(id: "antigravity", name: "Antigravity (Gemini)", installed: antigravityExists, hasComputerControl: antigravityHasCU),
+            HarnessStatus(id: "dsh", name: "DeepSeek Harness", installed: dshExists, hasComputerControl: dshHasCU),
+            HarnessStatus(id: "hermes", name: "Hermes", installed: hermesExists, hasComputerControl: hermesHasCU),
+            HarnessStatus(id: "codex", name: "Codex / ChatGPT", installed: codexExists, hasComputerControl: codexHasCU),
+            HarnessStatus(id: "claude", name: "Claude Code", installed: claudeExists, hasComputerControl: false)
+        ]
+    }
+
+    struct MacAIRecommendation: Equatable {
+        let tierTitle: String
+        let brainHeadline: String
+        let brainDetail: String
+        let imageHeadline: String
+        let imageDetail: String
+        let agentHeadline: String
+        let agentDetail: String
+        let concurrencyNote: String
+        let mfluxSetupCommand: String
+    }
+
+    /// Pure hardware calculator for local AI models, image generation, and agents.
+    static func recommendAIStack(
+        chipName: String = chipBrandName,
+        isAppleSilicon: Bool = isAppleSilicon,
+        ramGB: Int = physicalMemoryGB,
+        freeRAMGB: Int = max(1, Int(Double(ModelMemory.read().free) / 1_073_741_824.0))
+    ) -> MacAIRecommendation {
+        let mfluxCmd = #"export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH" && uv tool install --python 3.13 mflux"#
+
+        guard isAppleSilicon else {
+            return MacAIRecommendation(
+                tierTitle: "\(chipName) · \(ramGB) GB RAM (Intel CPU Mode)",
+                brainHeadline: ramGB >= 32 ? "Ollama / LM Studio · Qwen 2.5 7B (GGUF)" : "Ollama / LM Studio · Qwen 2.5 1.5B–3B (GGUF)",
+                brainDetail: "Intel Macs lack Apple MLX and Metal GPU acceleration for local LLMs. Keep local models small and use cloud agents for heavy coding.",
+                imageHeadline: "Cloud Image Generators Only",
+                imageDetail: "Skip local image models on Intel Mac — local diffusion runs slowly on CPU. Use Antigravity's built-in image generator or web tools.",
+                agentHeadline: "Open Computer Use (ocu) + Cloud Harnesses",
+                agentDetail: "Run cloud-backed harnesses (Antigravity, DeepSeek Harness, Hermes) with Open Computer Use for background app clicks.",
+                concurrencyNote: "Keep only one small local GGUF loaded at a time (\(freeRAMGB) GB free right now).",
+                mfluxSetupCommand: mfluxCmd
+            )
+        }
+
+        if ramGB >= 40 {
+            return MacAIRecommendation(
+                tierTitle: "\(chipName) · \(ramGB) GB Unified RAM (Heavy Local Tier)",
+                brainHeadline: "oMLX · Qwen 3.6 35B-A3B (4-bit MLX) + 9B Helper",
+                brainDetail: "Your \(ramGB) GB unified memory easily runs ~20 GB 35B-class Mixture-of-Experts models at high speed via oMLX without swapping.",
+                imageHeadline: "mflux (Apple MLX) + Draw Things · Z-Image Turbo / FLUX.2 / Qwen-Image 2.1",
+                imageDetail: "Runs full-quality 4-bit/8-bit open image weights completely offline. Use mflux CLI for agents and Draw Things for visual editing.",
+                agentHeadline: "Open Computer Use (default) + Cua Driver (pixel/virtual-screen)",
+                agentDetail: "Use ocu for fast background UI clicks without stealing your cursor, and Cua Driver for Photoshop, Electron, or virtual-display workflows.",
+                concurrencyNote: "\(freeRAMGB) GB currently free — enough to run a 20 GB oMLX LLM alongside mflux or a 9B assistant.",
+                mfluxSetupCommand: mfluxCmd
+            )
+        }
+
+        if ramGB >= 24 {
+            return MacAIRecommendation(
+                tierTitle: "\(chipName) · \(ramGB) GB Unified RAM (Mid-Pro Tier)",
+                brainHeadline: "oMLX · Qwen 3.5 14B–27B (4-bit MLX)",
+                brainDetail: "Sweet spot for 14B–27B 4-bit MLX coding and writing models via oMLX. Unload before launching heavy creative apps.",
+                imageHeadline: "mflux or Draw Things · Z-Image Turbo / FLUX.2 Klein",
+                imageDetail: "Runs fast Apple MLX image generation cleanly offline when no large LLM is resident in memory.",
+                agentHeadline: "Open Computer Use + Cua Driver + Cloud Fallback",
+                agentDetail: "Keep local MLX for private tasks and use Antigravity / DeepSeek Harness / Hermes free lanes for heavy multi-file builds.",
+                concurrencyNote: "Run one heavy local model at a time (\(freeRAMGB) GB free right now).",
+                mfluxSetupCommand: mfluxCmd
+            )
+        }
+
+        if ramGB >= 14 {
+            return MacAIRecommendation(
+                tierTitle: "\(chipName) · \(ramGB) GB Unified RAM (16 GB Compact Tier)",
+                brainHeadline: "oMLX / MLX · Qwen 3.5 9B or 4B (4-bit)",
+                brainDetail: "Strictly load one model at a time (~5–6 GB). Avoid 27B/35B weights here — they push macOS into swap memory.",
+                imageHeadline: "Draw Things / mflux · FLUX.2 Klein 4B (quantized) or Cloud",
+                imageDetail: "Stick to lightweight 4B quantized weights when offline, or let Antigravity's cloud image generator save your RAM.",
+                agentHeadline: "Cloud Harnesses + Open Computer Use",
+                agentDetail: "Let cloud harnesses handle large context windows while keeping ocu + Cua Driver for desktop control.",
+                concurrencyNote: "One model at a time only (\(freeRAMGB) GB free right now) — unload LLM before generating images.",
+                mfluxSetupCommand: mfluxCmd
+            )
+        }
+
+        return MacAIRecommendation(
+            tierTitle: "\(chipName) · \(ramGB) GB Unified RAM (Entry Tier)",
+            brainHeadline: "Housekeeper Built-in Small Model or 4B 4-bit MLX",
+            brainDetail: "With \(ramGB) GB total RAM, keep local models tiny (<= 4B) and rely primarily on cloud agents.",
+            imageHeadline: "Cloud Image Generators Recommended",
+            imageDetail: "Use Antigravity's built-in image generator rather than loading multi-gigabyte diffusion weights locally.",
+            agentHeadline: "Cloud Harnesses + Open Computer Use",
+            agentDetail: "Run lightweight Open Computer Use for UI tasks without loading local LLMs simultaneously.",
+            concurrencyNote: "Avoid running local LLMs and image models at the same time (\(freeRAMGB) GB free).",
+            mfluxSetupCommand: mfluxCmd
+        )
     }
 }

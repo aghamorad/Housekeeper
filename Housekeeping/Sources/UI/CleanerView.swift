@@ -94,7 +94,7 @@ struct CleanerView: View {
     private var scanSentence: String {
         switch model.phase {
         case .idle:
-            return "Housekeeping has not looked yet."
+            return "Housekeeper has not looked yet."
         case .scanning:
             return "Looking around… \(model.progressLine)"
         case .working:
@@ -689,12 +689,12 @@ struct CleanerView: View {
         if let modified = candidate.modified {
             facts.append("It was last changed on \(modified.formatted(date: .abbreviated, time: .omitted)).")
         }
-        facts.append("Housekeeping's own note about it: \(candidate.detail)")
+        facts.append("Housekeeper's own note about it: \(candidate.detail)")
         facts.append("What this shelf is for: \(candidate.category.explanation)")
         facts.append(candidate.isSelected
                      ? "It is ticked right now, so it is part of what the reader has chosen to clean."
                      : "It is not ticked, and nothing happens to it unless the reader ticks it.")
-        facts.append("Cleaning moves it into Quarantine, where it can be put back. Housekeeping deletes nothing except when the reader empties the Trash.")
+        facts.append("Cleaning moves it into Quarantine, where it can be put back. Housekeeper deletes nothing except when the reader empties the Trash.")
         return HousekeeperTopic(
             id: "clean-item-\(candidate.id)",
             title: candidate.name,
@@ -707,16 +707,16 @@ struct CleanerView: View {
 
     private func topic(for app: InstalledApp) -> HousekeeperTopic {
         var facts: [String] = [
-            "This is an application Housekeeping found: \(app.name)\(app.version.map { ", version \($0)" } ?? "").",
+            "This is an application Housekeeper found: \(app.name)\(app.version.map { ", version \($0)" } ?? "").",
             "The application itself is at \(app.url.path) and measures \(app.size.sizeDescription)."
         ]
         if let bundleIdentifier = app.bundleIdentifier {
             facts.append("Its bundle identifier is \(bundleIdentifier).")
         }
         if app.leftovers.isEmpty {
-            facts.append("Housekeeping found no files left behind beside it.")
+            facts.append("Housekeeper found no files left behind beside it.")
         } else {
-            facts.append("Housekeeping also matched \(app.leftovers.count) related item\(app.leftovers.count == 1 ? "" : "s") that may belong to it in the home folder, \(app.leftoverSize.sizeDescription) together.")
+            facts.append("Housekeeper also matched \(app.leftovers.count) related item\(app.leftovers.count == 1 ? "" : "s") that may belong to it in the home folder, \(app.leftoverSize.sizeDescription) together.")
         }
         facts.append(app.isRunning
                      ? "It is open right now, so macOS will not let it be moved until it is quit."
@@ -904,7 +904,7 @@ struct CleanerView: View {
                     Text(model.phase == .scanning
                          ? "Counting what is in it…"
                          : (model.trash.unreadable
-                            ? "macOS is keeping Housekeeping out of the Trash, so its size is unknown."
+                            ? "macOS is keeping Housekeeper out of the Trash, so its size is unknown."
                             : (model.trash.isEmpty
                                ? "The Trash is empty."
                                : "\(model.trash.count) item\(model.trash.count == 1 ? "" : "s"), \(model.trash.size.sizeDescription).")))
@@ -914,14 +914,14 @@ struct CleanerView: View {
                         // macOS guards the Trash with Full Disk Access. Saying so
                         // is the difference between a dead button and a reader
                         // knowing exactly what to change.
-                        Text("This is a privacy setting, not a fault. macOS only lets an app see the Trash once you allow it under Full Disk Access. Until then Housekeeping cannot count it or empty it — the Finder still can.")
+                        Text("This is a privacy setting, not a fault. macOS only lets an app see the Trash once you allow it under Full Disk Access. Until then Housekeeper cannot count it or empty it — the Finder still can.")
                             .font(style.smallFont)
                             .foregroundColor(style.caution)
                             .fixedSize(horizontal: false, vertical: true)
                         ThemeButton(
                             title: "Open Full Disk Access Settings",
                             systemImage: "hand.raised",
-                            help: "Opens the Full Disk Access list in System Settings. Turn Housekeeping on there, then come back and press Look Again."
+                            help: "Opens the Full Disk Access list in System Settings. Turn Housekeeper on there, then come back and press Look Again."
                         ) { openFullDiskAccessSettings() }
                     }
                     HStack(spacing: 8) {
@@ -929,7 +929,7 @@ struct CleanerView: View {
                             title: "Empty Trash…",
                             systemImage: "trash",
                             isEnabled: !model.trash.isEmpty && model.phase == .ready,
-                            help: "Asks once, in the dialog. This is the one action in Housekeeping that cannot be undone."
+                            help: "Asks once, in the dialog. This is the one action in Housekeeper that cannot be undone."
                         ) { model.requestEmptyTrash() }
                         ThemeButton(
                             title: "Show Trash in Finder",
@@ -1054,7 +1054,7 @@ struct CleanerView: View {
         let count = model.selectedCandidates.count
         if count == 0 {
             return Text(model.usesQuarantine
-                        ? "Quarantine Mode is on. Select items to move to ~/Housekeeping Quarantine."
+                        ? "Quarantine Mode is on. Select items to move to ~/Housekeeper Quarantine."
                         : "Select items or click Smart Select Safe Junk, then click Clean — items go straight to macOS Trash.")
         }
         let hidden = model.selectedCandidates.filter { $0.category != model.category || !model.matches($0.name, path: $0.url.path, detail: $0.detail) }.count

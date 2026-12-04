@@ -139,7 +139,7 @@ struct CleanupView: View {
                     .font(style.smallFont).foregroundColor(style.caution)
                     .padding(.horizontal, 12)
             }
-            Text("Nothing is sent to the Trash. Each move is written down next to the item it moved — a dated folder holding the item and a record of where it came from — so it can be put back by Housekeeping, or by you, in Finder.")
+            Text("Nothing is sent to the Trash. Each move is written down next to the item it moved — a dated folder holding the item and a record of where it came from — so it can be put back by Housekeeper, or by you, in Finder.")
                 .font(style.smallFont)
                 .foregroundColor(style.text)
                 .padding(.horizontal, 12)
@@ -184,7 +184,7 @@ struct CleanupView: View {
     private var housekeeperTopic: HousekeeperTopic {
         var facts: [String] = []
         facts.append("The reader is about to move \(selectedItems.count) path\(selectedItems.count == 1 ? "" : "s") into Quarantine, \(totalSize.sizeDescription) in total. Nothing has moved yet: this is the last screen before it does, and pressing Cancel leaves the Mac exactly as it is.")
-        facts.append("Quarantine is a real folder at \(CleanupEngine().quarantineURL.path). Nothing here is deleted, each item keeps its full contents, and a written record of where it came from is put beside it, so any move can be put back by Housekeeping or by hand in Finder.")
+        facts.append("Quarantine is a real folder at \(CleanupEngine().quarantineURL.path). Nothing here is deleted, each item keeps its full contents, and a written record of where it came from is put beside it, so any move can be put back by Housekeeper or by hand in Finder.")
 
         if selectedItems.isEmpty {
             facts.append("Nothing is ticked at the moment, so the move button is not available.")
@@ -207,7 +207,7 @@ struct CleanupView: View {
         if selectedItems.contains(where: { $0.category == .downloadedModels }) {
             facts.append("Models are in this selection: the applications that use them will have to download them again if they are used later.")
         }
-        facts.append("Housekeeping recommends this list, and the recommendation is not proof the reader does not need any of it. The decision is the reader's; Housekeeping only moves what is ticked.")
+        facts.append("Housekeeper recommends this list, and the recommendation is not proof the reader does not need any of it. The decision is the reader's; Housekeeper only moves what is ticked.")
 
         return HousekeeperTopic(
             id: "cleanup-confirmation",
@@ -309,7 +309,7 @@ struct GuidedCleanupView: View {
             }
         }
 
-        Text("Housekeeping classified this as a rule-backed, low-risk cache or log candidate. That is a recommendation, not proof that you do not need it. Decide on this item before Housekeeping proceeds.")
+        Text("Housekeeper classified this as a rule-backed, low-risk cache or log candidate. That is a recommendation, not proof that you do not need it. Decide on this item before Housekeeper proceeds.")
             .font(style.smallFont)
             .foregroundColor(style.text)
             .fixedSize(horizontal: false, vertical: true)
@@ -416,7 +416,7 @@ struct GuidedCleanupView: View {
     private func topic(for item: FoundItem) -> HousekeeperTopic {
         let guide = item.readerGuide
         var facts: [String] = []
-        facts.append("This is candidate \(currentIndex + 1) of \(items.count) in a guided review. The reader decides on each one before Housekeeping touches it; nothing has moved for this one yet.")
+        facts.append("This is candidate \(currentIndex + 1) of \(items.count) in a guided review. The reader decides on each one before Housekeeper touches it; nothing has moved for this one yet.")
         facts.append("Exact path: \(item.path.path)")
         facts.append("Measured size: \(item.size.sizeDescription)")
         facts.append("What this is: \(guide.whatItIs)")
@@ -424,7 +424,7 @@ struct GuidedCleanupView: View {
         facts.append("Is it necessary? \(guide.necessity)")
         facts.append("Risk if quarantined: \(guide.risk.rawValue). \(guide.riskExplanation)")
         if let app = item.primaryApplication?.name {
-            facts.append("The application that owns it is \(app). Housekeeping refuses to move an item while its application is open.")
+            facts.append("The application that owns it is \(app). Housekeeper refuses to move an item while its application is open.")
         }
         facts.append("If the reader moves it, only this one path goes into Quarantine at \(CleanupEngine().quarantineURL.path), keeping its full contents and a written record of where it came from. Nothing goes to the Trash, and it can be put back.")
 
@@ -562,7 +562,7 @@ struct CleanupPreviewView: View {
                         .font(style.titleFont)
                         .foregroundColor(style.text)
 
-                    Text("Nothing has moved. Housekeeping read the \(items.count) items it recommends cleaning and wrote down what it would do with each. Close this window and your Mac is exactly as it was.")
+                    Text("Nothing has moved. Housekeeper read the \(items.count) items it recommends cleaning and wrote down what it would do with each. Close this window and your Mac is exactly as it was.")
                         .font(style.smallFont)
                         .foregroundColor(style.text)
                         .fixedSize(horizontal: false, vertical: true)
@@ -606,7 +606,7 @@ struct CleanupPreviewView: View {
                                         .foregroundColor(style.secondaryText)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
-                                Text("Housekeeping holds these back on its own. You can still tick any of them by hand in the list, but it will never tick them for you, and it will say this again before it moves them.")
+                                Text("Housekeeper holds these back on its own. You can still tick any of them by hand in the list, but it will never tick them for you, and it will say this again before it moves them.")
                                     .font(style.smallFont)
                                     .foregroundColor(style.secondaryText)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -618,7 +618,7 @@ struct CleanupPreviewView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Nothing is deleted, and nothing is ticked for you")
                                 .font(style.smallFont.bold())
-                            Text("Moving happens only after you tick items in the list and press Review Ticked. If you did move them, \(totalSize.sizeDescription) would be sitting in \(CleanupEngine().quarantineURL.path) — a normal folder, not a hidden one — each item keeping its full contents and a written record of where it came from, so it can be put back by Housekeeping or by you in Finder.")
+                            Text("Moving happens only after you tick items in the list and press Review Ticked. If you did move them, \(totalSize.sizeDescription) would be sitting in \(CleanupEngine().quarantineURL.path) — a normal folder, not a hidden one — each item keeping its full contents and a written record of where it came from, so it can be put back by Housekeeper or by you in Finder.")
                                 .font(style.smallFont)
                                 .foregroundColor(style.secondaryText)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -683,8 +683,8 @@ struct CleanupPreviewView: View {
 
     private var checkSummary: String {
         runningApps.isEmpty
-            ? "Checked again: no application owning these items is open, so Housekeeping would move the whole list."
-            : "\(openAppsPhrase) \(openAppNames.count == 1 ? "is" : "are") still open. Housekeeping would move \(movableItems.count) of the \(items.count) and refuse the \(blockedItems.count) belonging to \(openAppNames.count == 1 ? "it" : "them")."
+            ? "Checked again: no application owning these items is open, so Housekeeper would move the whole list."
+            : "\(openAppsPhrase) \(openAppNames.count == 1 ? "is" : "are") still open. Housekeeper would move \(movableItems.count) of the \(items.count) and refuse the \(blockedItems.count) belonging to \(openAppNames.count == 1 ? "it" : "them")."
     }
 
     private func previewRow(_ item: FoundItem) -> some View {
@@ -706,7 +706,7 @@ struct CleanupPreviewView: View {
                 .font(style.smallFont)
                 .foregroundColor(item.lastUsedIsStale ? style.caution : style.secondaryText)
             if isBlocked {
-                Text("\(item.primaryApplication?.name ?? "Its application") is open, so Housekeeping would skip this one.")
+                Text("\(item.primaryApplication?.name ?? "Its application") is open, so Housekeeper would skip this one.")
                     .font(style.smallFont)
                     .foregroundColor(style.negative)
                     .fixedSize(horizontal: false, vertical: true)
@@ -719,11 +719,11 @@ struct CleanupPreviewView: View {
     /// that nothing has moved and nothing here decides anything.
     private var housekeeperTopic: HousekeeperTopic {
         var facts: [String] = []
-        facts.append("This is a rehearsal, not a cleanup. Nothing has moved and nothing is ticked: Housekeeping read the \(items.count) items it recommends cleaning, \(totalSize.sizeDescription) in total, and wrote down what it would do with each. Closing this window leaves the Mac exactly as it was.")
+        facts.append("This is a rehearsal, not a cleanup. Nothing has moved and nothing is ticked: Housekeeper read the \(items.count) items it recommends cleaning, \(totalSize.sizeDescription) in total, and wrote down what it would do with each. Closing this window leaves the Mac exactly as it was.")
         facts.append("The list, item by item:")
         for item in items.prefix(20) {
             let blocked = blockedItems.contains { $0.id == item.id }
-            facts.append("- \(item.path.lastPathComponent) — \(item.size.sizeDescription). \(item.safetyLevel.rawValue)\(item.lastUsedDate == nil ? ", no dates recorded" : ", last used \(item.lastUsedDescription)")\(blocked ? ". Its application is open, so Housekeeping would skip this one." : "")")
+            facts.append("- \(item.path.lastPathComponent) — \(item.size.sizeDescription). \(item.safetyLevel.rawValue)\(item.lastUsedDate == nil ? ", no dates recorded" : ", last used \(item.lastUsedDescription)")\(blocked ? ". Its application is open, so Housekeeper would skip this one." : "")")
         }
         if items.count > 20 {
             facts.append("- and \(items.count - 20) more, which are not listed here.")
@@ -732,13 +732,13 @@ struct CleanupPreviewView: View {
         if heldBack.isEmpty {
             facts.append("Everything measured in this scan is on the list. Nothing was held back.")
         } else {
-            facts.append("What Housekeeping would leave alone, and why:")
+            facts.append("What Housekeeper would leave alone, and why:")
             for held in heldBack.prefix(8) {
                 facts.append("- \(held.reason) — \(held.count) item(s), \(held.size.sizeDescription)")
             }
-            facts.append("Housekeeping holds these back on its own. The reader can still tick any of them by hand, but it will never tick them, and it says this again before it moves them.")
+            facts.append("Housekeeper holds these back on its own. The reader can still tick any of them by hand, but it will never tick them, and it says this again before it moves them.")
         }
-        facts.append("If the reader went ahead, \(totalSize.sizeDescription) would be sitting in \(CleanupEngine().quarantineURL.path) — a normal folder, not a hidden one — each item keeping its full contents and a written record of where it came from, so it can be put back by Housekeeping or by hand in Finder.")
+        facts.append("If the reader went ahead, \(totalSize.sizeDescription) would be sitting in \(CleanupEngine().quarantineURL.path) — a normal folder, not a hidden one — each item keeping its full contents and a written record of where it came from, so it can be put back by Housekeeper or by hand in Finder.")
 
         return HousekeeperTopic(
             id: "cleanup-preview",

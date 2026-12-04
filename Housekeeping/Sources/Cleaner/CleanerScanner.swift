@@ -497,7 +497,7 @@ struct CleanerScanner {
 
             // Never walk a repository, a library, or the Trash. The last two are
             // either not a project or are handled somewhere else entirely.
-            if name == ".git" || name == "Library" || name == ".Trash" || name == "Housekeeping Quarantine" {
+            if name == ".git" || name == "Library" || name == ".Trash" || name == "Housekeeper Quarantine" || name == "Housekeeping Quarantine" {
                 walk.skipDescendants()
                 continue
             }

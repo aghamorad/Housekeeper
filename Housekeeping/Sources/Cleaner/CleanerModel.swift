@@ -450,7 +450,7 @@ final class CleanerModel: ObservableObject {
         pendingAction = .clean
         if usesQuarantine {
             pendingTitle = "Move \(chosen.count) item\(chosen.count == 1 ? "" : "s") to Quarantine?"
-            pendingDetail = "\(size.sizeDescription) from \(categories.joined(separator: ", ")). These items are held in ~/Housekeeping Quarantine so you can restore them anytime."
+            pendingDetail = "\(size.sizeDescription) from \(categories.joined(separator: ", ")). These items are held in ~/Housekeeper Quarantine so you can restore them anytime."
         } else {
             pendingTitle = "Clean \(chosen.count) item\(chosen.count == 1 ? "" : "s") to Trash?"
             pendingDetail = "\(size.sizeDescription) from \(categories.joined(separator: ", ")). Items go straight to macOS Trash — simple and out of your way."

@@ -48,7 +48,7 @@ struct BackgroundItemsView: View {
                 }
             }
         } message: {
-            Text("\(pending?.url.path ?? "")\n\nHousekeeping will unload this item if it is registered, then move its configuration to Trash. Its feature will stop. System items require macOS administrator approval. Keep it if you are unsure.")
+            Text("\(pending?.url.path ?? "")\n\nHousekeeper will unload this item if it is registered, then move its configuration to Trash. Its feature will stop. System items require macOS administrator approval. Keep it if you are unsure.")
         }
     }
 

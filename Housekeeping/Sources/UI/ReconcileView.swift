@@ -578,7 +578,7 @@ struct ReconcileView: View {
                 Spacer()
                 ThemeButton(title: "Done", isPrimary: true) { appState.showReconcile = false }
             }
-            Text("Everything that changed is written down in a record, before it happened, so the run can be read back and undone without Housekeeping.")
+            Text("Everything that changed is written down in a record, before it happened, so the run can be read back and undone without Housekeeper.")
                 .font(style.smallFont)
                 .foregroundStyle(style.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)

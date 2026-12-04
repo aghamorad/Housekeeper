@@ -9,7 +9,7 @@ space lens, app updater, VPN tunnel manager, route tester, DNS switcher, local
 model manager, background-activity reader.
 
 Non-negotiables:
-- Simple by default: Direct Clean sends cleaned items and uninstalled apps straight to macOS Trash; Quarantine Mode (`~/Housekeeping Quarantine`) is an opt-in safety net chosen once on first launch or toggled in Settings.
+- Simple by default: Direct Clean sends cleaned items and uninstalled apps straight to macOS Trash; Quarantine Mode (`~/Housekeeper Quarantine`) is an opt-in safety net chosen once on first launch or toggled in Settings.
 - Personal files, Apple containers, and AI model libraries remain strictly protected in both modes.
 - The app never changes another app: no re-signing, no Gatekeeper changes.
 - "Made by Morad" in the interface; every app has its own update check.

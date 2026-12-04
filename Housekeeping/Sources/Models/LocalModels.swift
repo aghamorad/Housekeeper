@@ -121,37 +121,7 @@ struct ModelGroup: Identifiable {
 
 // MARK: - Memory
 
-struct ModelMemory {
-    var total: UInt64 = 0
-    var used: UInt64 = 0
-
-    var free: UInt64 { total > used ? total - used : 0 }
-    var freeFraction: Double { total > 0 ? Double(free) / Double(total) : 0 }
-
-    static func read() -> ModelMemory {
-        var memory = ModelMemory()
-        memory.total = ProcessInfo.processInfo.physicalMemory
-
-        var stats = vm_statistics64_data_t()
-        var count = mach_msg_type_number_t(
-            MemoryLayout<vm_statistics64_data_t>.stride / MemoryLayout<integer_t>.stride
-        )
-        let result = withUnsafeMutablePointer(to: &stats) { pointer in
-            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { rebound in
-                host_statistics64(mach_host_self(), HOST_VM_INFO64, rebound, &count)
-            }
-        }
-        guard result == KERN_SUCCESS else { return memory }
-
-        // The same three figures the menu bar panel reads: what apps are using,
-        // what cannot be paged out, and what the compressor is holding. Free is
-        // what is left of the whole.
-        let page = UInt64(vm_kernel_page_size)
-        let used = (UInt64(stats.active_count) + UInt64(stats.wire_count) + UInt64(stats.compressor_page_count)) * page
-        memory.used = min(used, memory.total)
-        return memory
-    }
-}
+// `ModelMemory` lives in `HardwareProfile.swift` so core telemetry & tests share one reader.
 
 // MARK: - The inventory
 

@@ -15,6 +15,7 @@ struct OverviewView: View {
     @State private var mergingBackgroundItem = false
     @State private var backgroundMergeMessage: String?
     @State private var tourStep: Int? = nil
+    @AppStorage("housekeeper.showAllToolsOnDeck") private var showAllToolsOnDeck = false
 
     private static let tourDoneKey = "housekeeping.overviewTourDone.v1"
 
@@ -103,7 +104,40 @@ struct OverviewView: View {
 
                 let query = filterText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 if query.isEmpty {
-                    twoColumnKitchenSink
+                    let toolCount = allToolSections.flatMap(\.items).count
+                    VStack(alignment: .leading, spacing: 14) {
+                        Button {
+                            HousekeepingFeedback.press()
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                                showAllToolsOnDeck.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "square.grid.2x2")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(style.accent)
+                                Text("All Utilities (\(toolCount))")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(style.text)
+                                Spacer()
+                                Text(showAllToolsOnDeck ? "Hide" : "Show All")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                Image(systemName: showAllToolsOnDeck ? "chevron.up" : "chevron.down")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .liquidGlassChrome(in: Capsule(), interactive: true)
+
+                        if showAllToolsOnDeck {
+                            twoColumnKitchenSink
+                        }
+                    }
                 } else {
                     filteredToolList(query: query)
                 }
@@ -287,10 +321,10 @@ struct OverviewView: View {
                 ) { appState.showSpeedTest = true }
 
                 OverviewHeroTile(
-                    title: "Space Lens",
-                    subtitle: "Folders & large files",
-                    icon: "internaldrive"
-                ) { appState.showDiskBrowser = true }
+                    title: "AI Advisor",
+                    subtitle: "Best models, image tools & agents",
+                    icon: "cpu"
+                ) { appState.showLocalModels = true }
             }
         }
     }
@@ -385,7 +419,7 @@ struct OverviewView: View {
                 ToolEntry(id: "bookbind", title: "Bookbind Studio", detail: "Merge audio tracks into chaptered M4B audiobooks.", icon: "book.closed.fill", keywords: "audiobook m4b mp3 chapters") {
                     appState.showBookbind = true
                 },
-                ToolEntry(id: "models", title: "Local AI Models", detail: "Manage local MLX, Ollama & GGUF models and RAM.", icon: "cpu", keywords: "llm ollama mlx hermes") {
+                ToolEntry(id: "models", title: "AI Advisor & Models", detail: "Best LLMs, image tools, agents, and local RAM advisor.", icon: "cpu", keywords: "llm ollama mlx mflux agents image advisor hermes") {
                     appState.showLocalModels = true
                 },
                 ToolEntry(id: "spoof", title: "Spoof Location", detail: "USB GPS location helper for iPhone.", icon: "location.slash", keywords: "iphone gps developer mode") {

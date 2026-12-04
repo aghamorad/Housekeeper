@@ -161,7 +161,6 @@ struct MenuBarPanel: View {
                 }
 
                 door
-                credit
             }
             .padding(10)
         }
@@ -1725,21 +1724,6 @@ struct MenuBarPanel: View {
         Rectangle()
             .fill(HousekeepingInk.hairline.opacity(0.75))
             .frame(height: 0.75)
-    }
-
-    private var credit: some View {
-        Text("Made by Morad · Housekeeper \(version) · \(HardwareProfile.kind)")
-            .font(.system(size: 10, weight: .medium, design: .rounded))
-            .foregroundStyle(HousekeepingInk.text.opacity(0.72))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
-            .background(HousekeepingInk.surface.opacity(0.32), in: Capsule())
-            .liquidGlassChrome(in: Capsule(), tint: HousekeepingInk.red.opacity(0.28))
-            .frame(maxWidth: .infinity)
-    }
-
-    private var version: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.34.0"
     }
 }
 

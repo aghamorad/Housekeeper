@@ -60,8 +60,8 @@ struct SettingsView: View {
                     }
 
                 Text(showInDock
-                     ? "Housekeeping appears in the Dock and the menu bar."
-                     : "Housekeeping stays in the menu bar. Click the octopus to open the window or quit. It is hidden from the Dock and Command-Tab.")
+                     ? "Housekeeper appears in the Dock and the menu bar."
+                     : "Housekeeper stays in the menu bar. Click the octopus to open the window or quit. It is hidden from the Dock and Command-Tab.")
                     .font(.callout)
                     .foregroundStyle(style.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -75,14 +75,14 @@ struct SettingsView: View {
                     .foregroundStyle(style.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
 
-                Toggle("Open Housekeeping when I log in", isOn: Binding(
+                Toggle("Open Housekeeper when I log in", isOn: Binding(
                     get: { loginItem.enabled },
                     set: { loginItem.setEnabled($0) }
                 ))
 
                 Text(loginItem.enabled
                      ? "The octopus will be in the menu bar after you log in, so the house is being watched before you open anything."
-                     : "Housekeeping waits until you open it. Unchecked here means nothing runs at login.")
+                     : "Housekeeper waits until you open it. Unchecked here means nothing runs at login.")
                     .font(.callout)
                     .foregroundStyle(style.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -222,8 +222,8 @@ struct SettingsView: View {
                 ))
 
                 Text(appState.deepSweep
-                     ? "On. Housekeeping checks the folders it knows an app owns, and also opens the folders that belong to no app — usually where missing space is hiding, because nothing else reports it. A scan takes about a minute longer. Anything found that way is only listed: you tick it, then confirm once."
-                     : "Off. Housekeeping only checks the folders it knows an app owns, so a scan stays quick — but space inside other folders won't show up in the results.")
+                     ? "On. Housekeeper checks the folders it knows an app owns, and also opens the folders that belong to no app — usually where missing space is hiding, because nothing else reports it. A scan takes about a minute longer. Anything found that way is only listed: you tick it, then confirm once."
+                     : "Off. Housekeeper only checks the folders it knows an app owns, so a scan stays quick — but space inside other folders won't show up in the results.")
                     .font(.callout)
                     .foregroundStyle(style.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -233,7 +233,7 @@ struct SettingsView: View {
                 Toggle("Use Quarantine Safety Net instead of macOS Trash", isOn: $quarantineModeEnabled)
 
                 Text(quarantineModeEnabled
-                     ? "On. Clean Up and Uninstall Apps hold removed files inside ~/Housekeeping Quarantine first, with 1-click Restore and a sidebar entry."
+                     ? "On. Clean Up and Uninstall Apps hold removed files inside ~/Housekeeper Quarantine first, with 1-click Restore and a sidebar entry."
                      : "Off (default). Clean Up and Uninstall Apps send items straight to macOS Trash — simple and immediate, with no extra Quarantine folder.")
                     .font(.callout)
                     .foregroundStyle(style.secondaryText)
@@ -248,7 +248,7 @@ struct SettingsView: View {
             // decision with no way back is a trap — so the way back lives here,
             // with the other things that are about the whole app rather than one
             // screen, and it names every entry rather than offering a reset.
-            Section("Updates you have told Housekeeping to leave alone") {
+            Section("Updates you have told Housekeeper to leave alone") {
                 if let note = appState.updateExceptionNote {
                     Text(note)
                         .font(.callout)
@@ -257,7 +257,7 @@ struct SettingsView: View {
                 }
 
                 if appState.updateExceptionEntries.isEmpty {
-                    Text("Nothing yet. Every application and package Housekeeping finds will be offered the next time you open Update Apps.")
+                    Text("Nothing yet. Every application and package Housekeeper finds will be offered the next time you open Update Apps.")
                         .font(.callout)
                         .foregroundStyle(style.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
@@ -274,7 +274,7 @@ struct SettingsView: View {
                             }
                             Spacer(minLength: 8)
                             Button("Offer Again") { appState.offerUpdateAgain(key: entry.key) }
-                                .help("Put this back in the update list. Nothing is installed by doing this — it only stops Housekeeping from hiding it.")
+                                .help("Put this back in the update list. Nothing is installed by doing this — it only stops Housekeeper from hiding it.")
                         }
                     }
 
@@ -289,14 +289,14 @@ struct SettingsView: View {
                     .textSelection(.enabled)
 
                 Text(CleanupEngine().quarantineExists
-                     ? "That is the whole path. It is a normal folder at the top of your home folder, in plain sight — not hidden inside Library or an application support folder. Things can be dragged back out of it by hand, without Housekeeping."
+                     ? "That is the whole path. It is a normal folder at the top of your home folder, in plain sight — not hidden inside Library or an application support folder. Things can be dragged back out of it by hand, without Housekeeper."
                      : "That is where it will be. The folder does not exist yet because nothing has been quarantined; it is created the first time you clean something. It sits at the top of your home folder in plain sight — not hidden inside Library.")
                     .font(.callout)
                     .foregroundStyle(style.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Button("Show Me the Folder") { CleanupEngine().revealQuarantine() }
-                    .help("Open Housekeeping's Quarantine in the Finder. It is an ordinary folder you can browse, and files can be dragged back out of it by hand without the app.")
+                    .help("Open Housekeeper's Quarantine in the Finder. It is an ordinary folder you can browse, and files can be dragged back out of it by hand without the app.")
             }
 
             Section("Housekeeper") {
@@ -304,7 +304,7 @@ struct SettingsView: View {
 
                 AskHousekeeperButton(
                     topic: housekeeperTopic,
-                    title: "Ask About Housekeeping"
+                    title: "Ask About Housekeeper"
                 )
             }
 

@@ -10,7 +10,7 @@ final class CleanupEngine {
     /// Housekeeping puts your files was the one place you could not look at.
     /// Anything Housekeeping takes now sits in a folder anyone can see, open, and
     /// pull things back out of by hand.
-    static let quarantineFolderName = "Housekeeping Quarantine"
+    static let quarantineFolderName = "Housekeeper Quarantine"
 
     /// The plain-language note Housekeeping leaves inside the quarantine folder.
     static let quarantineGuideFileName = "READ ME — what is this folder.txt"
@@ -33,9 +33,12 @@ final class CleanupEngine {
         homeDirectory.appendingPathComponent(quarantineFolderName, isDirectory: true)
     }
 
-    /// The same visible folder under the app's former name. A place to move
-    /// *from*, exactly like `legacySupportDirectoryURL`: a rename is not a reason
-    /// to stop offering someone their files back.
+    /// Former visible folder name from when the app was briefly named Housekeeping.
+    static func legacyHousekeepingQuarantineURL(homeDirectory: URL = URL(fileURLWithPath: NSHomeDirectory())) -> URL {
+        homeDirectory.appendingPathComponent("Housekeeping Quarantine", isDirectory: true)
+    }
+
+    /// The same visible folder under the app's original name.
     static func legacyVisibleQuarantineURL(homeDirectory: URL = URL(fileURLWithPath: NSHomeDirectory())) -> URL {
         homeDirectory.appendingPathComponent("Scrub99 Quarantine", isDirectory: true)
     }
@@ -80,6 +83,7 @@ final class CleanupEngine {
     /// is the more likely of the two to still hold something of the reader's.
     static func legacyQuarantineURLs(homeDirectory: URL = URL(fileURLWithPath: NSHomeDirectory())) -> [URL] {
         [
+            legacyHousekeepingQuarantineURL(homeDirectory: homeDirectory),
             legacyVisibleQuarantineURL(homeDirectory: homeDirectory),
             legacyQuarantineURL(homeDirectory: homeDirectory),
         ]
@@ -252,23 +256,24 @@ final class CleanupEngine {
             isDirectory: false
         )
         let text = """
-        Housekeeping Quarantine
-        ==================
+        Housekeeper Quarantine
+        ======================
 
-        This folder is where Housekeeping puts things when you clean them.
+        This folder is where Housekeeper puts things when you clean them in
+        Quarantine Mode.
 
         Nothing here has been deleted. Every item below is a full copy of what
         used to be on your Mac, sitting exactly as it was. If you change your
-        mind, open Housekeeping, choose Manage Quarantine, and press Restore: the
+        mind, open Housekeeper, choose Quarantine, and press Restore: the
         item goes back to the exact path it came from.
 
         You can also put things back by hand. Open one of the dated folders,
-        then "Items", and drag what you want back to where it belongs. Housekeeping
+        then "Items", and drag what you want back to where it belongs. Housekeeper
         will not mind — it re-checks what is actually there every time it opens.
 
         Nothing in here is secret and nothing is hidden. Feel free to look.
 
-        Deleting things from this folder by hand is permanent. Housekeeping cannot
+        Deleting things from this folder by hand is permanent. Housekeeper cannot
         bring something back that it can no longer find. If you want the space
         back but you are not certain, leave it: this folder is the safety net,
         and it only costs the space the item already took.
@@ -946,7 +951,7 @@ final class CleanupEngine {
                 guard source != quarantineURL.standardizedFileURL,
                       source.pathComponents.starts(with: rootComponents),
                       itemExists(atPath: source.path) else {
-                    throw CleanupError.restoreError("The quarantined item is missing or outside Housekeeping Quarantine.")
+                    throw CleanupError.restoreError("The quarantined item is missing or outside Housekeeper Quarantine.")
                 }
                 do {
                     try fileManager.removeItem(at: source)

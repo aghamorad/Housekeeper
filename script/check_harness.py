@@ -43,6 +43,27 @@ if 'if s.contains("disconnecting") { return .disconnecting }' not in rm:
 else:
     ok("TunnelState disconnecting guard verified in RouteModels.swift")
 
+sce = read("Housekeeping/Sources/Cleanup/SafeCleanupEngine.swift")
+if 'static let quarantineFolderName = "Housekeeper Quarantine"' not in sce:
+    fail('SafeCleanupEngine.quarantineFolderName must stay "Housekeeper Quarantine"')
+else:
+    ok('Quarantine folder invariant verified ("Housekeeper Quarantine")')
+
+allowed_legacy_q = {
+    "Housekeeping/Sources/Cleanup/SafeCleanupEngine.swift",
+    "Housekeeping/Sources/Cleaner/CleanerScanner.swift",
+}
+bad_q_hits = [
+    str(f.relative_to(ROOT))
+    for f in swift_files
+    if str(f.relative_to(ROOT)) not in allowed_legacy_q
+    and "Housekeeping Quarantine" in f.read_text(encoding="utf-8")
+]
+if bad_q_hits:
+    fail(f'"Housekeeping Quarantine" string regression in: {", ".join(bad_q_hits)}')
+else:
+    ok('No stale "Housekeeping Quarantine" strings outside legacy migration/skip helpers')
+
 notes = sorted((ROOT / "docs/failures").glob("*.md")) if (ROOT / "docs/failures").exists() else []
 if len(notes) < 3: fail("Expected >= 3 failure memory notes in docs/failures/")
 else: ok(f"Failure memory verified ({len(notes)} notes)")

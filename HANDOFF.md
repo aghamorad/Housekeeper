@@ -1,3 +1,20 @@
+## 2026-12-04 — Housekeeper 0.38.9 (85): Hardware-Calculated AI Advisor, Decluttered Navigation, Menu Bar Cleanup & `~/Housekeeper Quarantine` Lock
+
+**What changed:**
+1. **Hardware-Calculated Mac AI & Agent Stack Advisor (`Core/HardwareProfile.swift`, `Models/ModelsView.swift`, `Models/LocalModels.swift`):**
+   - Added pure hardware calculator `HardwareProfile.recommendAIStack(chipName:isAppleSilicon:ramGB:freeRAMGB:)` + `chipBrandName`, `isMfluxInstalled`, `isDrawThingsInstalled`, `isOCUInstalled`, `isCuaDriverInstalled`, and `detectInstalledHarnesses(...)` (Antigravity, DeepSeek Harness, Hermes, Codex / ChatGPT, Claude Code).
+   - Moved `ModelMemory` into `HardwareProfile.swift` so telemetry and offline unit tests share one reader without duplication.
+   - Upgraded `ModelsView` into **AI Advisor & Models**, displaying Best Local LLM, Best Image Gen, Best Agent & Control, concurrency headroom, detected runtimes/harnesses, and 1-click `Install mflux in Terminal` when missing on `>= 16 GB` Apple Silicon.
+2. **Decluttered Sidebar & Command Deck + Selection Bug Fix (`UI/ContentView.swift`, `UI/OverviewView.swift`):**
+   - Replaced the flat 5-section sidebar with a **Quick Jump (`⌘/`)** capsule pill, 3 concise primary groups (**Core Care**, **Network & AI**, **System**), and a collapsible **More Tools** disclosure (`@AppStorage("housekeeper.sidebarMoreTools")`, auto-expanded when any secondary tool is active).
+   - Updated the Command Deck to feature **AI Advisor** in the 4-tile hero launchpad (`Clean Up`, `Clean VPN`, `Speed Test`, `AI Advisor`) and collapsed the 17-item utility grid into an expandable **All Utilities** pill while keeping instant live search filtering intact.
+   - Fixed `selectedJobID` so `.cloudflareVPN` highlights correctly in the sidebar.
+3. **Removed `"Made by Morad"` from the Menu Bar Popover (`MenuBar/MenuBarPanel.swift`):**
+   - Removed `credit` from `MenuBarPanel` to reclaim popover vertical space while keeping `"Made by Morad"` inside the main window (`ContentView.swift`) and Settings (`SettingsView.swift`).
+4. **Locked `~/Housekeeper Quarantine`, Legacy Migration & Copy Cleanup (`Cleanup/SafeCleanupEngine.swift`, `Cleanup/CleanupModels.swift`, `Cleaner/CleanerScanner.swift`, `Cleaner/CleanerModel.swift`, UI views, `docs/PRODUCT.md`, `HousekeepingTests/SafetyTests.swift`, `script/check_harness.py`, `docs/failures/004-quarantine-folder-naming.md`):**
+   - Switched `CleanupEngine.quarantineFolderName` to `"Housekeeper Quarantine"`, added `legacyHousekeepingQuarantineURL(homeDirectory:)` into `legacyQuarantineURLs(homeDirectory:)` so legacy `~/Housekeeping Quarantine` items migrate cleanly at launch, and cleaned user-facing `"Housekeeping"` copy drift across `CleanupView`, `CleanerView`, `UninstallerModernView`, `SettingsView`, `BackgroundItemsView`, `ReconcileView`, and `DNSConfigView` (preserving internal bundle IDs and `Application Support/Housekeeping` paths).
+   - Added permanent `~/Housekeeping Quarantine` migration tests and AI Advisor tier tests in `SafetyTests.swift` plus a static `"Housekeeping Quarantine"` drift guard in `script/check_harness.py` (`docs/failures/004-quarantine-folder-naming.md`).
+
 ## 2026-12-02 — Housekeeper 0.38.8 (84): Interactive Spotlight Guide, Route Sweep `TunnelState.parse("Disconnecting")` Fix & Harness Engineering
 
 **What changed (lessons applied from RouteSweep `v0.4.0`):**

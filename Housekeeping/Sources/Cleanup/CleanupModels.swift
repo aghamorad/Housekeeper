@@ -2,7 +2,7 @@ import Foundation
 
 /// Global preference controlling whether cleaning and uninstalling send items
 /// directly to macOS Trash (default: simple, immediate) or stage them in
-/// `~/Housekeeping Quarantine` first (opt-in safety net).
+/// `~/Housekeeper Quarantine` first (opt-in safety net).
 enum CleanupModeSettings {
     static let quarantineModeKey = "housekeeping.quarantineModeEnabled"
     static let hasChosenModeKey = "housekeeping.hasChosenCleanupMode"
@@ -44,7 +44,7 @@ struct CleanupResult {
         var lines = [
             "Cleanup on \(formatter.string(from: date))",
             "Total: \(totalSize.humanReadable) from \(successCount) items",
-            "Method: \(usedTrash ? "macOS Trash" : "Housekeeping Quarantine")"
+            "Method: \(usedTrash ? "macOS Trash" : "Housekeeper Quarantine")"
         ]
         if failureCount > 0 {
             lines.append("Failed: \(failureCount) items could not be moved")
