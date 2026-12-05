@@ -245,6 +245,27 @@ struct BackgroundAndMCPTests {
         do { _ = try await ExpressVPNMCP(endpoint: address).call("expressvpn_set_networklock"); fatalError("unapproved tool accepted") } catch { assertions += 1 }
         do { _ = try await ExpressVPNMCP(endpoint: address).call("expressvpn_disconnect"); fatalError("tool failure accepted") }
         catch { check(!error.localizedDescription.contains("SECRET"), "tool error redacted") }
+
+        // Regression tests for Activity Monitor RAM accounting and Metal GPU physical footprint
+        let page: UInt64 = 16_384
+        let total48GB: UInt64 = 48 * 1_073_741_824
+        let sampleMB = MemoryBreakdown.compute(
+            internalPages: 400_000,
+            purgeablePages: 30_000,
+            wiredPages: 1_500_000,
+            compressedPages: 120_000,
+            externalPages: 850_000,
+            pageSize: page,
+            totalBytes: total48GB
+        )
+        check(sampleMB.appBytes == 370_000 * page, "App Memory subtracts purgeable from internal pages")
+        check(sampleMB.cachedFilesBytes == 880_000 * page, "Cached Files includes external + purgeable pages")
+        check(sampleMB.usedBytes == sampleMB.appBytes + sampleMB.wiredBytes + sampleMB.compressedBytes, "Memory Used equals App + Wired + Compressed and excludes Cached Files")
+        let liveMB = MemoryBreakdown.readLive()
+        check(liveMB.totalBytes > 0 && liveMB.usedBytes <= liveMB.totalBytes, "live MemoryBreakdown produces bounded Activity Monitor totals")
+        let ownFootprint = BackgroundActivity.physicalFootprint(pid: getpid())
+        check((ownFootprint ?? 0) > 0, "BackgroundActivity.physicalFootprint reads live process phys_footprint")
+
         print("Background audit and MCP tests passed: \(assertions) assertions. Fixtures: \(root.path)")
     }
 }

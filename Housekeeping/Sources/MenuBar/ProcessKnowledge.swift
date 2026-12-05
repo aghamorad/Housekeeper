@@ -187,6 +187,22 @@ public enum ProcessKnowledge {
             safetyAdvice: "Safe to quit. Frees held model memory; can be restarted anytime an AI question is asked.",
             icon: "sparkles"
         ),
+        "omlx-server": Profile(
+            displayName: "oMLX Local AI Server",
+            category: "Artificial Intelligence",
+            summary: "Serves Apple Silicon MLX AI models in unified RAM and GPU memory.",
+            safetyLevel: .safeToQuit,
+            safetyAdvice: "Unload models in oMLX's menu bar or quit to free held RAM and GPU memory right away.",
+            icon: "cpu.fill"
+        ),
+        "oMLX Server": Profile(
+            displayName: "oMLX Local AI Server",
+            category: "Artificial Intelligence",
+            summary: "Serves Apple Silicon MLX AI models in unified RAM and GPU memory.",
+            safetyLevel: .safeToQuit,
+            safetyAdvice: "Unload models in oMLX's menu bar or quit to free held RAM and GPU memory right away.",
+            icon: "cpu.fill"
+        ),
 
         // macOS System & Windowing Services
         "WindowServer": Profile(

@@ -68,6 +68,26 @@ notes = sorted((ROOT / "docs/failures").glob("*.md")) if (ROOT / "docs/failures"
 if len(notes) < 3: fail("Expected >= 3 failure memory notes in docs/failures/")
 else: ok(f"Failure memory verified ({len(notes)} notes)")
 
+# Memory accounting invariants (failure 005)
+mb_src = read("Housekeeping/Sources/Core/MemoryBreakdown.swift")
+if "external_page_count" in mb_src and "internal_page_count" in mb_src and "appBytes &+ wiredBytes &+ compressedBytes" in mb_src:
+    ok("MemoryBreakdown matches Activity Monitor formula (excludes cached files from usedBytes)")
+else:
+    fail("MemoryBreakdown.swift missing Activity Monitor accounting formula")
+
+mbp_src = read("Housekeeping/Sources/MenuBar/MenuBarPanel.swift")
+ht_src = read("Housekeeping/Sources/Housekeeper/HousekeeperTopic.swift")
+if "memoryUsed) / 1_000_000_000" in mbp_src or "memoryUsed) / 1_000_000_000" in ht_src:
+    fail("Decimal 1_000_000_000 divisor regression on binary GiB memoryUsed")
+else:
+    ok("No decimal-vs-binary GiB mismatch on memoryUsed")
+
+ba_src = read("Housekeeping/Sources/Network/BackgroundActivity.swift")
+if "ri_phys_footprint" in ba_src:
+    ok("BackgroundActivity uses ri_phys_footprint for Apple Silicon Metal/GPU memory")
+else:
+    fail("BackgroundActivity.swift regressed to RSS-only memory accounting")
+
 for c in CHECKS: print(c)
 for e in ERRORS: print(e, file=sys.stderr)
 print(f"\nHarness Check Summary: {len(CHECKS)} passed, {len(ERRORS)} failed")

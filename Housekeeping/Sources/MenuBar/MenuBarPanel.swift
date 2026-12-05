@@ -482,7 +482,7 @@ struct MenuBarPanel: View {
     private var memoryCard: some View {
         VitalsCard(title: "MEMORY") {
             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                reading(String(format: "%.1f", Double(snapshot.memoryUsed) / 1_000_000_000))
+                reading(VitalsFormat.gigabytesNumber(snapshot.memoryUsed))
                 Text("of \(VitalsFormat.gigabytes(snapshot.memoryTotal))")
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(HousekeepingInk.secondaryText)
@@ -910,7 +910,7 @@ struct MenuBarPanel: View {
 
             case .memory:
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    reading(String(format: "%.1f", Double(snapshot.memoryUsed) / 1_000_000_000))
+                    reading(VitalsFormat.gigabytesNumber(snapshot.memoryUsed))
                     Text("of \(VitalsFormat.gigabytes(snapshot.memoryTotal)) in use")
                         .font(.system(size: 10.5, design: .monospaced))
                         .foregroundStyle(HousekeepingInk.secondaryText)
@@ -918,6 +918,7 @@ struct MenuBarPanel: View {
                 }
                 Sparkline(values: snapshot.memoryHistory, color: HousekeepingInk.caution)
                     .frame(height: 32)
+                memoryBreakdownPanel(snapshot.memoryBreakdown)
 
             case .disk:
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -977,18 +978,49 @@ struct MenuBarPanel: View {
         .padding(.horizontal, 16)
     }
 
+    private func memoryBreakdownPanel(_ breakdown: MemoryBreakdown) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            memoryBreakdownRow("Apps", note: "active app memory", bytes: breakdown.appBytes, color: HousekeepingInk.positive)
+            memoryBreakdownRow("Wired & GPU", note: "AI models & kernel", bytes: breakdown.wiredBytes, color: HousekeepingInk.caution)
+            memoryBreakdownRow("Compressed", note: "squeezed pages", bytes: breakdown.compressedBytes, color: HousekeepingInk.redLifted)
+            Divider().opacity(0.25)
+            memoryBreakdownRow("Cached Files", note: "auto-freed, not in use", bytes: breakdown.cachedFilesBytes, color: HousekeepingInk.secondaryText)
+        }
+        .padding(.top, 4)
+    }
+
+    private func memoryBreakdownRow(_ title: String, note: String, bytes: UInt64, color: Color) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(color)
+                .frame(width: 6, height: 6)
+            Text(title)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(HousekeepingInk.text)
+            Text(note)
+                .font(.system(size: 9.5))
+                .foregroundStyle(HousekeepingInk.secondaryText)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Text(VitalsFormat.gigabytes(bytes))
+                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                .monospacedDigit()
+                .foregroundStyle(HousekeepingInk.text)
+        }
+    }
+
     private func roomExplanation(_ room: Room) -> String {
         switch room {
         case .processor:
             return "This is the share of the whole processor that was busy in the last second, added up across every core. Short spikes are ordinary. A figure that stays high while nothing visible is running is the case worth looking at — open a hand below to see what it is doing."
         case .memory:
-            return "This counts memory apps are actively using, memory the system cannot page out, and memory it has compressed in RAM. macOS keeps memory busy on purpose, so a high reading is not a fault by itself; the honest test is memory pressure, which this panel does not read. The holders below are what is taking the room."
+            return "Matches Activity Monitor: App Memory + Wired & GPU (macOS kernel and Apple Silicon AI models) + Compressed. Cached Files are disk files macOS keeps handy and frees instantly when needed — they are shown separately and not counted as in use."
         case .disk:
             return "The volume macOS started from. macOS wants roughly a tenth free; below about 5%, caches, updates and the sleep image start failing. The panel can say how full it is, but not what is taking the room — measuring folders is the disk browser's job."
         case .network:
             return "Every app's traffic added together, measured between two readings a second apart. It says how much is moving, not who is moving it. While a VPN tunnel is up, the same bytes can be counted twice: once on the tunnel, once on the interface carrying it."
         case .graphics:
-            return "How busy the graphics processor is, as its driver reports it. Video, games and image or video work move it; a figure that stays high with nothing open is worth looking at. Housekeeping has no per-app breakdown of the graphics processor."
+            return "How busy your Apple Silicon graphics processor is right now. Loading or running local AI models (like Qwen in oMLX), video editing, and 3D games normally push it to 85–95% while active, then drop back down when finished."
         case .battery:
             return "The charge left, and what macOS estimates for the time remaining at the current draw. Percent is charge, not health — a worn battery can read 100% and still empty quickly."
         }
@@ -1053,6 +1085,13 @@ struct MenuBarPanel: View {
             VStack(alignment: .leading, spacing: 10) {
                 detailButton("Free RAM Now", icon: "memorychip", primary: true) {
                     _ = vitals.freeRAM()
+                }
+
+                if snapshot.memoryTotal > 0 {
+                    Text("Your apps: \(VitalsFormat.gigabytes(snapshot.measuredAppsMemoryTotal)) · macOS, kernel & root GPU: \(VitalsFormat.gigabytes(snapshot.otherSystemMemory))")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(HousekeepingInk.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 if !snapshot.memoryHogs.isEmpty {

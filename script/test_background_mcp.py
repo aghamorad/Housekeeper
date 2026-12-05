@@ -45,7 +45,7 @@ xcode = pathlib.Path('/Applications/Xcode.app/Contents/Developer')
 compiler = xcode / 'Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc'
 sdk = xcode / 'Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk'
 subprocess.run([str(compiler), '-warnings-as-errors', '-sdk', str(sdk), '-target', 'arm64-apple-macosx13.0', '-module-cache-path', str(build/'ModuleCache'),
-    str(root/'Housekeeping/Sources/Routes/ExpressVPNMCP.swift'), str(root/'Housekeeping/Sources/Network/BackgroundItemAudit.swift'),
+    str(root/'Housekeeping/Sources/Core/MemoryBreakdown.swift'), str(root/'Housekeeping/Sources/Routes/ExpressVPNMCP.swift'), str(root/'Housekeeping/Sources/Network/BackgroundItemAudit.swift'),
     str(root/'Housekeeping/Sources/Network/BackgroundReview.swift'), str(root/'Housekeeping/Sources/Network/BackgroundWidgetControl.swift'), str(root/'Housekeeping/Sources/Network/BackgroundActivity.swift'), str(root/'Housekeeping/Sources/Update/ProcessRunner.swift'), str(root/'HousekeepingTests/BackgroundAndMCPTests.swift'), '-o', str(build/'tests')], check=True)
 server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Server)
 thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()

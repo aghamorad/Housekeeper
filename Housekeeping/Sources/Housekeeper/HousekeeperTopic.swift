@@ -189,9 +189,11 @@ extension HousekeeperTopic {
     }
 
     static func memory(_ snapshot: VitalsSnapshot) -> HousekeeperTopic {
+        let mb = snapshot.memoryBreakdown
         var facts: [String] = [
-            "This figure counts memory apps are actively using, memory the system is holding and cannot page out, and memory it has compressed in RAM. It does not count files kept in memory as cache, which macOS drops when an app needs the room.",
-            "A Mac keeps memory busy on purpose — free memory is memory doing nothing — so a high number is not by itself a problem. The reading that describes actual trouble is memory pressure, which this panel does not measure yet. Housekeeping can tell you what is holding memory, not whether the Mac is short of it.",
+            "Matches Activity Monitor: \(VitalsFormat.gigabytes(snapshot.memoryUsed)) in use = Apps (\(VitalsFormat.gigabytes(mb.appBytes))) + Wired & GPU (\(VitalsFormat.gigabytes(mb.wiredBytes))) + Compressed (\(VitalsFormat.gigabytes(mb.compressedBytes))).",
+            "Cached Files (\(VitalsFormat.gigabytes(mb.cachedFilesBytes))) are recently read disk files kept in spare RAM and freed automatically whenever an app needs room — they are not counted in the \"in use\" total.",
+            "Readable user apps account for \(VitalsFormat.gigabytes(snapshot.measuredAppsMemoryTotal)); the remaining \(VitalsFormat.gigabytes(snapshot.otherSystemMemory)) is macOS kernel, WindowServer, and root/GPU system memory.",
         ]
 
         if snapshot.memoryHogs.isEmpty {
@@ -203,15 +205,16 @@ extension HousekeeperTopic {
             facts.append("At the last reading the biggest holders were \(holders).")
         }
 
-        facts.append("Quitting an app frees what it was holding, but the overall figure can stay high afterwards, because macOS fills the freed room with cache. On Apple silicon the processor and the graphics share this one pool of memory.")
+        facts.append("On Apple silicon, local AI models (like oMLX) hold most of their weights in Wired & GPU unified memory. Unloading a model frees that memory immediately.")
 
+        let label = "\(VitalsFormat.gigabytesNumber(snapshot.memoryUsed)) of \(VitalsFormat.gigabytes(snapshot.memoryTotal))"
         return HousekeeperTopic(
             id: "room-memory",
             title: "Memory",
-            label: "\(String(format: "%.1f", Double(snapshot.memoryUsed) / 1_000_000_000)) of \(VitalsFormat.gigabytes(snapshot.memoryTotal))",
+            label: label,
             tone: snapshot.memoryFraction > 0.92 ? .caution : .plain,
             facts: facts,
-            opener: "My memory reads \(String(format: "%.1f", Double(snapshot.memoryUsed) / 1_000_000_000)) of \(VitalsFormat.gigabytes(snapshot.memoryTotal)). What does that mean, what is holding it, and should I do something about it?"
+            opener: "My memory reads \(label). What does that mean, what is holding it, and should I do something about it?"
         )
     }
 

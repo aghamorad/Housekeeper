@@ -75,7 +75,16 @@ struct VitalsSnapshot: Equatable {
 
     var memoryUsed: UInt64 = 0
     var memoryTotal: UInt64 = 0
+    var memoryBreakdown: MemoryBreakdown = MemoryBreakdown()
+    /// Sum of `ri_phys_footprint` across every readable user process (not capped to top 35).
+    var measuredAppsMemoryTotal: UInt64 = 0
     var memoryHistory: [Double] = []
+
+    /// Portion of `memoryUsed` not attributed to readable user processes (macOS kernel,
+    /// WindowServer/root daemons, and shared/unattributed GPU or compressed pages).
+    var otherSystemMemory: UInt64 {
+        memoryUsed > measuredAppsMemoryTotal ? memoryUsed - measuredAppsMemoryTotal : 0
+    }
 
     var diskUsed: UInt64 = 0
     var diskTotal: UInt64 = 0
@@ -286,7 +295,7 @@ final class SystemVitals: NSObject, ObservableObject {
     @discardableResult
     func freeRAM() -> UInt64 {
         let before = readMemory()
-        let beforeFree = before.total > before.used ? before.total - before.used : 0
+        let beforeFree = before.availableBytes
 
         URLCache.shared.removeAllCachedResponses()
 
@@ -310,7 +319,7 @@ final class SystemVitals: NSObject, ObservableObject {
 
         refresh()
         let after = readMemory()
-        let afterFree = after.total > after.used ? after.total - after.used : 0
+        let afterFree = after.availableBytes
         let freed = afterFree > beforeFree ? afterFree - beforeFree : 0
 
         if freed > 10 * 1024 * 1024 {
@@ -338,14 +347,15 @@ final class SystemVitals: NSObject, ObservableObject {
         let network = readNetwork()
 
         append(cpu, to: &cpuHistory)
-        append(Double(memory.used) / Double(max(memory.total, 1)), to: &memoryHistory)
+        append(Double(memory.usedBytes) / Double(max(memory.totalBytes, 1)), to: &memoryHistory)
         append(min(1, (network.down + network.up) / (20 * 1024 * 1024)), to: &networkHistory)
 
         var next = VitalsSnapshot()
         next.cpu = cpu
         next.cpuHistory = cpuHistory
-        next.memoryUsed = memory.used
-        next.memoryTotal = memory.total
+        next.memoryUsed = memory.usedBytes
+        next.memoryTotal = memory.totalBytes
+        next.memoryBreakdown = memory
         next.memoryHistory = memoryHistory
         next.diskUsed = disk.used
         next.diskTotal = disk.total
@@ -361,6 +371,7 @@ final class SystemVitals: NSObject, ObservableObject {
         let hands = readProcesses()
         next.processes = hands.busy
         next.memoryHogs = hands.holding
+        next.measuredAppsMemoryTotal = hands.totalMemory
         next.zombieCandidates = hands.zombies
         next.sleepInhibitor = hands.inhibitor
         snapshot = next
@@ -407,22 +418,8 @@ final class SystemVitals: NSObject, ObservableObject {
         return min(1, max(0, busyDelta / totalDelta))
     }
 
-    private func readMemory() -> (used: UInt64, total: UInt64) {
-        let total = ProcessInfo.processInfo.physicalMemory
-        var stats = vm_statistics64_data_t()
-        var count = mach_msg_type_number_t(
-            MemoryLayout<vm_statistics64_data_t>.stride / MemoryLayout<integer_t>.stride
-        )
-        let result = withUnsafeMutablePointer(to: &stats) { pointer in
-            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { rebound in
-                host_statistics64(mach_host_self(), HOST_VM_INFO64, rebound, &count)
-            }
-        }
-        guard result == KERN_SUCCESS else { return (0, total) }
-
-        let page = UInt64(vm_kernel_page_size)
-        let used = (UInt64(stats.active_count) + UInt64(stats.wire_count) + UInt64(stats.compressor_page_count)) * page
-        return (min(used, total), total)
+    private func readMemory() -> MemoryBreakdown {
+        MemoryBreakdown.readLive()
     }
 
     private func readDisk() -> (used: UInt64, total: UInt64, free: UInt64) {
@@ -558,7 +555,7 @@ final class SystemVitals: NSObject, ObservableObject {
         return usageByPID
     }
 
-    private func readProcesses() -> (busy: [ProcessLoad], holding: [ProcessLoad], zombies: [ProcessLoad], inhibitor: ProcessLoad?) {
+    private func readProcesses() -> (busy: [ProcessLoad], holding: [ProcessLoad], totalMemory: UInt64, zombies: [ProcessLoad], inhibitor: ProcessLoad?) {
         let now = Date()
         let elapsed = now.timeIntervalSince(lastProcessSample)
         // Every tick would mean reading a rusage for every process on the machine
@@ -566,16 +563,18 @@ final class SystemVitals: NSObject, ObservableObject {
         // is the tick right after the panel opens, which finishes the pair the
         // baseline left half-done.
         guard elapsed >= (quickProcessSample ? 0.4 : 2.5) else {
-            return (snapshot.processes, snapshot.memoryHogs, snapshot.zombieCandidates, snapshot.sleepInhibitor)
+            return (snapshot.processes, snapshot.memoryHogs, snapshot.measuredAppsMemoryTotal, snapshot.zombieCandidates, snapshot.sleepInhibitor)
         }
         lastProcessSample = now
         quickProcessSample = false
 
         let usages = readProcessUsage()
         var loads: [ProcessLoad] = []
+        var totalMemory: UInt64 = 0
         var sleepInhibitorCandidate: ProcessLoad?
 
         for (pid, usage) in usages {
+            totalMemory &+= usage.memory
             // The first reading of a process only establishes a baseline. Its
             // memory is real, though, so it still counts for the holders list.
             let share: Double
@@ -588,8 +587,23 @@ final class SystemVitals: NSObject, ObservableObject {
 
             var nameBuffer = [CChar](repeating: 0, count: 128)
             let named = proc_name(pid, &nameBuffer, UInt32(nameBuffer.count))
-            let name = named > 0 ? String(cString: nameBuffer) : "pid \(pid)"
-            let lowerName = name.lowercased()
+            var name = named > 0 ? String(cString: nameBuffer) : "pid \(pid)"
+            var lowerName = name.lowercased()
+
+            // Identify heavy Python/runtime AI servers clearly instead of showing opaque "python3.11".
+            if (lowerName.hasPrefix("python") || lowerName == "node") && (usage.memory >= 64 * 1_048_576 || share > 0.05) {
+                let pathAndArgs = (ProcessKnowledge.path(for: pid) + " " + ProcessKnowledge.commandLineArgs(for: pid).prefix(4).joined(separator: " ")).lowercased()
+                if pathAndArgs.contains("omlx-server") || pathAndArgs.contains("omlx.app") || pathAndArgs.contains("/omlx/") {
+                    name = "oMLX Server"
+                    lowerName = "omlx-server"
+                } else if pathAndArgs.contains("hermes_cli") || pathAndArgs.contains("hermes-agent") {
+                    name = "Hermes Agent"
+                    lowerName = "hermes-agent"
+                } else if pathAndArgs.contains("mlx_vlm") || pathAndArgs.contains("mlx_lm") {
+                    name = "MLX Local AI"
+                    lowerName = "mlx-local-ai"
+                }
+            }
 
             let totalSecs = Double(usage.cpu) / 1_000_000_000
             let isScript = ["python", "python3", "node", "ruby", "perl", "bash", "sh", "zsh", "swift"].contains { lowerName.contains($0) }
@@ -627,7 +641,7 @@ final class SystemVitals: NSObject, ObservableObject {
             .filter { $0.isZombieCandidate }
             .sorted { $0.cpu > $1.cpu }
 
-        return (Array(busy.prefix(20)), Array(holding.prefix(35)), zombies, sleepInhibitorCandidate)
+        return (Array(busy.prefix(20)), Array(holding.prefix(35)), totalMemory, zombies, sleepInhibitorCandidate)
     }
 
     /// Terminate any process with a clean signal (SIGTERM) or forced stop (SIGKILL).
@@ -682,6 +696,12 @@ enum VitalsFormat {
     static func gigabytes(_ bytes: UInt64) -> String {
         let gigabytes = Double(bytes) / 1_073_741_824
         return gigabytes >= 100 ? String(format: "%.0f GB", gigabytes) : String(format: "%.1f GB", gigabytes)
+    }
+
+    /// Numeric gigabytes in binary GiB (1,073,741,824 bytes) matching `gigabytes(_:)` and Activity Monitor.
+    static func gigabytesNumber(_ bytes: UInt64) -> String {
+        let gigabytes = Double(bytes) / 1_073_741_824
+        return gigabytes >= 100 ? String(format: "%.0f", gigabytes) : String(format: "%.1f", gigabytes)
     }
 
     /// For a process, where whole gigabytes would round most of the list to zero.

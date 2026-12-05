@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 struct ActivityProcess: Sendable {
     let pid: Int32
@@ -50,6 +51,7 @@ struct ActivitySnapshot: Sendable {
     var startupItems: [BackgroundAuditItem] = []
     var installedApps: [ActivityInstalledApp] = []
     var processReadingAvailable = false
+    var memoryBreakdown: MemoryBreakdown = MemoryBreakdown()
     var notices: [String] = []
     var captured: Date = Date()
 }
@@ -57,6 +59,21 @@ struct ActivitySnapshot: Sendable {
 actor BackgroundActivity {
     static let shared = BackgroundActivity()
     private var sizes: [String: (Date, Int64)] = [:]
+
+    /// Reads macOS Activity Monitor's true physical footprint (`ri_phys_footprint`),
+    /// which includes Apple Silicon Metal GPU buffers (such as local AI models in oMLX)
+    /// that plain `ps rss` under-reports. Returns `nil` when macOS restricts access (root daemons).
+    static func physicalFootprint(pid: Int32) -> Int64? {
+        guard pid > 0 else { return nil }
+        var usage = rusage_info_v4()
+        let result = withUnsafeMutablePointer(to: &usage) { pointer in
+            pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { rebound in
+                proc_pid_rusage(pid, RUSAGE_INFO_V4, rebound)
+            }
+        }
+        guard result == 0 else { return nil }
+        return Int64(min(usage.ri_phys_footprint, UInt64(Int64.max)))
+    }
 
     static func parseProcesses(_ text: String) -> [ActivityProcess] {
         text.split(separator: "\n").compactMap { line in
@@ -179,9 +196,25 @@ actor BackgroundActivity {
         async let widgetRead = BackgroundWidgetControl.shared.catalog()
         async let startupRead = BackgroundItemAudit.shared.scan()
         var processes: [ActivityProcess] = []
+        snapshot.memoryBreakdown = MemoryBreakdown.readLive()
         do {
             let result = try await processRead
-            if result.succeeded { processes = Self.parseProcesses(result.stdout); snapshot.processReadingAvailable = true }
+            if result.succeeded {
+                processes = Self.parseProcesses(result.stdout).map { proc in
+                    if let footprint = Self.physicalFootprint(pid: proc.pid), footprint > 0 {
+                        return ActivityProcess(
+                            pid: proc.pid,
+                            parent: proc.parent,
+                            uid: proc.uid,
+                            cpu: proc.cpu,
+                            residentBytes: max(footprint, proc.residentBytes),
+                            path: proc.path
+                        )
+                    }
+                    return proc
+                }
+                snapshot.processReadingAvailable = true
+            }
             else { snapshot.notices.append("The process reading was unavailable. Current RAM and CPU use are unknown.") }
         } catch { snapshot.notices.append("The process reading was unavailable. Current RAM and CPU use are unknown.") }
         do {

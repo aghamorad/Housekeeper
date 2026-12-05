@@ -1,3 +1,17 @@
+## 2026-12-06 — Housekeeper 0.38.10 (86): Activity Monitor-Accurate RAM Breakdown, Real Metal/GPU Footprint (`ri_phys_footprint`) & Clear `oMLX Server` Attribution
+
+**What changed:**
+1. **Exact Activity Monitor Memory Accounting (`Core/MemoryBreakdown.swift`, `MenuBar/SystemVitals.swift`, `MenuBar/MenuBarPanel.swift`, `Housekeeper/HousekeeperTopic.swift`):**
+   - Replaced the old `(active_count + wire_count + compressor_page_count)` formula (which double-counted active macOS File Cache) and fixed the decimal `/ 1_000_000_000` vs. binary GiB (`1_073_741_824`) mismatch in `MenuBarPanel` and `HousekeeperTopic`.
+   - Added standalone `MemoryBreakdown` (`usedBytes = (internal - purgeable) + wired + compressed`; `cachedFilesBytes = external + purgeable` shown separately as auto-freed disk cache).
+   - Added a 4-row **Apps / Wired & GPU / Compressed / Cached Files** breakdown and a 1-line reconciliation summary (`Your apps` vs. `macOS, kernel & root GPU`) to the Menu Bar Memory room, plus plain-English explanations for why local AI models drive Apple Silicon GPU to 85–95% while loading/answering.
+2. **Clear `oMLX Server` Identification (`MenuBar/SystemVitals.swift`, `MenuBar/ProcessKnowledge.swift`):**
+   - Identified heavy `python*` AI server processes via `KERN_PROCARGS2` / executable path so `omlx-server` shows up as **`oMLX Server`** instead of opaque `python3.11`, and added `oMLX Server` / `omlx-server` profiles to `ProcessKnowledge`.
+3. **Real Apple Silicon Footprint in Background Activity (`Network/BackgroundActivity.swift`, `UI/BackgroundActivityView.swift`):**
+   - Upgraded `BackgroundActivity.scan()` to enrich processes with `proc_pid_rusage(..., RUSAGE_INFO_V4)` `ri_phys_footprint` (capturing full Metal/GPU unified memory like `oMLX`'s `~22 GB` instead of half-counted `ps rss`), expanded search to match child process paths too, and added a top **Mac Memory Breakdown** banner with exact reconciliation against the filtered list.
+4. **Harness & Regression Guardrails (`docs/failures/005-ram-accounting-file-cache-and-metal-footprint.md`, `HousekeepingTests/BackgroundAndMCPTests.swift`, `script/check_harness.py`):**
+   - Added 5 unit assertions for `MemoryBreakdown` + live `BackgroundActivity.physicalFootprint`, plus 3 static drift checks in `script/check_harness.py`.
+
 ## 2026-12-04 — Housekeeper 0.38.9 (85): Hardware-Calculated AI Advisor, Decluttered Navigation, Menu Bar Cleanup & `~/Housekeeper Quarantine` Lock
 
 **What changed:**

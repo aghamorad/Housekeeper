@@ -39,7 +39,8 @@ struct BackgroundActivityView: View {
             case .helpers: scope = !app.isSystem && !app.isOpen
             case .widgets: scope = app.isWidget
             }
-            return scope && (query.isEmpty || (app.name + " " + app.path).localizedCaseInsensitiveContains(query))
+            let searchable = app.name + " " + app.path + " " + app.processes.map(\.path).joined(separator: " ")
+            return scope && (query.isEmpty || searchable.localizedCaseInsensitiveContains(query))
         }.sorted { a, b in
             switch sort {
             case .memory: return a.memoryBytes == b.memoryBytes ? a.path < b.path : a.memoryBytes > b.memoryBytes
@@ -138,16 +139,44 @@ struct BackgroundActivityView: View {
     }
 
     private var runningBody: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        let mb = snapshot.memoryBreakdown
+        let shownBytes = apps.reduce(Int64(0)) { $0 + $1.memoryBytes }
+        let usedInt = Int64(min(mb.usedBytes, UInt64(Int64.max)))
+        let otherBytes = max(Int64(0), usedInt - shownBytes)
+        return VStack(alignment: .leading, spacing: 16) {
+            if mb.totalBytes > 0 {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("\(VitalsFormat.gigabytes(mb.usedBytes)) of \(VitalsFormat.gigabytes(mb.totalBytes)) in use")
+                            .font(.system(size: 18, weight: .bold))
+                            .monospacedDigit()
+                        Text("Matches Activity Monitor (Apps + Wired & GPU + Compressed)")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 18) {
+                        memoryStatPill("Apps", value: VitalsFormat.gigabytes(mb.appBytes), detail: "active app memory")
+                        memoryStatPill("Wired & GPU", value: VitalsFormat.gigabytes(mb.wiredBytes), detail: "AI models & kernel")
+                        memoryStatPill("Compressed", value: VitalsFormat.gigabytes(mb.compressedBytes), detail: "squeezed pages")
+                        memoryStatPill("Cached Files", value: VitalsFormat.gigabytes(mb.cachedFilesBytes), detail: "auto-freed, not in use")
+                    }
+                    Text("Shown below (\(apps.count) groups): \(bytes(shownBytes)) · Other apps, macOS kernel & system GPU: \(bytes(otherBytes))")
+                        .font(.system(size: 13, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
+            }
             HStack {
                 Picker("Show", selection: $filter) { ForEach(Filter.allCases) { Text($0.rawValue).tag($0) } }
                 Picker("Sort", selection: $sort) { ForEach(Order.allCases) { Text($0.rawValue).tag($0) } }
             }.controlSize(.large)
-            Text("RAM is the resident memory reported by macOS, including helpers grouped under their app. Shared memory can be counted more than once. Processor use is a single reading and can exceed 100% across cores. Disk footprint is installed storage, not a promise of removable space; app data and caches are reviewed in Clean Up.")
+            Text("Each app shows its real Apple Silicon memory footprint (RAM plus Metal GPU memory such as local AI models in oMLX), including helpers grouped under their app. Cached Files are disk files macOS keeps handy and frees automatically — they are never counted in \"in use\".")
                 .font(.system(size: 14)).foregroundStyle(.secondary)
             Text("Background Helpers means there is no ordinary app window registered for that group. Tools, services and menu bar apps can still be useful. A widget may appear under its owning app.")
                 .font(.system(size: 14)).foregroundStyle(.secondary)
-            Text("\(apps.count) groups in this view · \(bytes(apps.reduce(0) { $0 + $1.memoryBytes })) reported RAM")
+            Text("\(apps.count) groups in this view · \(bytes(shownBytes)) footprint RAM")
                 .font(.system(size: 16, weight: .semibold))
             if loaded && apps.isEmpty { Text("No matching processes in this reading.") }
             LazyVStack(alignment: .leading, spacing: 14) {
@@ -158,6 +187,20 @@ struct BackgroundActivityView: View {
                 // that are no longer on screen.
                 selectedPaths.formIntersection(Set(apps.map(\.path)))
             }
+        }
+    }
+
+    private func memoryStatPill(_ title: String, value: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.system(size: 16, weight: .bold, design: .monospaced))
+                .monospacedDigit()
+            Text(detail)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
         }
     }
 
