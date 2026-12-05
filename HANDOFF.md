@@ -1,3 +1,9 @@
+## 2026-12-06 — Housekeeper 0.38.11 (87): Single-Row Menu Bar Quick Actions (`Open App`, `Free RAM`, `Route Sweep`, `Speed Test`)
+
+**What changed:**
+- Decluttered `MenuBar/MenuBarPanel.swift`'s bottom launcher from 3 rows (12 tiles + expandable `More Tools` drawer) down to **one single clean row of 4 tiles**: **`Open App`**, **`Free RAM`**, **`Route Sweep`**, and **`Speed Test`**.
+- Recorded the learned taste rule in `docs/DESIGN.md`.
+
 ## 2026-12-06 — Housekeeper 0.38.10 (86): Activity Monitor-Accurate RAM Breakdown, Real Metal/GPU Footprint (`ri_phys_footprint`) & Clear `oMLX Server` Attribution
 
 **What changed:**

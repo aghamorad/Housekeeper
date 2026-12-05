@@ -87,7 +87,6 @@ struct MenuBarPanel: View {
     @State private var isMemoryExpanded: Bool = false
     @State private var isProcessorExpanded: Bool = false
     @State private var showAdvancedSensors: Bool = false
-    @State private var showMoreTools: Bool = false
 
     private var snapshot: VitalsSnapshot { vitals.snapshot }
 
@@ -1576,76 +1575,12 @@ struct MenuBarPanel: View {
             HStack(spacing: 6) {
                 DoorButton(title: "Open App", icon: "macwindow", action: leaving(onOpen))
                 DoorButton(title: "Free RAM", icon: "memorychip", action: { _ = vitals.freeRAM() })
-                DoorButton(title: "Clean Up", icon: "sparkles", action: leaving(onCleanUp ?? onScan))
-                DoorButton(title: "Space Lens", icon: "internaldrive", action: leaving(onDisk))
-            }
-
-            HStack(spacing: 6) {
-                if let onCloudflareVPN {
-                    DoorButton(title: "Clean VPN", icon: "checkmark.shield", action: leaving(onCloudflareVPN))
-                } else {
-                    DoorButton(title: "Scan Mac", icon: "magnifyingglass", action: leaving(onScan))
-                }
                 if let onRouteSweep {
                     DoorButton(title: "Route Sweep", icon: "network", action: leaving(onRouteSweep))
-                } else {
-                    DoorButton(title: "Ask AI", icon: "bubble.left.and.text.bubble.right", action: leaving(onAsk))
                 }
                 if let onSpeedTest {
                     DoorButton(title: "Speed Test", icon: "speedometer", action: leaving(onSpeedTest))
-                } else {
-                    DoorButton(title: "Updates", icon: "arrow.triangle.2.circlepath", action: leaving(onUpdates))
                 }
-                if let onDNS {
-                    DoorButton(title: "DNS", icon: "globe", action: leaving(onDNS))
-                } else {
-                    DoorButton(title: "Cooling", icon: "fanblades", action: leaving(onFans))
-                }
-            }
-
-            HStack(spacing: 6) {
-                DoorButton(title: "MediaDock", icon: "play.rectangle", action: leaving(onMediaDock))
-                DoorButton(title: "Bookbind", icon: "book.closed", action: leaving(onBookbind))
-                DoorButton(title: "Cooling", icon: "fanblades", action: leaving(onFans))
-                DoorButton(
-                    title: showMoreTools ? "Less" : "More Tools",
-                    icon: showMoreTools ? "chevron.up" : "square.grid.2x2",
-                    action: {
-                        withAnimation(HousekeepingMotion.settle) {
-                            showMoreTools.toggle()
-                        }
-                    }
-                )
-            }
-
-            if showMoreTools {
-                VStack(spacing: 6) {
-                    HStack(spacing: 6) {
-                        if let onVPNTunnels {
-                            DoorButton(title: "VPNs", icon: "lock.shield", action: leaving(onVPNTunnels))
-                        }
-                        if let onBatteryHealth {
-                            DoorButton(title: "Battery", icon: "battery.100.bolt", action: leaving(onBatteryHealth))
-                        }
-                        if let onUninstaller {
-                            DoorButton(title: "Uninstall", icon: "xmark.app", action: leaving(onUninstaller))
-                        }
-                        if let onLocalModels {
-                            DoorButton(title: "Local AI", icon: "cpu", action: leaving(onLocalModels))
-                        }
-                    }
-                    HStack(spacing: 6) {
-                        if let onSpoofLocation {
-                            DoorButton(title: "Spoof GPS", icon: "location.slash", action: leaving(onSpoofLocation))
-                        }
-                        if let onBackgroundActivity {
-                            DoorButton(title: "Activity", icon: "list.bullet.rectangle", action: leaving(onBackgroundActivity))
-                        }
-                        DoorButton(title: "Scan Mac", icon: "magnifyingglass", action: leaving(onScan))
-                        DoorButton(title: "Ask AI", icon: "bubble.left.and.text.bubble.right", action: leaving(onAsk))
-                    }
-                }
-                .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
             HStack(spacing: 8) {

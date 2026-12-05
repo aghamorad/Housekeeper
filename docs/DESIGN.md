@@ -47,3 +47,8 @@ decoration. This is a utility used in a hurry, often while something is broken.
   translucent obsidian/alabaster window grounds, generous `18–22pt` continuous squircle
   cards with concentric inner radii, full `Capsule` buttons/pills/search bars, and
   vibrant ruby-oxblood jewel accents instead of painting every surface flat brown.
+- **2026-12-06 — menu bar footer stays a single 4-button row.** Keep the menu-bar
+  popover sleek and uncluttered: the bottom launcher holds exactly one row of four
+  buttons — **Open App**, **Free RAM**, **Route Sweep**, and **Speed Test** — with
+  no multi-row grid or "More Tools" expansion drawer. Everything else lives inside
+  the main Housekeeper window.
