@@ -263,6 +263,8 @@ struct BackgroundAndMCPTests {
         check(sampleMB.usedBytes == sampleMB.appBytes + sampleMB.wiredBytes + sampleMB.compressedBytes, "Memory Used equals App + Wired + Compressed and excludes Cached Files")
         let liveMB = MemoryBreakdown.readLive()
         check(liveMB.totalBytes > 0 && liveMB.usedBytes <= liveMB.totalBytes, "live MemoryBreakdown produces bounded Activity Monitor totals")
+        check(MemoryPressureLevel.parse(1) == .normal && MemoryPressureLevel.parse(2) == .warn && MemoryPressureLevel.parse(4) == .critical, "MemoryPressureLevel parses kernel pressure codes")
+        check(MemoryBreakdown.readPressure().rawValue >= 1, "live kernel memory pressure reads cleanly")
         let ownFootprint = BackgroundActivity.physicalFootprint(pid: getpid())
         check((ownFootprint ?? 0) > 0, "BackgroundActivity.physicalFootprint reads live process phys_footprint")
 

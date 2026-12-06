@@ -192,6 +192,7 @@ extension HousekeeperTopic {
         let mb = snapshot.memoryBreakdown
         var facts: [String] = [
             "Matches Activity Monitor: \(VitalsFormat.gigabytes(snapshot.memoryUsed)) in use = Apps (\(VitalsFormat.gigabytes(mb.appBytes))) + Wired & GPU (\(VitalsFormat.gigabytes(mb.wiredBytes))) + Compressed (\(VitalsFormat.gigabytes(mb.compressedBytes))).",
+            "Memory Pressure is \(mb.pressure.label) · Swap Used: \(VitalsFormat.gigabytes(mb.swapUsedBytes)).",
             "Cached Files (\(VitalsFormat.gigabytes(mb.cachedFilesBytes))) are recently read disk files kept in spare RAM and freed automatically whenever an app needs room — they are not counted in the \"in use\" total.",
             "Readable user apps account for \(VitalsFormat.gigabytes(snapshot.measuredAppsMemoryTotal)); the remaining \(VitalsFormat.gigabytes(snapshot.otherSystemMemory)) is macOS kernel, WindowServer, and root/GPU system memory.",
         ]

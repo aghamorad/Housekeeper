@@ -156,6 +156,9 @@ struct MenuBarPanel: View {
                         )
                 } else {
                     rooms
+                    if let blocker = snapshot.sleepBlocker {
+                        sleepBlockerBanner(blocker)
+                    }
                     topResourceConsumers
                 }
 
@@ -319,14 +322,24 @@ struct MenuBarPanel: View {
             Spacer(minLength: 4)
 
             if let temp = snapshot.cpuTemperature {
+                let thermalSuffix: String? = switch snapshot.thermalState {
+                case .fair: "Warm"
+                case .serious, .critical: "Hot"
+                default: nil
+                }
+                let pillColor: Color = switch snapshot.thermalState {
+                case .serious, .critical: HousekeepingInk.negative
+                case .fair: HousekeepingInk.caution
+                default: temp > 75 ? HousekeepingInk.negative : HousekeepingInk.secondaryText
+                }
                 HStack(spacing: 4) {
                     Image(systemName: "thermometer.medium")
                         .font(.system(size: 10))
-                    Text("\(Int(temp.rounded()))°C")
+                    Text(thermalSuffix.map { "\(Int(temp.rounded()))°C · \($0)" } ?? "\(Int(temp.rounded()))°C")
                         .font(.system(size: 11, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                 }
-                .foregroundStyle(temp > 75 ? HousekeepingInk.negative : HousekeepingInk.secondaryText)
+                .foregroundStyle(pillColor)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 3.5)
                 .background(HousekeepingInk.surfaceRaised, in: Capsule())
@@ -509,11 +522,24 @@ struct MenuBarPanel: View {
     }
 
     private var memoryColor: Color {
-        let fraction = Double(snapshot.memoryUsed) / Double(max(snapshot.memoryTotal, 1))
-        switch fraction {
-        case ..<0.75: return HousekeepingInk.positive
-        case ..<0.90: return HousekeepingInk.caution
-        default: return HousekeepingInk.negative
+        switch snapshot.memoryBreakdown.pressure {
+        case .critical: return HousekeepingInk.negative
+        case .warn: return HousekeepingInk.caution
+        case .normal:
+            let fraction = Double(snapshot.memoryUsed) / Double(max(snapshot.memoryTotal, 1))
+            switch fraction {
+            case ..<0.80: return HousekeepingInk.positive
+            case ..<0.92: return HousekeepingInk.caution
+            default: return HousekeepingInk.negative
+            }
+        }
+    }
+
+    private func pressureColor(_ level: MemoryPressureLevel) -> Color {
+        switch level {
+        case .normal: return HousekeepingInk.positive
+        case .warn: return HousekeepingInk.caution
+        case .critical: return HousekeepingInk.negative
         }
     }
 
@@ -733,7 +759,7 @@ struct MenuBarPanel: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
 
-                    Text(knowledge.category)
+                    Text(process.memberCount > 1 ? "\(knowledge.category) · \(process.memberCount) processes" : knowledge.category)
                         .font(.system(size: 10))
                         .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.85))
                         .lineLimit(1)
@@ -914,8 +940,14 @@ struct MenuBarPanel: View {
                         .font(.system(size: 10.5, design: .monospaced))
                         .foregroundStyle(HousekeepingInk.secondaryText)
                     Spacer(minLength: 2)
+                    Text(snapshot.memoryBreakdown.pressure.label)
+                        .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(pressureColor(snapshot.memoryBreakdown.pressure))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(pressureColor(snapshot.memoryBreakdown.pressure).opacity(0.16), in: Capsule())
                 }
-                Sparkline(values: snapshot.memoryHistory, color: HousekeepingInk.caution)
+                Sparkline(values: snapshot.memoryHistory, color: memoryColor)
                     .frame(height: 32)
                 memoryBreakdownPanel(snapshot.memoryBreakdown)
 
@@ -977,6 +1009,28 @@ struct MenuBarPanel: View {
         .padding(.horizontal, 16)
     }
 
+    private func sleepBlockerBanner(_ blocker: SleepBlocker) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: "moon.zzz.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(HousekeepingInk.caution)
+            Text("Keeping Mac awake: \(blocker.processName)")
+                .font(.system(size: 11, weight: .medium, design: .rounded))
+                .foregroundStyle(HousekeepingInk.text)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 4)
+            Text("Active")
+                .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                .foregroundStyle(HousekeepingInk.caution)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(HousekeepingInk.surface.opacity(0.42), in: Capsule())
+        .overlay(Capsule().strokeBorder(HousekeepingInk.caution.opacity(0.32), lineWidth: 0.7))
+        .help(blocker.reason)
+    }
+
     private func memoryBreakdownPanel(_ breakdown: MemoryBreakdown) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             memoryBreakdownRow("Apps", note: "active app memory", bytes: breakdown.appBytes, color: HousekeepingInk.positive)
@@ -984,6 +1038,9 @@ struct MenuBarPanel: View {
             memoryBreakdownRow("Compressed", note: "squeezed pages", bytes: breakdown.compressedBytes, color: HousekeepingInk.redLifted)
             Divider().opacity(0.25)
             memoryBreakdownRow("Cached Files", note: "auto-freed, not in use", bytes: breakdown.cachedFilesBytes, color: HousekeepingInk.secondaryText)
+            if breakdown.swapUsedBytes > 0 {
+                memoryBreakdownRow("Swap Used", note: "disk spillover", bytes: breakdown.swapUsedBytes, color: HousekeepingInk.negative)
+            }
         }
         .padding(.top, 4)
     }
@@ -1170,6 +1227,57 @@ struct MenuBarPanel: View {
 
         case .disk:
             VStack(alignment: .leading, spacing: 10) {
+                if let ejectNote = vitals.ejectMessage {
+                    Text(ejectNote)
+                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                        .foregroundStyle(HousekeepingInk.text)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(HousekeepingInk.surfaceRaised, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+
+                if !snapshot.externalVolumes.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        sectionLabel("EXTERNAL DRIVES (\(snapshot.externalVolumes.count))")
+                        ForEach(snapshot.externalVolumes) { volume in
+                            HStack(spacing: 8) {
+                                Image(systemName: "externaldrive.fill")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(HousekeepingInk.secondaryText)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(volume.name)
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(HousekeepingInk.text)
+                                        .lineLimit(1)
+                                    Text("\(VitalsFormat.gigabytes(volume.freeBytes)) free of \(VitalsFormat.gigabytes(volume.totalBytes))")
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .foregroundStyle(HousekeepingInk.secondaryText)
+                                }
+                                Spacer(minLength: 4)
+                                Button {
+                                    vitals.ejectVolume(volume)
+                                } label: {
+                                    HStack(spacing: 3) {
+                                        Image(systemName: "eject.fill")
+                                            .font(.system(size: 8.5))
+                                        Text("Eject")
+                                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                    }
+                                    .foregroundStyle(HousekeepingInk.text)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
+                                    .background(HousekeepingInk.surfaceRaised, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .focusable(false)
+                                .help("Safely eject \(volume.name)")
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
+                }
+
                 detailButton("Explore with Space Lens", icon: "internaldrive", primary: true) {
                     onClose()
                     onDisk()
@@ -1199,7 +1307,7 @@ struct MenuBarPanel: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
 
-                    Text(knowledge.category)
+                    Text(process.memberCount > 1 ? "\(knowledge.category) · \(process.memberCount) processes" : knowledge.category)
                         .font(.system(size: 9.5))
                         .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.85))
                         .lineLimit(1)

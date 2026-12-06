@@ -190,15 +190,22 @@ final class LocalModelInventory: ObservableObject {
 
     // MARK: - oMLX (Native Apple Silicon MLX Server)
 
-    private func readOMLX() async -> ModelGroup {
-        var group = ModelGroup(runtime: .omlx)
+    private struct OMLXConnection {
+        let host: String
+        let port: Int
+        let apiKey: String?
+        let modelDirs: [String]
+
+        var baseURL: URL? { URL(string: "http://\(host):\(port)") }
+    }
+
+    private func readOMLXConnection() -> OMLXConnection {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let omlxRoot = "\(home)/.omlx"
         let settingsPath = "\(omlxRoot)/settings.json"
-        let modelSettingsPath = "\(omlxRoot)/model_settings.json"
-
         var host = "127.0.0.1"
         var port = 8000
+        var apiKey: String? = nil
         var modelDirs: [String] = ["\(omlxRoot)/models"]
 
         if let data = try? Data(contentsOf: URL(fileURLWithPath: settingsPath)),
@@ -206,6 +213,10 @@ final class LocalModelInventory: ObservableObject {
             if let server = root["server"] as? [String: Any] {
                 if let h = server["host"] as? String, !h.isEmpty { host = h }
                 if let p = server["port"] as? Int, p > 0 { port = p }
+            }
+            if let auth = root["auth"] as? [String: Any],
+               let key = auth["api_key"] as? String, !key.isEmpty {
+                apiKey = key
             }
             if let modelCfg = root["model"] as? [String: Any] {
                 if let dirs = modelCfg["model_dirs"] as? [String], !dirs.isEmpty {
@@ -215,6 +226,18 @@ final class LocalModelInventory: ObservableObject {
                 }
             }
         }
+        return OMLXConnection(host: host, port: port, apiKey: apiKey, modelDirs: modelDirs)
+    }
+
+    private func readOMLX() async -> ModelGroup {
+        var group = ModelGroup(runtime: .omlx)
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let omlxRoot = "\(home)/.omlx"
+        let modelSettingsPath = "\(omlxRoot)/model_settings.json"
+        let conn = readOMLXConnection()
+        let host = conn.host
+        let port = conn.port
+        let modelDirs = conn.modelDirs
 
         let perModelSettings: [String: [String: Any]] = {
             guard let data = try? Data(contentsOf: URL(fileURLWithPath: modelSettingsPath)),
@@ -225,13 +248,28 @@ final class LocalModelInventory: ObservableObject {
             return modelsMap
         }()
 
-        // Non-destructive read-only probe of live oMLX server (if running).
-        let baseURL = URL(string: "http://\(host):\(port)")
-        let liveModels = baseURL != nil ? await getJSON(baseURL!.appendingPathComponent("v1/models")) : nil
-        let isServerRunning = liveModels != nil
+        // Live probe of oMLX.app (/admin/api/models with local Bearer token, falling back to /v1/models).
+        let baseURL = conn.baseURL
+        let adminResp = baseURL != nil ? await getJSON(baseURL!.appendingPathComponent("admin/api/models"), bearerToken: conn.apiKey) : nil
+        let v1Resp = (adminResp == nil && baseURL != nil) ? await getJSON(baseURL!.appendingPathComponent("v1/models"), bearerToken: conn.apiKey) : nil
+        let isServerRunning = adminResp != nil || v1Resp != nil
 
         var liveLoadedIDs = Set<String>()
-        if let items = liveModels?["data"] as? [[String: Any]] {
+        var liveResidentBytes: [String: Int64] = [:]
+        if let items = adminResp?["models"] as? [[String: Any]] {
+            for item in items {
+                guard let id = item["id"] as? String else { continue }
+                let loadedFlag = (item["loaded"] as? Bool) ?? false
+                if loadedFlag {
+                    liveLoadedIDs.insert(id)
+                    if let actual = (item["actual_size"] as? NSNumber)?.int64Value, actual > 0 {
+                        liveResidentBytes[id] = actual
+                    } else if let est = (item["estimated_size"] as? NSNumber)?.int64Value, est > 0 {
+                        liveResidentBytes[id] = est
+                    }
+                }
+            }
+        } else if let items = v1Resp?["data"] as? [[String: Any]] {
             for item in items {
                 if let id = item["id"] as? String {
                     let loadedFlag = (item["loaded"] as? Bool) ?? (item["is_loaded"] as? Bool) ?? false
@@ -264,11 +302,18 @@ final class LocalModelInventory: ObservableObject {
                 let cfg = perModelSettings[name]
                 let isDefault = (cfg?["is_default"] as? Bool) == true
                 let isLoaded = isServerRunning && (liveLoadedIDs.contains(name) || liveLoadedIDs.contains(resolved.path))
+                let resident = isLoaded ? (liveResidentBytes[name] ?? liveResidentBytes[resolved.path]) : nil
 
                 var facts: [String] = ["oMLX", "Apple Silicon MLX"]
-                if isLoaded { facts.append("IN MEMORY (:\(port))") }
+                if isLoaded {
+                    if let resident, resident > 0 {
+                        facts.append("IN MEMORY (\(ByteCountFormatter.string(fromByteCount: resident, countStyle: .memory)))")
+                    } else {
+                        facts.append("IN MEMORY (:\(port))")
+                    }
+                }
                 if isDefault { facts.append("Default") }
-                if name.lowercased().contains("4bit") { facts.append("4-bit") }
+                if name.lowercased().contains("4bit") || name.lowercased().contains("oq4") { facts.append("4-bit") }
                 if name.lowercased().contains("8bit") { facts.append("8-bit") }
                 if let ctx = cfg?["max_context_window"] as? Int, ctx > 0 {
                     facts.append("\(ctx / 1024)K ctx")
@@ -284,16 +329,16 @@ final class LocalModelInventory: ObservableObject {
                     facts: facts,
                     bytes: bytes,
                     loaded: isLoaded,
-                    residentBytes: nil,
+                    residentBytes: resident,
                     path: resolved.path,
-                    control: .none,
+                    control: isServerRunning ? .loadAndUnload : .none,
                     reference: name,
                     note: isServerRunning
-                        ? "Managed by oMLX on \(host):\(port) with automatic memory guard and LRU eviction."
-                        : "Stored in ~/.omlx/models. Open oMLX to serve it on \(host):\(port) with native Apple Silicon acceleration.",
+                        ? (isLoaded ? "Loaded in oMLX on \(host):\(port). Click Unload to release unified RAM immediately." : "Ready in oMLX on \(host):\(port). Click Load to warm it into RAM.")
+                        : "Stored on disk for oMLX. Open oMLX.app to serve and control it on \(host):\(port).",
                     necessity: .necessary,
-                    intersections: ["oMLX.app (:\(port))", "Local AI & Vision Agents"],
-                    intersectionExplanation: "Primary native Apple Silicon MLX model managed by oMLX. Faster and leaner than Ollama/llama.cpp on M-series Macs."
+                    intersections: ["oMLX.app (:\(port))", "Hermes Desktop"],
+                    intersectionExplanation: "Primary native Apple Silicon MLX model managed by oMLX.app."
                 ))
             }
         }
@@ -309,14 +354,43 @@ final class LocalModelInventory: ObservableObject {
         }
 
         if !group.models.isEmpty {
+            let loadedCount = group.models.filter(\.loaded).count
             group.hint = isServerRunning
-                ? "oMLX is live on \(host):\(port) with \(group.models.count) native MLX model\(group.models.count == 1 ? "" : "s") ready."
-                : "oMLX is installed with \(group.models.count) native MLX model\(group.models.count == 1 ? "" : "s") on disk (server currently idle — open oMLX to serve on :\(port))."
+                ? "oMLX.app is live on \(host):\(port) (\(loadedCount) loaded in RAM, \(group.models.count) total). Load or unload models right here."
+                : "oMLX.app is closed (\(group.models.count) model\(group.models.count == 1 ? "" : "s") on disk — open oMLX.app to serve on :\(port))."
         } else if HardwareProfile.isOMLXInstalled {
-            group.hint = "oMLX is installed, with no model folders in ~/.omlx/models yet."
+            group.hint = "oMLX.app is installed, with no model folders in ~/.omlx/models yet."
         }
 
         return group
+    }
+
+    private func loadInOMLX(_ model: LocalModel) async {
+        let conn = readOMLXConnection()
+        guard let base = conn.baseURL, let ref = model.reference else {
+            problem = "oMLX is not configured for \(model.name)."
+            return
+        }
+        let encoded = ref.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ref
+        let url = base.appendingPathComponent("admin/api/models/\(encoded)/load")
+        let status = await postJSON(url, [:], bearerToken: conn.apiKey)
+        if status == nil || (status! < 200 || status! >= 300) {
+            problem = "oMLX did not confirm loading \(model.name) (HTTP \(status.map(String.init) ?? "no response"))."
+        }
+    }
+
+    private func unloadFromOMLX(_ model: LocalModel) async {
+        let conn = readOMLXConnection()
+        guard let base = conn.baseURL, let ref = model.reference else {
+            problem = "oMLX is not configured for \(model.name)."
+            return
+        }
+        let encoded = ref.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ref
+        let url = base.appendingPathComponent("admin/api/models/\(encoded)/unload")
+        let status = await postJSON(url, [:], bearerToken: conn.apiKey)
+        if status == nil || (status! < 200 || status! >= 300) {
+            problem = "oMLX did not confirm unloading \(model.name) (HTTP \(status.map(String.init) ?? "no response"))."
+        }
     }
 
     // MARK: - Apple Silicon MLX & Local Registry
@@ -1063,13 +1137,13 @@ final class LocalModelInventory: ObservableObject {
             )
         }
 
-        // 2. Qwen MLX Models (Resident & Default)
-        if lower.contains("qwen") || lower.contains("heretic") {
+        // 2. Qwen & Inkling MLX Models
+        if lower.contains("qwen") || lower.contains("inkling") || lower.contains("heretic") {
             let activeNote = isCurrentMLX ? " (Active Default)" : ""
             return (
                 status: .necessary,
-                intersections: ["Hermes CLI (hermes-local 4b/9b)", "Resident MLX Server (:18434)", "DeepSeek Harness", "Local Registry (~/Models/llm)"],
-                explanation: "Primary local LLM lane\(activeNote). Served by LaunchAgent on port 18434 and referenced by Hermes, DeepSeek Harness, and system agent skills."
+                intersections: ["oMLX.app (:8000)", "Hermes Desktop"],
+                explanation: "Primary local MLX model\(activeNote) served by oMLX.app on port 8000 and wired into Hermes Desktop."
             )
         }
 
@@ -1285,7 +1359,7 @@ final class LocalModelInventory: ObservableObject {
         note = "Loading \(model.name)…"
 
         switch model.runtime {
-        case .omlx: break
+        case .omlx: await loadInOMLX(model)
         case .mlx: await loadInMLX(model)
         case .hermes: await loadInHermes(model)
         case .ollama: await loadInOllama(model)
@@ -1323,7 +1397,7 @@ final class LocalModelInventory: ObservableObject {
         note = "Unloading \(model.name)…"
 
         switch model.runtime {
-        case .omlx: break
+        case .omlx: await unloadFromOMLX(model)
         case .mlx, .hermes: await unloadHermes()
         case .ollama: await unloadFromOllama(model)
         case .lmStudio: await unloadFromLMStudio(model)
@@ -1366,10 +1440,13 @@ final class LocalModelInventory: ObservableObject {
 
     // MARK: Talking to the machine
 
-    private func getJSON(_ url: URL) async -> [String: Any]? {
+    private func getJSON(_ url: URL, bearerToken: String? = nil) async -> [String: Any]? {
         var request = URLRequest(url: url)
         request.timeoutInterval = 2
         request.httpMethod = "GET"
+        if let bearerToken, !bearerToken.isEmpty {
+            request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
+        }
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               let http = response as? HTTPURLResponse, http.statusCode == 200,
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -1379,10 +1456,13 @@ final class LocalModelInventory: ObservableObject {
     }
 
     @discardableResult
-    private func postJSON(_ url: URL, _ body: [String: Any]) async -> Int? {
+    private func postJSON(_ url: URL, _ body: [String: Any], bearerToken: String? = nil) async -> Int? {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let bearerToken, !bearerToken.isEmpty {
+            request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
+        }
         // A load can take a while on a large model; a refusal comes back at once.
         request.timeoutInterval = 120
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)

@@ -12,6 +12,7 @@
 // point at.
 
 import Foundation
+import AppKit
 import Darwin
 import IOKit
 import IOKit.ps
@@ -28,6 +29,30 @@ struct ProcessLoad: Identifiable, Equatable {
     var totalCPUTime: TimeInterval = 0
     /// Whether this process is stuck in an infinite loop or runaway condition
     var isZombieCandidate: Bool = false
+    /// Number of grouped helper/renderer processes represented by this row.
+    var memberCount: Int = 1
+    /// All PIDs belonging to this grouped app row (empty or single-item when ungrouped).
+    var memberPIDs: [pid_t] = []
+}
+
+struct ExternalVolume: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let path: String
+    let freeBytes: UInt64
+    let totalBytes: UInt64
+
+    var usedFraction: Double {
+        guard totalBytes > 0 else { return 0 }
+        let used = totalBytes > freeBytes ? totalBytes - freeBytes : 0
+        return min(1, max(0, Double(used) / Double(totalBytes)))
+    }
+}
+
+struct SleepBlocker: Equatable {
+    let pid: pid_t
+    let processName: String
+    let reason: String
 }
 
 struct BatteryState: Equatable {
@@ -89,6 +114,7 @@ struct VitalsSnapshot: Equatable {
     var diskUsed: UInt64 = 0
     var diskTotal: UInt64 = 0
     var diskFree: UInt64 = 0
+    var externalVolumes: [ExternalVolume] = []
 
     var downPerSecond: Double = 0
     var upPerSecond: Double = 0
@@ -98,6 +124,7 @@ struct VitalsSnapshot: Equatable {
     var battery: BatteryState?
     var fanRPM: Double?
     var cpuTemperature: Double?
+    var thermalState: ProcessInfo.ThermalState = .nominal
     var uptime: TimeInterval = ProcessInfo.processInfo.systemUptime
     /// The busiest hands. Kept to four because the panel names the first three.
     var processes: [ProcessLoad] = []
@@ -106,6 +133,8 @@ struct VitalsSnapshot: Equatable {
     var memoryHogs: [ProcessLoad] = []
     /// Detected task actively preventing sleep (e.g. caffeinate).
     var sleepInhibitor: ProcessLoad?
+    /// Active user-app power assertion preventing Mac sleep (from pmset assertions).
+    var sleepBlocker: SleepBlocker?
     /// Runaway zombie tasks trapped in infinite loops or consuming high CPU over time.
     var zombieCandidates: [ProcessLoad] = []
 
@@ -136,6 +165,7 @@ final class SystemVitals: NSObject, ObservableObject {
 
     @Published private(set) var snapshot = VitalsSnapshot()
     @Published var ramPurgeMessage: String?
+    @Published var ejectMessage: String?
     @Published private(set) var healthAlert: SystemHealthAlert?
 
     let machineName: String
@@ -154,6 +184,9 @@ final class SystemVitals: NSObject, ObservableObject {
     private var previousInterfaces: [String: (rx: UInt32, tx: UInt32)] = [:]
     private var previousProcessTimes: [pid_t: (cpu: UInt64, memory: UInt64)] = [:]
     private var lastProcessSample = Date()
+    private var lastSleepBlockerSample = Date.distantPast
+    private var cachedSleepBlocker: SleepBlocker?
+    private var sleepBlockerCheckInFlight = false
     private var quickProcessSample = false
 
     private var cpuHistory: [Double] = []
@@ -271,22 +304,92 @@ final class SystemVitals: NSObject, ObservableObject {
     /// is reported rather than retried harder.
     @discardableResult
     func stop(_ process: ProcessLoad, force: Bool) -> String? {
-        guard process.id > 1, process.id != getpid() else {
+        let targets = process.memberPIDs.isEmpty ? [process.id] : process.memberPIDs
+        let safeTargets = targets.filter { $0 > 1 && $0 != getpid() }
+        guard !safeTargets.isEmpty else {
             return "Housekeeping will not stop that process."
         }
-        if kill(process.id, force ? SIGKILL : SIGTERM) != 0 {
-            switch errno {
-            case ESRCH:
-                // It left between the last sample and the press.
-                refresh()
-                return nil
-            case EPERM:
-                return "macOS would not let Housekeeping stop \(process.name). It belongs to the system or to another user."
-            default:
-                return String(cString: strerror(errno))
+        var denied = false
+        var lastError: String?
+        var anyStopped = false
+        for pid in safeTargets {
+            if kill(pid, force ? SIGKILL : SIGTERM) == 0 {
+                anyStopped = true
+            } else {
+                switch errno {
+                case ESRCH:
+                    anyStopped = true
+                case EPERM:
+                    denied = true
+                default:
+                    lastError = String(cString: strerror(errno))
+                }
             }
         }
         refresh()
+        if !anyStopped {
+            if denied {
+                return "macOS would not let Housekeeping stop \(process.name). It belongs to the system or to another user."
+            }
+            return lastError
+        }
+        return nil
+    }
+
+    /// Safely unmounts and ejects a mounted external volume. If macOS refuses because
+    /// an app holds open files on the drive, identifies the blocking app in plain English.
+    func ejectVolume(_ volume: ExternalVolume) {
+        let url = URL(fileURLWithPath: volume.path)
+        ejectMessage = "Ejecting \(volume.name)…"
+        Task.detached(priority: .userInitiated) {
+            do {
+                try NSWorkspace.shared.unmountAndEjectDevice(at: url)
+                await MainActor.run {
+                    self.ejectMessage = "Ejected \(volume.name) safely."
+                    self.refresh()
+                }
+            } catch {
+                let blocker = Self.findVolumeBlocker(atPath: volume.path)
+                await MainActor.run {
+                    if let blocker {
+                        self.ejectMessage = "\(blocker) is using \(volume.name) — close or unload it first."
+                    } else {
+                        self.ejectMessage = "Could not eject \(volume.name): \(error.localizedDescription)"
+                    }
+                    self.refresh()
+                }
+            }
+            try? await Task.sleep(for: .seconds(4))
+            await MainActor.run {
+                self.ejectMessage = nil
+            }
+        }
+    }
+
+    nonisolated private static func findVolumeBlocker(atPath path: String) -> String? {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
+        p.arguments = ["-F", "c", "+f", "--", path]
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = Pipe()
+        do {
+            try p.run()
+        } catch {
+            return nil
+        }
+        let deadline = Date().addingTimeInterval(1.5)
+        while p.isRunning && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        if p.isRunning { p.terminate() }
+        let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        for line in out.split(separator: "\n") where line.hasPrefix("c") {
+            let raw = String(line.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !raw.isEmpty && raw != "lsof" && raw != "mds" && raw != "mds_stores" {
+                return raw.replacingOccurrences(of: "\\x20", with: " ")
+            }
+        }
         return nil
     }
 
@@ -360,6 +463,7 @@ final class SystemVitals: NSObject, ObservableObject {
         next.diskUsed = disk.used
         next.diskTotal = disk.total
         next.diskFree = disk.free
+        next.externalVolumes = readExternalVolumes()
         next.downPerSecond = network.down
         next.upPerSecond = network.up
         next.networkHistory = networkHistory
@@ -367,6 +471,7 @@ final class SystemVitals: NSObject, ObservableObject {
         next.battery = readBattery()
         next.fanRPM = FanController.shared.fans.first?.currentRPM
         next.cpuTemperature = FanController.shared.cpuTemperature
+        next.thermalState = ProcessInfo.processInfo.thermalState
         next.uptime = ProcessInfo.processInfo.systemUptime
         let hands = readProcesses()
         next.processes = hands.busy
@@ -374,6 +479,10 @@ final class SystemVitals: NSObject, ObservableObject {
         next.measuredAppsMemoryTotal = hands.totalMemory
         next.zombieCandidates = hands.zombies
         next.sleepInhibitor = hands.inhibitor
+        refreshSleepBlockerIfNeeded()
+        next.sleepBlocker = cachedSleepBlocker ?? hands.inhibitor.map {
+            SleepBlocker(pid: $0.id, processName: $0.name, reason: "Preventing Mac sleep")
+        }
         snapshot = next
     }
 
@@ -428,6 +537,107 @@ final class SystemVitals: NSObject, ObservableObject {
               let free = (attributes[.systemFreeSize] as? NSNumber)?.uint64Value,
               total > 0 else { return (0, 0, 0) }
         return (total > free ? total - free : 0, total, free)
+    }
+
+    private func readExternalVolumes() -> [ExternalVolume] {
+        let keys: [URLResourceKey] = [
+            .volumeNameKey,
+            .volumeIsInternalKey,
+            .volumeIsLocalKey,
+            .volumeAvailableCapacityForImportantUsageKey,
+            .volumeAvailableCapacityKey,
+            .volumeTotalCapacityKey,
+        ]
+        guard let urls = FileManager.default.mountedVolumeURLs(
+            includingResourceValuesForKeys: keys,
+            options: [.skipHiddenVolumes]
+        ) else { return [] }
+
+        var volumes: [ExternalVolume] = []
+        for url in urls {
+            guard url.path.hasPrefix("/Volumes/"),
+                  let values = try? url.resourceValues(forKeys: Set(keys)),
+                  values.volumeIsInternal == false,
+                  let total = values.volumeTotalCapacity, total > 0 else { continue }
+            let free: UInt64
+            if let important = values.volumeAvailableCapacityForImportantUsage, important >= 0 {
+                free = UInt64(important)
+            } else if let avail = values.volumeAvailableCapacity, avail >= 0 {
+                free = UInt64(avail)
+            } else {
+                free = 0
+            }
+            let name = values.volumeName ?? url.lastPathComponent
+            volumes.append(ExternalVolume(
+                id: url.path,
+                name: name,
+                path: url.path,
+                freeBytes: min(free, UInt64(total)),
+                totalBytes: UInt64(total)
+            ))
+        }
+        return volumes.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private func refreshSleepBlockerIfNeeded() {
+        let now = Date()
+        guard !sleepBlockerCheckInFlight, now.timeIntervalSince(lastSleepBlockerSample) >= 10 else { return }
+        lastSleepBlockerSample = now
+        sleepBlockerCheckInFlight = true
+        Task.detached(priority: .utility) {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+            p.arguments = ["-g", "assertions"]
+            let pipe = Pipe()
+            p.standardOutput = pipe
+            p.standardError = Pipe()
+            let output: String
+            if (try? p.run()) != nil {
+                p.waitUntilExit()
+                output = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            } else {
+                output = ""
+            }
+            let parsed = Self.parseSleepAssertions(output)
+            await MainActor.run {
+                self.cachedSleepBlocker = parsed
+                self.sleepBlockerCheckInFlight = false
+            }
+        }
+    }
+
+    /// Parses `pmset -g assertions` output for real user-app sleep blockers while
+    /// ignoring routine macOS background power daemons.
+    nonisolated static func parseSleepAssertions(_ text: String) -> SleepBlocker? {
+        let ignoredDaemons: Set<String> = [
+            "powerd", "windowserver", "coreaudiod", "bluetoothd", "hidd",
+            "loginwindow", "apsd", "mdnsresponder", "backupd", "dasd",
+            "sharingd", "mds", "mds_stores", "cloudd", "nsurlsessiond",
+            "runningboardd", "useractivityd", "timed", "thermald"
+        ]
+        for rawLine in text.split(separator: "\n") {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            guard line.hasPrefix("pid "),
+                  line.contains("PreventUserIdleSystemSleep") || line.contains("PreventSystemSleep"),
+                  let openParen = line.firstIndex(of: "("),
+                  let closeParen = line.firstIndex(of: ")"),
+                  openParen < closeParen else { continue }
+            let pidStr = line[line.index(line.startIndex, offsetBy: 4)..<openParen].trimmingCharacters(in: .whitespaces)
+            guard let pid = pid_t(pidStr), pid > 1 else { continue }
+            let procName = String(line[line.index(after: openParen)..<closeParen])
+            if ignoredDaemons.contains(procName.lowercased()) { continue }
+
+            var reason = "Keeping Mac awake"
+            if let namedRange = line.range(of: "named: \"") {
+                let rest = line[namedRange.upperBound...]
+                if let endQuote = rest.firstIndex(of: "\"") {
+                    let extracted = String(rest[..<endQuote]).trimmingCharacters(in: .whitespaces)
+                    if !extracted.isEmpty { reason = extracted }
+                }
+            }
+            return SleepBlocker(pid: pid, processName: procName, reason: reason)
+        }
+        return nil
     }
 
     private func readNetwork() -> (down: Double, up: Double) {
@@ -627,21 +837,64 @@ final class SystemVitals: NSObject, ObservableObject {
 
         previousProcessTimes = usages
 
-        // A floor only to keep sleepers out. At 1% an idle Mac reports nobody at
-        // all, and the panel says "watching…" while the machine is plainly doing
-        // something — the three busiest hands are worth naming even when the
-        // busiest is only using a tenth of a core.
-        let busy = loads
-            .filter { $0.cpu > 0.001 }
-            .sorted { $0.cpu > $1.cpu }
-        let holding = loads
-            .filter { $0.memory > 8 * 1_048_576 }
-            .sorted { $0.memory > $1.memory }
+        // Group helper/renderer processes under their owning app so multi-tab browsers
+        // and Electron/WebKit apps don't flood TOP MEMORY or TOP CPU with duplicate rows.
+        let rawBusy = loads.filter { $0.cpu > 0.001 }
+        let rawHolding = loads.filter { $0.memory > 8 * 1_048_576 }
+
+        let busy = Self.groupProcesses(rawBusy, sortByMemory: false)
+        let holding = Self.groupProcesses(rawHolding, sortByMemory: true)
         let zombies = loads
             .filter { $0.isZombieCandidate }
             .sorted { $0.cpu > $1.cpu }
 
         return (Array(busy.prefix(20)), Array(holding.prefix(35)), totalMemory, zombies, sleepInhibitorCandidate)
+    }
+
+    /// Combines sibling processes that resolve to the same app display name (for example
+    /// multiple Gemini or Google Chrome helper processes) into a single summed row.
+    static func groupProcesses(_ items: [ProcessLoad], sortByMemory: Bool) -> [ProcessLoad] {
+        var buckets: [String: [ProcessLoad]] = [:]
+        for item in items {
+            let resolved = ProcessKnowledge.resolve(pid: item.id, name: item.name)
+            let key = resolved.displayName.lowercased()
+            buckets[key, default: []].append(item)
+        }
+        let grouped: [ProcessLoad] = buckets.values.compactMap { members in
+            let sorted = members.sorted {
+                sortByMemory ? ($0.memory > $1.memory) : ($0.cpu > $1.cpu)
+            }
+            guard let lead = sorted.first else { return nil }
+            if sorted.count == 1 {
+                return ProcessLoad(
+                    id: lead.id,
+                    name: lead.name,
+                    cpu: lead.cpu,
+                    memory: lead.memory,
+                    totalCPUTime: lead.totalCPUTime,
+                    isZombieCandidate: lead.isZombieCandidate,
+                    memberCount: 1,
+                    memberPIDs: [lead.id]
+                )
+            }
+            let totalCPU = sorted.reduce(0.0) { $0 + $1.cpu }
+            let totalMem = sorted.reduce(UInt64(0)) { $0 &+ $1.memory }
+            let maxTime = sorted.map(\.totalCPUTime).max() ?? lead.totalCPUTime
+            let anyZombie = sorted.contains { $0.isZombieCandidate }
+            return ProcessLoad(
+                id: lead.id,
+                name: lead.name,
+                cpu: totalCPU,
+                memory: totalMem,
+                totalCPUTime: maxTime,
+                isZombieCandidate: anyZombie,
+                memberCount: sorted.count,
+                memberPIDs: sorted.map(\.id)
+            )
+        }
+        return grouped.sorted {
+            sortByMemory ? ($0.memory > $1.memory) : ($0.cpu > $1.cpu)
+        }
     }
 
     /// Terminate any process with a clean signal (SIGTERM) or forced stop (SIGKILL).

@@ -150,8 +150,12 @@ struct BackgroundActivityView: View {
                         Text("\(VitalsFormat.gigabytes(mb.usedBytes)) of \(VitalsFormat.gigabytes(mb.totalBytes)) in use")
                             .font(.system(size: 18, weight: .bold))
                             .monospacedDigit()
-                        Text("Matches Activity Monitor (Apps + Wired & GPU + Compressed)")
-                            .font(.system(size: 13))
+                        Text("Pressure: \(mb.pressure.label) · Swap: \(VitalsFormat.gigabytes(mb.swapUsedBytes))")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(mb.pressure == .normal ? .green : (mb.pressure == .warn ? .orange : .red))
+                        Spacer()
+                        Text("Matches Activity Monitor")
+                            .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                     }
                     HStack(spacing: 18) {

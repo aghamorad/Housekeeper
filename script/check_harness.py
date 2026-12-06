@@ -88,6 +88,12 @@ if "ri_phys_footprint" in ba_src:
 else:
     fail("BackgroundActivity.swift regressed to RSS-only memory accounting")
 
+lm_src = read("Housekeeping/Sources/Models/LocalModels.swift")
+if "loadInOMLX(" in lm_src and "unloadFromOMLX(" in lm_src and "admin/api/models" in lm_src:
+    ok("LocalModels wired to live oMLX.app admin API load/unload")
+else:
+    fail("LocalModels.swift missing live oMLX.app load/unload wiring")
+
 for c in CHECKS: print(c)
 for e in ERRORS: print(e, file=sys.stderr)
 print(f"\nHarness Check Summary: {len(CHECKS)} passed, {len(ERRORS)} failed")

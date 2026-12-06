@@ -1,3 +1,17 @@
+## 2026-12-06 — Housekeeper 0.38.12 (88): Grouped Menu Bar App Rows, Real Memory Pressure & Swap, Live `oMLX.app` Load/Unload, External Drive Eject & Sleep/Thermal Clarity
+
+**What changed:**
+1. **Grouped Duplicate App Rows in Menu Bar (`MenuBar/SystemVitals.swift`, `MenuBar/MenuBarPanel.swift`):**
+   - Grouped sibling helper/renderer processes by resolved app name in `TOP MEMORY` and `TOP CPU` so multi-process apps (like `Gemini` or `Google Chrome`) appear as one clean summed row with a quiet `· N processes` subtitle instead of flooding the list; quitting a grouped row stops all its member PIDs cleanly.
+2. **Real macOS Memory Pressure & Swap Used (`Core/MemoryBreakdown.swift`, `MenuBar/MenuBarPanel.swift`, `UI/BackgroundActivityView.swift`, `Housekeeper/HousekeeperTopic.swift`):**
+   - Added `MemoryPressureLevel` (`Normal` / `Tight` / `Critical` via `kern.memorystatus_vm_pressure_level`) and `swapUsedBytes` (`vm.swapusage`) into `MemoryBreakdown`, surfaced cleanly as a color-coded pressure pill in the Memory detail room and Background Activity banner (and swap row only when non-zero).
+3. **Live `oMLX.app` (`:8000`) Status & 1-Click Load/Unload (`Models/LocalModels.swift`):**
+   - Read local `auth.api_key` from `~/.omlx/settings.json`, probed `GET /admin/api/models` with Bearer auth for live loaded state + actual RAM bytes, wired 1-click `Load` / `Unload` (`POST /admin/api/models/<id>/load` & `/unload`), and updated MLX necessity text from retired port `18434` to `oMLX.app (:8000)`.
+4. **Mounted External Drives + Safe Eject in Disk Room (`MenuBar/SystemVitals.swift`, `MenuBar/MenuBarPanel.swift`):**
+   - Listed mounted external volumes (e.g. `SANDISK-MO`) inside the Disk detail room with free space and 1-click **Eject** (`NSWorkspace.unmountAndEjectDevice`), identifying blocking apps via `lsof` if macOS refuses unmount.
+5. **Real Sleep Blockers & Thermal Context (`MenuBar/SystemVitals.swift`, `MenuBar/MenuBarPanel.swift`):**
+   - Parsed `pmset -g assertions` (throttled to 10s, panel-open only — `0.0%` idle CPU) for user-app sleep blockers (`Keeping Mac awake: <App>`, shown only when active) and appended calm `· Warm` / `· Hot` tint to the existing temperature capsule only when macOS reports elevated thermal pressure.
+
 ## 2026-12-06 — Housekeeper 0.38.11 (87): Single-Row Menu Bar Quick Actions (`Open App`, `Free RAM`, `Route Sweep`, `Speed Test`)
 
 **What changed:**
