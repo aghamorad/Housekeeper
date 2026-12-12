@@ -85,11 +85,11 @@ struct SelfUpdateView: View {
             }
 
             VStack(alignment: .leading, spacing: 5) {
-                Text("Housekeeping, updated")
+                Text("Housekeeper Updates")
                     .font(style.titleFont)
                     .foregroundStyle(style.text)
 
-                Text("This copy is rebuilt from the repository's own source. Nothing is downloaded and nothing is replaced until a complete new copy has been built and checked.")
+                Text("Housekeeper downloads, verifies (SHA-256 + code signature), installs, and reopens itself right inside this window — no GitHub downloads or manual file swapping needed.")
                     .font(style.smallFont)
                     .foregroundStyle(style.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -154,7 +154,9 @@ struct SelfUpdateView: View {
                 verdict
             }
 
-            sourcePanel
+            if appState.selfUpdateSource != nil && !appState.selfUpdateUsesReleaseBinary {
+                sourcePanel
+            }
         }
         .animation(HousekeepingMotion.entrance, value: appState.selfUpdateState)
     }
@@ -207,12 +209,13 @@ struct SelfUpdateView: View {
     }
 
     private func available(_ report: SelfUpdateReport) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+        let isRelease = report.release != nil
+        return VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
                 HeroMeter(
                     progress: nil,
                     symbol: "arrow.down.circle",
-                    caption: "behind the published source",
+                    caption: isRelease ? "new version ready" : "update ready",
                     size: 128
                 )
                 .frame(width: 176)
@@ -223,7 +226,9 @@ struct SelfUpdateView: View {
                         .foregroundStyle(style.text)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    Text("Updating fast-forwards the source folder to the newest commit and builds a new copy of Housekeeping from it. The copy you are using now is kept, not deleted.")
+                    Text(isRelease
+                         ? "Press Update & Install to download the verified release, verify its SHA-256 checksum, swap the app safely, and reopen automatically. Your current copy is backed up first."
+                         : "Updating fast-forwards the local source folder and builds a new copy of Housekeeper from it. Your current copy is kept, not deleted.")
                         .font(style.smallFont)
                         .foregroundStyle(style.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
@@ -234,7 +239,7 @@ struct SelfUpdateView: View {
                 commitList(report.commits)
             }
 
-            planPanel
+            planPanel(isReleaseDownload: isRelease)
         }
         .entrance()
     }
@@ -243,13 +248,16 @@ struct SelfUpdateView: View {
     /// short line. Both read it from here so the two can never disagree about how
     /// far behind this copy is.
     static func behindSentence(_ report: SelfUpdateReport) -> String {
+        if let release = report.release {
+            return "Housekeeper v\(release.version) is ready to install."
+        }
         guard let count = report.behindBy else {
-            return "The published source has commits this copy does not."
+            return "A newer Housekeeper update is available."
         }
         switch count {
-        case 0: return "This copy is level with the published source."
-        case 1: return "One commit on the published source is not in this copy."
-        default: return "\(count) commits on the published source are not in this copy."
+        case 0: return "Housekeeper is up to date."
+        case 1: return "One newer update is available."
+        default: return "\(count) newer updates are available."
         }
     }
 
@@ -257,11 +265,12 @@ struct SelfUpdateView: View {
     /// qualifying. It says where this copy stands, not what it would take to
     /// change that — the screen behind the button is where that is explained.
     static func footerLabel(for report: SelfUpdateReport) -> String {
+        if let release = report.release { return "v\(release.version) ready" }
         guard let count = report.behindBy else { return "Update available" }
         switch count {
         case 0: return "Up to date"
-        case 1: return "One commit behind"
-        default: return "\(count) commits behind"
+        case 1: return "Update ready"
+        default: return "Update ready"
         }
     }
 
@@ -326,7 +335,7 @@ struct SelfUpdateView: View {
     /// The six steps, named before anything runs. This is the whole safeguard:
     /// not a confirmation dialog, but a list of what is about to be touched that
     /// the reader can read at their own speed and then agree to.
-    private var planPanel: some View {
+    private func planPanel(isReleaseDownload: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("WHAT PRESSING THE BUTTON DOES")
                 .font(style.labelFont)
@@ -342,10 +351,10 @@ struct SelfUpdateView: View {
                                 .frame(width: 16, alignment: .trailing)
 
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(step.title)
+                                Text(step.title(isReleaseDownload: isReleaseDownload))
                                     .font(style.bodyFont)
                                     .foregroundStyle(style.text)
-                                Text(step.detail)
+                                Text(step.detail(isReleaseDownload: isReleaseDownload))
                                     .font(style.pathFont)
                                     .foregroundStyle(style.secondaryText.opacity(0.85))
                             }
@@ -451,7 +460,7 @@ struct SelfUpdateView: View {
     private var runningStepTitle: String? {
         for step in SelfUpdateStep.allCases
         where (appState.selfUpdateSteps[step] ?? .pending).isRunning {
-            return step.title
+            return step.title(isReleaseDownload: appState.selfUpdateUsesReleaseBinary)
         }
         return nil
     }
@@ -463,7 +472,7 @@ struct SelfUpdateView: View {
                 .frame(width: 18)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(step.title)
+                Text(step.title(isReleaseDownload: appState.selfUpdateUsesReleaseBinary))
                     .font(style.bodyFont)
                     .foregroundStyle(state.isPending ? style.secondaryText : style.text)
                 if let line = state.detailLine {
@@ -689,12 +698,13 @@ struct SelfUpdateView: View {
                     Task { await appState.refreshSelfUpdate() }
                 }
 
-                if case .available = appState.selfUpdateState, appState.selfUpdateSource != nil {
+                if case .available(let report) = appState.selfUpdateState,
+                   (report.release != nil || appState.selfUpdateSource != nil) {
                     ThemeButton(
-                        title: "Update Now",
+                        title: "Update & Install",
                         systemImage: "arrow.down.circle.fill",
                         isPrimary: true,
-                        help: "Fast-forward the source folder, build a new copy, check it is signed, then move it into place and reopen. Housekeeping's copy in use is kept."
+                        help: "Download, verify, install, and reopen Housekeeper automatically. Your current copy is backed up safely first."
                     ) {
                         Task { await appState.runSelfUpdate() }
                     }

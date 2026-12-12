@@ -1,24 +1,20 @@
 import Foundation
 
-// Housekeeping — the commit check
+// Housekeeper — 1-click Release & Commit Self-Update Checker
 //
-// The published releases for this repository lag well behind `main`, so a check
-// built on the releases feed would report "you are current" for a copy that is
-// months old. The live signal is the commit history, and GitHub's compare
-// endpoint is the one call that answers the question that actually matters: not
-// "what is the newest thing" but "how far behind am I, and what would I get".
-//
-// No token is used. The repository is public, and the endpoint answers without
-// one — but it answers with a 403 rather than an error body when the request
-// carries no `User-Agent`, so that header is not optional.
+// Checks GitHub Releases (`releases/latest`) first so any user can download,
+// SHA-256 verify, replace, and relaunch Housekeeper completely inside the app
+// without ever opening GitHub or installing Xcode. When no newer release is
+// published, falls back cleanly to up-to-date (or commit comparison if a local
+// developer source tree is attached).
 
-/// Reads the published commit history for Housekeeper's repository.
 final class SelfUpdateChecker {
     static let owner = "aghamorad"
     static let repo = "Housekeeper"
     static let branch = "main"
     static let slug = "\(owner)/\(repo)"
     static let repositoryURL = URL(string: "https://github.com/\(owner)/\(repo)")!
+    static let latestReleaseAPI = URL(string: "https://api.github.com/repos/\(owner)/\(repo)/releases/latest")!
 
     private let session: URLSession
 
@@ -26,38 +22,188 @@ final class SelfUpdateChecker {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 12
         configuration.timeoutIntervalForResource = 24
-        // A cached answer to "what is the newest commit" is the one answer that
-        // must not be stale, and `URLSession` would otherwise happily serve one
-        // from an earlier check in the same launch.
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         session = URLSession(configuration: configuration)
     }
 
-    /// Compares the commit this copy was built from against the head of the
-    /// published branch.
-    ///
-    /// A copy with no provenance is not compared at all — there is nothing to
-    /// compare — but the newest published commit is still fetched, so the screen
-    /// can show what exists while saying plainly that it does not know how this
-    /// copy relates to it.
-    func check(provenance: BuildProvenance) async -> SelfUpdateState {
+    func check(provenance: BuildProvenance, hasSourceTree: Bool = false) async -> SelfUpdateState {
+        let localVersion = Self.normalizeVersion(provenance.version)
+
+        // 1. Primary path (everyone): check published GitHub Release binaries.
+        if let releaseAnswer = await fetchLatestRelease() {
+            switch releaseAnswer {
+            case .found(let release):
+                if !localVersion.isEmpty && Self.isNewerVersion(release.version, than: localVersion) {
+                    let report = SelfUpdateReport(
+                        localCommit: provenance.commit,
+                        remoteCommit: "v\(release.version)",
+                        behindBy: 1,
+                        commits: [],
+                        release: release
+                    )
+                    return .available(report)
+                }
+                // Release is current or older than this build. If developer has a local
+                // source tree and commit provenance, still check main commits for dev builds.
+                if hasSourceTree, let localCommit = provenance.commit {
+                    return await compare(local: localCommit)
+                }
+                return .upToDate(
+                    SelfUpdateReport(
+                        localCommit: provenance.commit,
+                        remoteCommit: "v\(release.version)",
+                        behindBy: 0,
+                        commits: [],
+                        release: nil
+                    )
+                )
+            case .noReleaseYet:
+                break
+            case .failure(let reason):
+                if hasSourceTree, let localCommit = provenance.commit {
+                    return await compare(local: localCommit)
+                }
+                return .unknown(reason: reason, latest: nil)
+            }
+        }
+
+        // 2. Fallback: commit comparison when no binary release exists yet.
         guard let local = provenance.commit else {
             let latest = try? await newestCommit()
             return .unknown(
-                reason: "This copy was built from a source folder and does not record which commit it came from, so there is nothing to compare it against. Builds made by the release script carry that stamp.",
+                reason: "Could not read this copy's version or commit stamp, so Housekeeper cannot check if it is current.",
                 latest: latest
             )
         }
         return await compare(local: local)
     }
 
-    /// The one comparison that matters. `compare/{base}...{head}` reports
-    /// `ahead_by` as the number of commits `head` has that `base` does not, so
-    /// with this copy's commit as the base, `ahead_by` is exactly how far behind
-    /// this copy is.
+    // MARK: - Release Feed
+
+    private enum ReleaseAnswer {
+        case found(SelfUpdateRelease)
+        case noReleaseYet
+        case failure(String)
+    }
+
+    private func fetchLatestRelease() async -> ReleaseAnswer? {
+        switch await get(Self.latestReleaseAPI) {
+        case .failure(let reason):
+            if reason.contains("404") { return .noReleaseYet }
+            return .failure(reason)
+        case .success(let data):
+            guard let payload = try? JSONDecoder().decode(ReleasePayload.self, from: data) else {
+                return .noReleaseYet
+            }
+            let version = Self.normalizeVersion(payload.tag_name)
+            guard !version.isEmpty else { return .noReleaseYet }
+
+            let assets = (payload.assets ?? []).compactMap { a -> (name: String, url: URL)? in
+                guard let url = URL(string: a.browser_download_url) else { return nil }
+                return (a.name, url)
+            }
+            #if arch(arm64)
+            let isArm64 = true
+            #else
+            let isArm64 = false
+            #endif
+            guard let selected = Self.selectMacOSAsset(from: assets, isArm64: isArm64) else {
+                return .noReleaseYet
+            }
+            let htmlURL = payload.html_url.flatMap(URL.init(string:)) ?? Self.repositoryURL
+            let release = SelfUpdateRelease(
+                version: version,
+                title: (payload.name?.isEmpty == false ? payload.name! : "Housekeeper v\(version)"),
+                notes: payload.body ?? "",
+                htmlURL: htmlURL,
+                assetName: selected.assetName,
+                downloadURL: selected.downloadURL,
+                checksumsURL: selected.checksumsURL
+            )
+            return .found(release)
+        }
+    }
+
+    // MARK: - Pure Testable Helpers
+
+    static func normalizeVersion(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("v") || trimmed.hasPrefix("V") {
+            return String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
+        }
+        return trimmed
+    }
+
+    static func isNewerVersion(_ candidate: String, than current: String) -> Bool {
+        let a = normalizeVersion(candidate).split(separator: ".").map { Int($0.prefix(while: \.isNumber)) ?? 0 }
+        let b = normalizeVersion(current).split(separator: ".").map { Int($0.prefix(while: \.isNumber)) ?? 0 }
+        let count = max(a.count, b.count)
+        for i in 0..<count {
+            let av = i < a.count ? a[i] : 0
+            let bv = i < b.count ? b[i] : 0
+            if av != bv { return av > bv }
+        }
+        return false
+    }
+
+    struct SelectedAsset: Equatable {
+        let assetName: String
+        let downloadURL: URL
+        let checksumsURL: URL?
+    }
+
+    static func selectMacOSAsset(from assets: [(name: String, url: URL)], isArm64: Bool) -> SelectedAsset? {
+        var universal: (String, URL)?
+        var arm: (String, URL)?
+        var intel: (String, URL)?
+        var genericZip: (String, URL)?
+        var checksumsURL: URL?
+
+        for asset in assets {
+            let lower = asset.name.lowercased()
+            if lower == "sha256sums.txt" || lower == "checksums.txt" {
+                checksumsURL = asset.url
+            } else if lower.hasSuffix(".zip") && !lower.contains("windows") && !lower.contains("source") {
+                if lower.contains("universal") {
+                    universal = (asset.name, asset.url)
+                } else if lower.contains("arm64") || lower.contains("silicon") {
+                    arm = (asset.name, asset.url)
+                } else if lower.contains("x86_64") || lower.contains("intel") {
+                    intel = (asset.name, asset.url)
+                } else if lower.contains("macos") || lower.contains("housekeeper") {
+                    genericZip = (asset.name, asset.url)
+                }
+            }
+        }
+
+        let chosen = isArm64
+            ? (universal ?? arm ?? genericZip)
+            : (universal ?? intel ?? genericZip)
+        guard let chosen else { return nil }
+        return SelectedAsset(assetName: chosen.0, downloadURL: chosen.1, checksumsURL: checksumsURL)
+    }
+
+    static func parseExpectedSHA256(_ checksumsText: String, assetName: String) -> String? {
+        for rawLine in checksumsText.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n") {
+            let parts = rawLine.split(whereSeparator: { $0 == " " || $0 == "\t" })
+            guard parts.count >= 2 else { continue }
+            let hash = String(parts[0]).trimmingCharacters(in: .whitespaces).lowercased()
+            let file = String(parts.last!).trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "*"))
+            let base = URL(fileURLWithPath: file).lastPathComponent
+            if (file.caseInsensitiveCompare(assetName) == .orderedSame || base.caseInsensitiveCompare(assetName) == .orderedSame),
+               hash.count == 64,
+               hash.allSatisfy({ $0.isHexDigit }) {
+                return hash
+            }
+        }
+        return nil
+    }
+
+    // MARK: - Commit Comparison (Developer Source Tree Fallback)
+
     private func compare(local: String) async -> SelfUpdateState {
         guard let url = URL(string: "https://api.github.com/repos/\(Self.slug)/compare/\(local)...\(Self.branch)") else {
-            return .unknown(reason: "Housekeeping could not form the address to ask about its own commits.", latest: nil)
+            return .unknown(reason: "Housekeeper could not form the address to check for updates.", latest: nil)
         }
 
         switch await get(url) {
@@ -66,15 +212,11 @@ final class SelfUpdateChecker {
 
         case .success(let data):
             guard let payload = try? JSONDecoder().decode(ComparePayload.self, from: data) else {
-                return .unknown(reason: "GitHub answered, but not with a comparison Housekeeping could read.", latest: nil)
+                return .unknown(reason: "GitHub answered, but not in a format Housekeeper could read.", latest: nil)
             }
 
             let commits = (payload.commits ?? []).map(\.asCommit).reversed()
 
-            // `identical` and `behind` both mean this copy has nothing to
-            // collect: the first is level with `main`, the second is ahead of it
-            // — a build from a commit that was later rewritten or reverted.
-            // Neither is a reason to offer an update.
             if payload.status == "identical" || payload.status == "behind" {
                 return .upToDate(
                     SelfUpdateReport(
@@ -88,7 +230,7 @@ final class SelfUpdateChecker {
 
             guard payload.status == "ahead" else {
                 return .unknown(
-                    reason: "This copy was built from a commit that has since left the published history, so there is no straight line between the two. Updating by hand is the honest answer here.",
+                    reason: "This copy was built from a branch that diverged from main.",
                     latest: payload.commits?.last?.asCommit
                 )
             }
@@ -126,7 +268,7 @@ final class SelfUpdateChecker {
     private func get(_ url: URL) async -> Answer {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
-        request.setValue("Housekeeping", forHTTPHeaderField: "User-Agent")
+        request.setValue("Housekeeper", forHTTPHeaderField: "User-Agent")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
 
@@ -137,18 +279,31 @@ final class SelfUpdateChecker {
             case 200...299:
                 return .success(data)
             case 404:
-                return .failure("GitHub does not know the commit this copy was built from. It may have been built from a branch that was never published.")
+                return .failure("HTTP 404 from GitHub.")
             case 403, 429:
-                return .failure("GitHub is refusing requests from this machine right now (rate limit or network). That is not the same as being up to date — try again later.")
+                return .failure("GitHub is rate-limiting requests right now. Try again in a few minutes.")
             default:
-                return .failure("GitHub answered with status \(status), so Housekeeping could not find out what the newest commit is.")
+                return .failure("GitHub answered with status \(status).")
             }
         } catch {
-            return .failure("Housekeeping could not reach GitHub. That is not the same as being up to date — try again when the connection is back.")
+            return .failure("Housekeeper could not reach GitHub right now. Try again when you are back online.")
         }
     }
 
     // MARK: - Wire formats
+
+    private struct ReleasePayload: Decodable {
+        let tag_name: String
+        let name: String?
+        let body: String?
+        let html_url: String?
+        let assets: [ReleaseAssetPayload]?
+    }
+
+    private struct ReleaseAssetPayload: Decodable {
+        let name: String
+        let browser_download_url: String
+    }
 
     private struct ComparePayload: Decodable {
         let status: String
@@ -158,26 +313,24 @@ final class SelfUpdateChecker {
     }
 
     private struct CommitPayload: Decodable {
+        struct Inner: Decodable {
+            struct Author: Decodable {
+                let name: String?
+                let date: String?
+            }
+            let message: String
+            let author: Author?
+        }
+
         let sha: String
         let commit: Inner
-        let author: Person?
-
-        struct Inner: Decodable {
-            let message: String
-            let author: Person?
-        }
-
-        struct Person: Decodable {
-            let name: String?
-            let date: String?
-        }
 
         var asCommit: SelfUpdateCommit {
             SelfUpdateCommit(
                 sha: sha,
                 message: commit.message,
-                author: commit.author?.name ?? author?.name ?? "unknown",
-                date: (commit.author?.date ?? author?.date).flatMap(BuildProvenance.parseDate)
+                author: commit.author?.name ?? "unknown",
+                date: commit.author?.date.flatMap(BuildProvenance.parseDate)
             )
         }
     }

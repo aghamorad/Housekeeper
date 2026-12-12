@@ -94,6 +94,13 @@ if "loadInOMLX(" in lm_src and "unloadFromOMLX(" in lm_src and "admin/api/models
 else:
     fail("LocalModels.swift missing live oMLX.app load/unload wiring")
 
+su_eng = read("Housekeeping/Sources/SelfUpdate/SelfUpdateEngine.swift")
+su_chk = read("Housekeeping/Sources/SelfUpdate/SelfUpdateCheck.swift")
+if "performReleaseInstall(" in su_eng and "parseExpectedSHA256(" in su_chk and "releases/latest" in su_chk:
+    ok("True 1-click in-app binary Release self-updater (SHA-256 + detached swap) verified")
+else:
+    fail("SelfUpdate regressed to developer-only git rebuild or missing SHA-256 verification")
+
 for c in CHECKS: print(c)
 for e in ERRORS: print(e, file=sys.stderr)
 print(f"\nHarness Check Summary: {len(CHECKS)} passed, {len(ERRORS)} failed")

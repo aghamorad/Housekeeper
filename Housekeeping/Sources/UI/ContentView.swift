@@ -186,16 +186,19 @@ struct ContentView: View {
                     showUpdateAvailableAlert = true
                 }
             }
-            .alert("Update Available", isPresented: $showUpdateAvailableAlert) {
-                Button("View & Update…") {
+            .alert("A New Housekeeper Update is Ready", isPresented: $showUpdateAvailableAlert) {
+                Button("Update & Install") {
                     showUpdateAvailableAlert = false
                     appState.showSelfUpdate = true
+                    if appState.selfUpdateUsesReleaseBinary {
+                        Task { await appState.runSelfUpdate() }
+                    }
                 }
                 Button("Later", role: .cancel) {
                     showUpdateAvailableAlert = false
                 }
             } message: {
-                Text("\(updateAvailableMessage) Open the updater to see what changed and install it.")
+                Text("\(updateAvailableMessage) Press Update & Install to download, verify, and reopen automatically — no GitHub needed.")
             }
             .onReceive(NotificationCenter.default.publisher(for: .housekeepingOpenQuickJump)) { _ in
                 quickJumpQuery = ""

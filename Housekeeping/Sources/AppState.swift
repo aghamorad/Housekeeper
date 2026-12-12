@@ -659,7 +659,10 @@ final class AppState: ObservableObject {
         }
         selfUpdateFailure = nil
         selfUpdateState = .checking
-        selfUpdateState = await SelfUpdateChecker().check(provenance: selfUpdateProvenance)
+        selfUpdateState = await SelfUpdateChecker().check(
+            provenance: selfUpdateProvenance,
+            hasSourceTree: selfUpdateSource != nil
+        )
     }
 
     /// Records a folder the reader chose by hand, so the next launch does not
@@ -674,23 +677,21 @@ final class AppState: ObservableObject {
         Task { await refreshSelfUpdate() }
     }
 
+    /// True when the current available update installs directly from a verified
+    /// GitHub Release binary (zero git/Xcode required).
+    var selfUpdateUsesReleaseBinary: Bool {
+        if case .available(let report) = selfUpdateState, report.release != nil {
+            return true
+        }
+        return false
+    }
+
     /// Runs the update the sheet has just described, step by step.
-    ///
-    /// The plan shown to the reader and the plan executed here are the same
-    /// values, deliberately: a screen that described one thing and ran another
-    /// would be worse than no screen at all on the one action that replaces the
-    /// app you are looking at.
+    /// Prefers 1-click verified binary Release download; falls back to local
+    /// source-tree rebuild only for unreleased developer commits.
     func runSelfUpdate() async {
         guard !selfUpdateIsRunning,
-              let source = selfUpdateSource,
               case .available(let report) = selfUpdateState else { return }
-
-        let plan = SelfUpdateEngine.Plan(
-            source: source,
-            behindBy: report.behindBy,
-            remoteCommit: report.remoteCommit,
-            version: selfUpdateProvenance.version
-        )
 
         selfUpdateIsRunning = true
         selfUpdateIsHandedOff = false
@@ -698,11 +699,27 @@ final class AppState: ObservableObject {
         selfUpdateSteps = Dictionary(uniqueKeysWithValues: SelfUpdateStep.allCases.map { ($0, .pending) })
 
         do {
-            _ = try await SelfUpdateEngine().perform(plan: plan) { [weak self] step, state in
-                self?.selfUpdateSteps[step] = state
+            if let release = report.release {
+                _ = try await SelfUpdateEngine().performReleaseInstall(
+                    release: release,
+                    destination: Bundle.main.bundleURL,
+                    currentVersion: selfUpdateProvenance.version
+                ) { [weak self] step, state in
+                    self?.selfUpdateSteps[step] = state
+                }
+            } else if let source = selfUpdateSource {
+                let plan = SelfUpdateEngine.Plan(
+                    source: source,
+                    behindBy: report.behindBy,
+                    remoteCommit: report.remoteCommit,
+                    version: selfUpdateProvenance.version
+                )
+                _ = try await SelfUpdateEngine().perform(plan: plan) { [weak self] step, state in
+                    self?.selfUpdateSteps[step] = state
+                }
+            } else {
+                throw SelfUpdateFailure.noSource
             }
-            // The swap is written and the helper is running. All that is left is
-            // for this process to end, which the screen does after saying so.
             selfUpdateIsHandedOff = true
         } catch let failure as SelfUpdateFailure {
             selfUpdateFailure = failure

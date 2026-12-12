@@ -78,6 +78,17 @@ struct SelfUpdateCommit: Identifiable, Equatable {
     }
 }
 
+/// A downloadable macOS release published on GitHub Releases.
+struct SelfUpdateRelease: Equatable {
+    let version: String
+    let title: String
+    let notes: String
+    let htmlURL: URL
+    let assetName: String
+    let downloadURL: URL
+    let checksumsURL: URL?
+}
+
 /// What a check found, beyond whether it found anything.
 struct SelfUpdateReport: Equatable {
     /// `nil` when the copy has no provenance. The count below is then unknown
@@ -86,8 +97,24 @@ struct SelfUpdateReport: Equatable {
     let remoteCommit: String
     let behindBy: Int?
     let commits: [SelfUpdateCommit]
+    /// Non-nil when a packaged GitHub Release zip can be downloaded and installed in 1 click.
+    let release: SelfUpdateRelease?
 
-    var isCurrent: Bool { behindBy == 0 }
+    init(
+        localCommit: String?,
+        remoteCommit: String,
+        behindBy: Int?,
+        commits: [SelfUpdateCommit],
+        release: SelfUpdateRelease? = nil
+    ) {
+        self.localCommit = localCommit
+        self.remoteCommit = remoteCommit
+        self.behindBy = behindBy
+        self.commits = commits
+        self.release = release
+    }
+
+    var isCurrent: Bool { release == nil && behindBy == 0 }
 }
 
 /// The verdict of a check. `.unknown` is deliberately its own case and not a
@@ -137,18 +164,41 @@ enum SelfUpdateStep: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var title: String {
+    var title: String { title(isReleaseDownload: true) }
+    var detail: String { detail(isReleaseDownload: true) }
+
+    func title(isReleaseDownload: Bool) -> String {
+        if isReleaseDownload {
+            switch self {
+            case .fetch: return "Download the new Housekeeper update"
+            case .pull: return "Verify download integrity (SHA-256)"
+            case .build: return "Unpack the new app"
+            case .verify: return "Check the new app is signed and complete"
+            case .swap: return "Move the old copy aside and put the new one in"
+            case .relaunch: return "Reopen Housekeeper"
+            }
+        }
         switch self {
         case .fetch: return "Ask the repository for new commits"
         case .pull: return "Fast-forward the source folder"
         case .build: return "Build a new copy"
         case .verify: return "Check the new copy is signed and complete"
         case .swap: return "Move the old copy aside and put the new one in"
-        case .relaunch: return "Reopen Housekeeping"
+        case .relaunch: return "Reopen Housekeeper"
         }
     }
 
-    var detail: String {
+    func detail(isReleaseDownload: Bool) -> String {
+        if isReleaseDownload {
+            switch self {
+            case .fetch: return "Downloads the signed macOS release inside the app"
+            case .pull: return "Checks SHA256SUMS.txt before unpacking anything"
+            case .build: return "Extracts Housekeeper.app into a temporary staging folder"
+            case .verify: return "Verifies code signature and clears quarantine"
+            case .swap: return "Keeps the old copy safely in Application Support"
+            case .relaunch: return "Automatically opens the updated Housekeeper"
+            }
+        }
         switch self {
         case .fetch: return "git fetch origin main"
         case .pull: return "git merge --ff-only origin/main"
@@ -179,26 +229,35 @@ enum SelfUpdateFailure: Error, LocalizedError, Equatable {
     case commandFailed(step: SelfUpdateStep, message: String)
     case buildProducedNothing(path: String)
     case stageUnwritable(path: String)
+    case downloadFailed(String)
+    case checksumMismatch
+    case invalidArchive(String)
     case cancelled
 
     var errorDescription: String? {
         switch self {
         case .noSource:
-            return "Housekeeping could not find the folder it was built from, and it does not download builds. Point it at the folder and it can update from there."
+            return "No downloadable release archive was attached and no local source folder was found."
         case .dirtyTree(let files):
             let list = files.prefix(5).joined(separator: "\n")
             let more = files.count > 5 ? "\n…and \(files.count - 5) more" : ""
-            return "The source folder has changes that are not committed, so Housekeeping will not update over them. Nothing was pulled and nothing was built.\n\n\(list)\(more)"
+            return "The source folder has changes that are not committed, so Housekeeper will not update over them. Nothing was pulled and nothing was built.\n\n\(list)\(more)"
         case .notFastForward:
             return "The source folder has moved away from the published history, so there is no clean fast-forward. Nothing was changed. Open the folder and decide how to reconcile them."
         case .commandFailed(let step, let message):
             let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
             let shown = trimmed.isEmpty ? "It gave no reason." : String(trimmed.suffix(600))
-            return "\(step.title) did not finish.\n\n\(shown)\n\nHousekeeping's installed copy was not touched."
+            return "\(step.title) did not finish.\n\n\(shown)\n\nHousekeeper's installed copy was not touched."
         case .buildProducedNothing(let path):
-            return "The build finished but there is no application at \(path). The installed copy was not touched."
+            return "The update finished preparing, but there is no application at \(path). The installed copy was not touched."
         case .stageUnwritable(let path):
-            return "The build is ready, but Housekeeping cannot write to \(path). Move the built copy in by hand — it is in the folder named below, and it is complete."
+            return "Housekeeper cannot replace itself inside \(path). Move Housekeeper.app into Applications and try Update & Install again."
+        case .downloadFailed(let detail):
+            return "Could not download the update right now (\(detail)). Your installed copy was not touched."
+        case .checksumMismatch:
+            return "The downloaded update failed SHA-256 verification and was discarded safely. Your installed copy was not touched."
+        case .invalidArchive(let detail):
+            return "The downloaded archive did not contain a valid Housekeeper.app (\(detail)). Your installed copy was not touched."
         case .cancelled:
             return "Stopped. The installed copy was not touched."
         }

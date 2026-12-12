@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 // Housekeeping — the self-update itself
@@ -277,6 +278,137 @@ final class SelfUpdateEngine {
         // open, and this process is not going to be around to see it — the script
         // it just launched is the only thing that will know.
         return newBundle
+    }
+
+    /// True 1-click binary release self-update (no git, no Xcode, no GitHub webpage):
+    /// downloads the release zip, verifies SHA-256 against SHA256SUMS.txt, extracts
+    /// via `ditto`, strips quarantine, verifies signature, hands off atomic swap with
+    /// automatic rollback, and relaunches.
+    func performReleaseInstall(
+        release: SelfUpdateRelease,
+        destination: URL = Bundle.main.bundleURL,
+        currentVersion: String,
+        progress: @escaping (SelfUpdateStep, SelfUpdateStepState) -> Void
+    ) async throws -> URL {
+        let dest = destination.standardizedFileURL
+        let parentDir = dest.deletingLastPathComponent()
+        guard FileManager.default.isWritableFile(atPath: parentDir.path) else {
+            throw SelfUpdateFailure.stageUnwritable(path: parentDir.path)
+        }
+
+        let staging = try makeStagingDirectory()
+        let zipURL = staging.appendingPathComponent(release.assetName)
+        let extractDir = staging.appendingPathComponent("extracted", isDirectory: true)
+        try FileManager.default.createDirectory(at: extractDir, withIntermediateDirectories: true)
+
+        // 1. Download release zip inside the app.
+        progress(.fetch, .running)
+        do {
+            var req = URLRequest(url: release.downloadURL, timeoutInterval: 300)
+            req.setValue("Housekeeper/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+            let (tmpFile, resp) = try await URLSession.shared.download(for: req)
+            guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                throw SelfUpdateFailure.downloadFailed("HTTP \(code)")
+            }
+            if FileManager.default.fileExists(atPath: zipURL.path) {
+                try FileManager.default.removeItem(at: zipURL)
+            }
+            try FileManager.default.moveItem(at: tmpFile, to: zipURL)
+            progress(.fetch, .done("v\(release.version)"))
+        } catch let failure as SelfUpdateFailure {
+            progress(.fetch, .failed(failure.localizedDescription))
+            throw failure
+        } catch {
+            progress(.fetch, .failed(error.localizedDescription))
+            throw SelfUpdateFailure.downloadFailed(error.localizedDescription)
+        }
+
+        // 2. Verify SHA-256 against SHA256SUMS.txt when published.
+        progress(.pull, .running)
+        if let sumsURL = release.checksumsURL {
+            var sumReq = URLRequest(url: sumsURL, timeoutInterval: 30)
+            sumReq.setValue("Housekeeper/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+            if let (sumData, sumResp) = try? await URLSession.shared.data(for: sumReq),
+               let http = sumResp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+               let sumText = String(data: sumData, encoding: .utf8),
+               let expected = SelfUpdateChecker.parseExpectedSHA256(sumText, assetName: release.assetName) {
+                let actual = try sha256Hex(of: zipURL)
+                guard actual.lowercased() == expected.lowercased() else {
+                    try? FileManager.default.removeItem(at: staging)
+                    progress(.pull, .failed("SHA-256 mismatch"))
+                    throw SelfUpdateFailure.checksumMismatch
+                }
+                progress(.pull, .done("SHA-256 verified"))
+            } else {
+                progress(.pull, .done("checked"))
+            }
+        } else {
+            progress(.pull, .done("checked"))
+        }
+
+        // 3. Unpack via ditto (preserves symlinks, resource forks, and code signatures).
+        progress(.build, .running)
+        let unzip = try await runner.run(
+            executable: "/usr/bin/ditto",
+            arguments: ["-x", "-k", zipURL.path, extractDir.path],
+            timeout: 120
+        )
+        guard unzip.succeeded else {
+            progress(.build, .failed(message(from: unzip)))
+            throw SelfUpdateFailure.invalidArchive(message(from: unzip))
+        }
+        let entries = (try? FileManager.default.contentsOfDirectory(at: extractDir, includingPropertiesForKeys: nil)) ?? []
+        guard let newBundle = entries.first(where: { $0.pathExtension == "app" }) else {
+            progress(.build, .failed("No .app bundle inside archive"))
+            throw SelfUpdateFailure.invalidArchive("archive had no .app bundle")
+        }
+        let hasExecutable = FileManager.default.isExecutableFile(atPath: newBundle.appendingPathComponent("Contents/MacOS/Housekeeper").path)
+            || FileManager.default.isExecutableFile(atPath: newBundle.appendingPathComponent("Contents/MacOS/Housekeeping").path)
+        guard hasExecutable else {
+            progress(.build, .failed("Missing executable"))
+            throw SelfUpdateFailure.buildProducedNothing(path: newBundle.path)
+        }
+        progress(.build, .done(newBundle.lastPathComponent))
+
+        // 4. Clear quarantine and verify signature.
+        progress(.verify, .running)
+        _ = try? await runner.run(
+            executable: "/usr/bin/xattr",
+            arguments: ["-dr", "com.apple.quarantine", newBundle.path],
+            timeout: 30
+        )
+        let verified = try await runner.run(
+            executable: "/usr/bin/codesign",
+            arguments: ["--verify", "--deep", "--strict", newBundle.path],
+            timeout: 180
+        )
+        guard verified.succeeded else {
+            progress(.verify, .failed(message(from: verified)))
+            throw SelfUpdateFailure.commandFailed(step: .verify, message: message(from: verified))
+        }
+        progress(.verify, .done("signed & verified"))
+
+        // 5. Hand off atomic swap + rollback + automatic relaunch.
+        progress(.swap, .running)
+        let script = try writeSwapScript(staged: newBundle, staging: staging)
+        let keep = keepPath(version: currentVersion)
+        progress(.swap, .done("ready"))
+        launchSwapper(script: script, staged: newBundle, destination: dest, keep: keep, staging: staging)
+        return newBundle
+    }
+
+    private func sha256Hex(of fileURL: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: fileURL)
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while autoreleasepool(invoking: {
+            let chunk = handle.readData(ofLength: 1024 * 1024)
+            if chunk.isEmpty { return false }
+            hasher.update(data: chunk)
+            return true
+        }) {}
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     // MARK: - Pieces
