@@ -324,25 +324,26 @@ final class SelfUpdateEngine {
             throw SelfUpdateFailure.downloadFailed(error.localizedDescription)
         }
 
-        // 2. Verify SHA-256 against SHA256SUMS.txt when published.
+        // 2. Verify SHA-256 against SHA256SUMS.txt (fail-closed whenever published).
         progress(.pull, .running)
         if let sumsURL = release.checksumsURL {
             var sumReq = URLRequest(url: sumsURL, timeoutInterval: 30)
             sumReq.setValue("Housekeeper/\(currentVersion)", forHTTPHeaderField: "User-Agent")
-            if let (sumData, sumResp) = try? await URLSession.shared.data(for: sumReq),
-               let http = sumResp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-               let sumText = String(data: sumData, encoding: .utf8),
-               let expected = SelfUpdateChecker.parseExpectedSHA256(sumText, assetName: release.assetName) {
-                let actual = try sha256Hex(of: zipURL)
-                guard actual.lowercased() == expected.lowercased() else {
-                    try? FileManager.default.removeItem(at: staging)
-                    progress(.pull, .failed("SHA-256 mismatch"))
-                    throw SelfUpdateFailure.checksumMismatch
-                }
-                progress(.pull, .done("SHA-256 verified"))
-            } else {
-                progress(.pull, .done("checked"))
+            guard let (sumData, sumResp) = try? await URLSession.shared.data(for: sumReq),
+                  let http = sumResp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  let sumText = String(data: sumData, encoding: .utf8),
+                  let expected = SelfUpdateChecker.parseExpectedSHA256(sumText, assetName: release.assetName) else {
+                try? FileManager.default.removeItem(at: staging)
+                progress(.pull, .failed("Could not verify SHA256SUMS.txt"))
+                throw SelfUpdateFailure.checksumMismatch
             }
+            let actual = try sha256Hex(of: zipURL)
+            guard actual.lowercased() == expected.lowercased() else {
+                try? FileManager.default.removeItem(at: staging)
+                progress(.pull, .failed("SHA-256 mismatch"))
+                throw SelfUpdateFailure.checksumMismatch
+            }
+            progress(.pull, .done("SHA-256 verified"))
         } else {
             progress(.pull, .done("checked"))
         }
