@@ -1,6 +1,7 @@
 // Housekeeping — Core Data Models
 // Foundation types for the application
 
+import Darwin
 import Foundation
 
 // MARK: - Scan Result
@@ -658,7 +659,7 @@ enum LaunchBehaviorPolicy {
             return true
         }
         if let parent = parentASN?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-           parent == "loginwindow" || parent == "launchd" {
+           parent == "loginwindow" {
             return true
         }
         return false
@@ -671,5 +672,73 @@ enum LaunchBehaviorPolicy {
         guard let end = rest.firstIndex(of: "\"") else { return nil }
         let value = String(rest[..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
         return value.isEmpty ? nil : value
+    }
+}
+
+// MARK: - Permissions probe & first-time setup gating (zero-prompt & testable)
+
+enum PermissionProbe {
+    static func defaultFullDiskProbePaths(
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> [String] {
+        [
+            "/Library/Application Support/com.apple.TCC/TCC.db",
+            homeDirectory.appendingPathComponent("Library/Safari/Bookmarks.plist").path,
+            homeDirectory.appendingPathComponent("Library/Messages/chat.db").path,
+            homeDirectory.appendingPathComponent("Library/Application Support/com.apple.TCC/TCC.db").path
+        ]
+    }
+
+    /// Tests real kernel TCC access without triggering folder-by-folder prompts
+    /// (Desktop/Documents/Downloads are never touched here).
+    static func hasFullDiskAccess(
+        probePaths: [String] = defaultFullDiskProbePaths(),
+        trashDirectory: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")
+    ) -> Bool {
+        for path in probePaths {
+            let fd = Darwin.open(path, O_RDONLY)
+            if fd >= 0 {
+                Darwin.close(fd)
+                return true
+            }
+            if errno == EPERM || errno == EACCES {
+                return false
+            }
+        }
+        return (try? FileManager.default.contentsOfDirectory(atPath: trashDirectory.path)) != nil
+    }
+}
+
+enum PermissionsSetupDecision {
+    static let hasCompletedSetupKey = "housekeeping.hasCompletedPermissionsSetup"
+
+    static func allCorePermissionsReady(
+        hasFullDiskAccess: Bool,
+        helperInstalled: Bool,
+        loginNeedsApproval: Bool,
+        hasChosenCleanupMode: Bool
+    ) -> Bool {
+        hasFullDiskAccess && helperInstalled && !loginNeedsApproval && hasChosenCleanupMode
+    }
+
+    static func shouldShowSetup(
+        hasCompletedSetup: Bool,
+        hasChosenCleanupMode: Bool,
+        hasFullDiskAccess: Bool,
+        helperInstalled: Bool,
+        loginNeedsApproval: Bool
+    ) -> Bool {
+        if allCorePermissionsReady(
+            hasFullDiskAccess: hasFullDiskAccess,
+            helperInstalled: helperInstalled,
+            loginNeedsApproval: loginNeedsApproval,
+            hasChosenCleanupMode: hasChosenCleanupMode
+        ) {
+            return false
+        }
+        if !hasChosenCleanupMode {
+            return true
+        }
+        return !hasCompletedSetup
     }
 }

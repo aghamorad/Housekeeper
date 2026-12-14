@@ -1,3 +1,14 @@
+## 2026-12-14 — Housekeeper 0.38.15 (91): One-Time Guided Permissions Setup, Live Full Disk Access Status & Plain `Info.plist` Usage Descriptions
+
+**What changed:**
+1. **Zero-Guesswork Live Full Disk Access Probe & Non-Repeating Setup Gating (`Core/Models.swift`, `UI/ContentView.swift`, `UI/SettingsView.swift`):**
+   - Added `PermissionProbe.hasFullDiskAccess()` testing real kernel TCC access via `Darwin.open(..., O_RDONLY)` on non-prompting paths (`/Library/Application Support/com.apple.TCC/TCC.db`, `~/Library/Safari/Bookmarks.plist`, `~/Library/Messages/chat.db`) without ever triggering `Desktop`/`Documents`/`Downloads` popups.
+   - Added `PermissionsSetupDecision.shouldShowSetup(...)` and replaced `CleanupModeOnboardingSheet` with `HousekeeperSetupSheet` checking **Full Disk Access** (with 1-click **Open Full Disk Access**, **Show in Applications**, and live `1.0s` + `didBecomeActive` status refresh), **One-Time Mac Password Helper** (**Allow Once** / **Merge Into One**), **Login Item Approval** (when held), and **Cleaning Style** (`Direct Clean` vs `Quarantine`) in one screen — auto-skipping when everything is ready, and never repeating once completed or skipped (`housekeeping.hasCompletedPermissionsSetup`).
+   - Added live Full Disk Access status + **Guided Setup…** button inside `Settings → Permissions` (and `.housekeepingOpenPermissionsSetup` notification).
+2. **`Info.plist` Usage Descriptions & `Quit & Reopen` Safety (`Housekeeping/Info.plist`, `Core/Models.swift`):**
+   - Added `NSDesktopFolderUsageDescription`, `NSDocumentsFolderUsageDescription`, `NSDownloadsFolderUsageDescription`, `NSRemovableVolumesUsageDescription`, and `NSAppleEventsUsageDescription`.
+   - Narrowed `LaunchBehaviorPolicy` `ParentASN` matching strictly to `"loginwindow"` so System Settings' **Quit & Reopen** after granting Full Disk Access reopens Housekeeper visibly instead of hiding it.
+
 ## 2026-12-14 — Housekeeper 0.38.14 (90): Background-Mode Boot/Login Startup Fix & Escapable `Housekeeper Updates` Sheet
 
 **Root causes fixed:**

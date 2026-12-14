@@ -19,9 +19,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.38.14</string>
+	<string>0.38.15</string>
 	<key>CFBundleVersion</key>
-	<string>90</string>
+	<string>91</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
@@ -30,6 +30,16 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright 2025. All rights reserved.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Housekeeper checks your Desktop only when you scan for leftover files or browse storage in Space Lens.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Housekeeper reads Documents only when you browse storage in Space Lens or scan for app leftovers.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Housekeeper reads Downloads only when you browse storage or review old installers you choose to clean.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Housekeeper reads external drives only when you browse storage, compare folders, or safely eject them.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Housekeeper uses Finder and System Events only when moving items to Trash cleanly or setting up the one-time helper.</string>
 	<key>NSMainStoryboardFile</key>
 	<string></string>
 	<key>NSPrincipalClass</key>

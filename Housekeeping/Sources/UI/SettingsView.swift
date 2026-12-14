@@ -8,6 +8,7 @@ struct SettingsView: View {
     @ObservedObject private var helper = PrivilegedHelper.shared
     @State private var helperNotice: String?
     @State private var installingHelper = false
+    @State private var hasFullDiskAccess = PermissionProbe.hasFullDiskAccess()
     @Environment(\.uiStyle) private var style
     @AppStorage("housekeeping.appearance") private var appearance = "system"
     @AppStorage("housekeeping.textZoomStep") private var textZoomStep = 0
@@ -107,6 +108,38 @@ struct SettingsView: View {
 
             Section("Permissions") {
                 HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: hasFullDiskAccess ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
+                        .foregroundStyle(hasFullDiskAccess ? .green : .orange)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(hasFullDiskAccess ? "Full Disk Access granted" : "Full Disk Access not granted yet")
+                            .font(.headline)
+                        Text(hasFullDiskAccess
+                             ? "Housekeeper can read Trash and app folders in one pass without nagging you folder by folder."
+                             : "Without Full Disk Access, Housekeeper cannot read Trash and macOS may interrupt scans folder by folder.")
+                            .font(.callout)
+                            .foregroundStyle(style.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    HStack(spacing: 8) {
+                        Button("Guided Setup…") {
+                            WindowOpener.shared.withWindow {
+                                NotificationCenter.default.post(name: .housekeepingOpenPermissionsSetup, object: nil)
+                            }
+                        }
+                        Button("Open Full Disk Access") {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(hasFullDiskAccess)
+                    }
+                }
+
+                Divider()
+
+                HStack(alignment: .top, spacing: 10) {
                     Image(systemName: helper.isAvailable ? "checkmark.shield.fill" : "key.horizontal.fill")
                         .foregroundStyle(helper.isAvailable ? .green : style.secondaryText)
                     VStack(alignment: .leading, spacing: 4) {
@@ -180,18 +213,19 @@ struct SettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Button("Open Full Disk Access Settings") {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
-                        NSWorkspace.shared.open(url)
-                    }
-                }
-
-                Text("Housekeeper is signed with a stable local certificate, so a Full Disk Access grant now survives updates. Before this, every new build looked like a different app to macOS and the permission was silently dropped.")
+                Text("Housekeeper is signed with a stable local certificate, so a Full Disk Access grant survives updates. Before this, every new build looked like a different app to macOS and the permission was silently dropped.")
                     .font(.callout)
                     .foregroundStyle(style.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .onAppear { helper.refresh() }
+            .onAppear {
+                hasFullDiskAccess = PermissionProbe.hasFullDiskAccess()
+                helper.refresh()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                hasFullDiskAccess = PermissionProbe.hasFullDiskAccess()
+                helper.refresh()
+            }
 
             Section("This Mac & Compatibility") {
                 LabeledContent("Chip") {

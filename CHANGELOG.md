@@ -1,3 +1,9 @@
+## 0.38.15 — One-Time Guided Permissions Setup & Live Full Disk Access Status
+
+- **No more guessing or repeated permission surprises:** Added `PermissionProbe` and `PermissionsSetupDecision` (`Core/Models.swift`) plus `HousekeeperSetupSheet` (`UI/ContentView.swift`) so first-time setup checks **Full Disk Access**, **One-Time Mac Password Helper**, **Login Item Approval** (when needed), and **Cleaning Style** in one calm screen with live auto-refreshing `Granted` / `Needs 1 Switch` badges — auto-skipping if already configured, and never repeating once finished or skipped.
+- **Clear macOS permission prompts & Settings visibility:** Added `NSDesktopFolderUsageDescription`, `NSDocumentsFolderUsageDescription`, `NSDownloadsFolderUsageDescription`, `NSRemovableVolumesUsageDescription`, and `NSAppleEventsUsageDescription` to `Info.plist`, and surfaced live Full Disk Access status plus a `Guided Setup…` button in `Settings → Permissions`.
+- **Quit & Reopen safety:** Narrowed `LaunchBehaviorPolicy` `ParentASN` matching strictly to `loginwindow` so macOS System Settings' **Quit & Reopen** after toggling Full Disk Access reopens Housekeeper visibly.
+
 ## 0.38.14 — Background Login Startup Fix & Escapable Housekeeper Updates Sheet
 
 - **Quiet background startup on boot/login:** Added LaunchServices `ParentASN` (`loginwindow` / `launchd`) detection in `LaunchBehaviorPolicy` alongside `--background`, `keyAELaunchedAsLogInItem`, and `launchIsDefault == false`; extended `WindowOpener` suppression across `NSWindow.didUpdateNotification` / `didChangeOcclusionStateNotification` with `alphaValue = 0`; and deferred startup alerts/sheets in `ContentView` until a main window is actually visible so Housekeeper stays in the menu bar at computer boot instead of opening its full window.

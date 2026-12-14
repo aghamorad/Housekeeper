@@ -1744,7 +1744,67 @@ struct SafetyTests {
             try expect(false, "Expected .unknown when a newer release tag has no zip asset.")
         }
 
-        print("Housekeeping safety, scanner, classification, explanation, last-used age, running-application, quarantine, quarantine-migration, cleanup-history, left-alone-list, working-copy-guard, path-display, office-add-in-audit, two-folder-reconcile, cleaner-scope, space-lens, trash-scope, route-tunnel-state, launch-behavior, and self-update tests passed: \(assertionCount) assertions")
+        try expect(
+            !LaunchBehaviorPolicy.shouldStartInMenuBarOnly(
+                arguments: ["/Applications/Housekeeper.app/Contents/MacOS/Housekeeper"],
+                startInMenuBarAtLogin: true,
+                appleEventProp: nil,
+                launchIsDefault: true,
+                parentASN: "launchd"
+            ),
+            "System Settings Quit & Reopen (launchd without --background) must reopen normally rather than staying hidden."
+        )
+        let fm = FileManager.default
+        let fdaDir = testRoot.appendingPathComponent("FDAProbeFixture", isDirectory: true)
+        try fm.createDirectory(at: fdaDir, withIntermediateDirectories: true)
+        let readableProbe = fdaDir.appendingPathComponent("readable.db")
+        try Data([1, 2, 3]).write(to: readableProbe)
+        let lockedProbe = fdaDir.appendingPathComponent("locked.db")
+        try Data([1, 2, 3]).write(to: lockedProbe)
+        try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: lockedProbe.path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: lockedProbe.path) }
+        if geteuid() != 0 {
+            try expect(
+                !PermissionProbe.hasFullDiskAccess(probePaths: [lockedProbe.path], trashDirectory: fdaDir),
+                "PermissionProbe must report false when TCC/file probe returns EPERM/EACCES."
+            )
+        }
+        try expect(
+            PermissionProbe.hasFullDiskAccess(probePaths: [fdaDir.appendingPathComponent("missing.db").path, readableProbe.path], trashDirectory: fdaDir),
+            "PermissionProbe must skip non-existent probe paths and succeed on an accessible probe."
+        )
+        try expect(
+            !PermissionsSetupDecision.shouldShowSetup(
+                hasCompletedSetup: false,
+                hasChosenCleanupMode: true,
+                hasFullDiskAccess: true,
+                helperInstalled: true,
+                loginNeedsApproval: false
+            ),
+            "Setup sheet must auto-skip when all permissions and cleanup mode are already configured."
+        )
+        try expect(
+            PermissionsSetupDecision.shouldShowSetup(
+                hasCompletedSetup: false,
+                hasChosenCleanupMode: true,
+                hasFullDiskAccess: false,
+                helperInstalled: true,
+                loginNeedsApproval: false
+            ),
+            "Setup sheet must show once at setup when Full Disk Access is missing."
+        )
+        try expect(
+            !PermissionsSetupDecision.shouldShowSetup(
+                hasCompletedSetup: true,
+                hasChosenCleanupMode: true,
+                hasFullDiskAccess: false,
+                helperInstalled: false,
+                loginNeedsApproval: true
+            ),
+            "Setup sheet must never repeat automatically once the user has finished or skipped setup."
+        )
+
+        print("Housekeeping safety, scanner, classification, explanation, last-used age, running-application, quarantine, quarantine-migration, cleanup-history, left-alone-list, working-copy-guard, path-display, office-add-in-audit, two-folder-reconcile, cleaner-scope, space-lens, trash-scope, route-tunnel-state, launch-behavior, permissions-setup, and self-update tests passed: \(assertionCount) assertions")
     }
 
     @MainActor

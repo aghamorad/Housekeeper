@@ -40,6 +40,7 @@ extension Notification.Name {
     static let housekeepingOpenBatteryHealth = Notification.Name("HousekeepingOpenBatteryHealth")
     static let housekeepingOpenUninstaller = Notification.Name("HousekeepingOpenUninstaller")
     static let housekeepingOpenUpdates = Notification.Name("HousekeepingOpenUpdates")
+    static let housekeepingOpenPermissionsSetup = Notification.Name("HousekeepingOpenPermissionsSetup")
     /// The panel was dismissed, so the next opening starts at the overview rather
     /// than on whichever page was left behind.
     static let housekeepingPanelClosed = Notification.Name("HousekeepingPanelClosed")

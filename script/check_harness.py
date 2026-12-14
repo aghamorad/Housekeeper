@@ -115,6 +115,19 @@ if "loginwindow" in models_src and "lsappinfo" in app_del and "didUpdateNotifica
 else:
     fail("Login background suppression missing loginwindow or didUpdateNotification guard")
 
+cv_src = read("Housekeeping/Sources/UI/ContentView.swift")
+sv_src = read("Housekeeping/Sources/UI/SettingsView.swift")
+if "PermissionProbe" in models_src and "HousekeeperSetupSheet" in cv_src and "hasFullDiskAccess" in sv_src:
+    ok("Guided one-time Permissions Setup and live Full Disk Access status verified")
+else:
+    fail("Missing PermissionProbe, HousekeeperSetupSheet, or live Full Disk Access status in Settings")
+
+for key in ["NSDesktopFolderUsageDescription", "NSDocumentsFolderUsageDescription", "NSDownloadsFolderUsageDescription", "NSAppleEventsUsageDescription"]:
+    if key not in plist:
+        fail(f"Info.plist missing {key}")
+if all(k in plist for k in ["NSDesktopFolderUsageDescription", "NSDocumentsFolderUsageDescription", "NSDownloadsFolderUsageDescription", "NSAppleEventsUsageDescription"]):
+    ok("Info.plist macOS privacy usage descriptions present")
+
 for c in CHECKS: print(c)
 for e in ERRORS: print(e, file=sys.stderr)
 print(f"\nHarness Check Summary: {len(CHECKS)} passed, {len(ERRORS)} failed")

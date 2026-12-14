@@ -20,9 +20,10 @@ struct ContentView: View {
     @State private var showUpdateAvailableAlert = false
     @State private var updateAvailableMessage = ""
     @State private var promptedUpdateCommit: String? = nil
-    @State private var showCleanupModeChoice = false
+    @State private var showPermissionsSetup = false
     @AppStorage(CleanupModeSettings.hasChosenModeKey) private var hasChosenCleanupMode = false
     @AppStorage(CleanupModeSettings.quarantineModeKey) private var quarantineModeEnabled = false
+    @AppStorage(PermissionsSetupDecision.hasCompletedSetupKey) private var hasCompletedPermissionsSetup = false
 
 
     /// The view a sheet shows, one screen per case. Each is given the
@@ -138,16 +139,26 @@ struct ContentView: View {
                 WindowOpener.shared.register { openWindow(id: "main") }
                 maybePresentDeferredPrompts()
             }
-            .sheet(isPresented: $showCleanupModeChoice) {
-                CleanupModeOnboardingSheet(
+            .sheet(isPresented: $showPermissionsSetup) {
+                HousekeeperSetupSheet(
                     quarantineModeEnabled: $quarantineModeEnabled,
-                    onContinue: {
+                    showCleanupModeChoice: !hasChosenCleanupMode,
+                    onSkip: {
                         hasChosenCleanupMode = true
-                        showCleanupModeChoice = false
+                        hasCompletedPermissionsSetup = true
+                        showPermissionsSetup = false
+                    },
+                    onDone: {
+                        hasChosenCleanupMode = true
+                        hasCompletedPermissionsSetup = true
+                        showPermissionsSetup = false
                     }
                 )
                 .environment(\.uiStyle, style)
                 .housekeepingSurface(style)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .housekeepingOpenPermissionsSetup)) { _ in
+                showPermissionsSetup = true
             }
             .alert("Replace the old root helper?", isPresented: $showLegacyHelperAlert) {
                 Button("Replace It Now") {
@@ -213,8 +224,24 @@ struct ContentView: View {
         if PrivilegedHelper.shared.isLegacyInstall {
             showLegacyHelperAlert = true
         }
-        if !hasChosenCleanupMode {
-            showCleanupModeChoice = true
+        let hasFDA = PermissionProbe.hasFullDiskAccess()
+        let helperReady = PrivilegedHelper.shared.isInstalled && !PrivilegedHelper.shared.needsAssociationRepair
+        let loginNeedsApproval = LoginItem.shared.needsApproval
+        if PermissionsSetupDecision.allCorePermissionsReady(
+            hasFullDiskAccess: hasFDA,
+            helperInstalled: helperReady,
+            loginNeedsApproval: loginNeedsApproval,
+            hasChosenCleanupMode: hasChosenCleanupMode
+        ) {
+            hasCompletedPermissionsSetup = true
+        } else if PermissionsSetupDecision.shouldShowSetup(
+            hasCompletedSetup: hasCompletedPermissionsSetup,
+            hasChosenCleanupMode: hasChosenCleanupMode,
+            hasFullDiskAccess: hasFDA,
+            helperInstalled: helperReady,
+            loginNeedsApproval: loginNeedsApproval
+        ) {
+            showPermissionsSetup = true
         }
         if case .available(let report) = appState.selfUpdateState,
            (report.release != nil || appState.selfUpdateSource != nil),
@@ -3949,16 +3976,29 @@ private struct QuickJumpPalette: View {
     }
 }
 
-/// Shown once on first open so the user picks Direct Clean (straight to macOS
-/// Trash, default) or opt-in Quarantine Safety Net — and never thinks about it
-/// again unless they toggle it in Settings.
-private struct CleanupModeOnboardingSheet: View {
+/// Shown once on first open (when any setup permission or cleanup style has not
+/// been configured yet) so the user can grant Full Disk Access, optional
+/// one-time helper permission, and cleanup style in one calm place — never
+/// repeating automatically once finished or skipped, and never leaving anyone guessing.
+private struct HousekeeperSetupSheet: View {
     @Binding var quarantineModeEnabled: Bool
-    let onContinue: () -> Void
+    let showCleanupModeChoice: Bool
+    let onSkip: () -> Void
+    let onDone: () -> Void
+
     @Environment(\.uiStyle) private var style
+    @ObservedObject private var helper = PrivilegedHelper.shared
+    @ObservedObject private var loginItem = LoginItem.shared
+    @State private var hasFullDiskAccess = PermissionProbe.hasFullDiskAccess()
+    @State private var installingHelper = false
+    @State private var helperNotice: String?
+
+    private var allReady: Bool {
+        hasFullDiskAccess && helper.isAvailable && !helper.needsAssociationRepair && !loginItem.needsApproval
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 14) {
                 if let mascot = HousekeeperMascot.loadMascot() {
                     Image(nsImage: mascot)
@@ -3967,50 +4007,259 @@ private struct CleanupModeOnboardingSheet: View {
                         .frame(width: 48, height: 48)
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("How should Housekeeper clean?")
+                    Text("Set Up Housekeeper Once")
                         .font(.system(size: 21, weight: .semibold, design: .rounded))
-                    Text("Pick your style once. You can change this anytime in Settings.")
+                    Text("Check these permissions once so macOS stops asking you folder by folder or password by password.")
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                Spacer(minLength: 0)
             }
 
-            VStack(spacing: 10) {
-                choiceCard(
-                    title: "Direct Clean (Recommended)",
-                    subtitle: "Simple: you clean or uninstall it and it goes straight to macOS Trash. No extra Quarantine folder or second cleanup step.",
-                    icon: "trash.fill",
-                    selected: !quarantineModeEnabled
-                ) {
-                    HousekeepingFeedback.press()
-                    quarantineModeEnabled = false
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    fullDiskAccessCard
+                    helperCard
+                    if loginItem.needsApproval {
+                        loginApprovalCard
+                    }
+                    if showCleanupModeChoice {
+                        cleanupModeSection
+                    }
                 }
-
-                choiceCard(
-                    title: "Quarantine Safety Net",
-                    subtitle: "Hold cleaned files and uninstalled apps inside ~/Housekeeper Quarantine first with a 1-click Undo button before deleting later.",
-                    icon: "archivebox.fill",
-                    selected: quarantineModeEnabled
-                ) {
-                    HousekeepingFeedback.press()
-                    quarantineModeEnabled = true
-                }
+                .padding(.vertical, 2)
             }
+            .frame(maxHeight: 450)
 
-            HStack {
-                Text("Personal files, Apple containers, and AI models remain protected in both modes.")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                ThemeButton(title: "Skip for Now", help: "Close setup without asking again automatically. You can always open it later in Settings → Permissions.") {
+                    onSkip()
+                }
                 Spacer(minLength: 12)
-                ThemeButton(title: "Continue", systemImage: "checkmark", isPrimary: true) {
-                    onContinue()
+                ThemeButton(
+                    title: allReady ? "All Set — Done" : "Done",
+                    systemImage: "checkmark",
+                    isPrimary: true,
+                    help: "Save your choices and finish setup."
+                ) {
+                    onDone()
                 }
                 .keyboardShortcut(.defaultAction)
             }
         }
         .padding(26)
-        .frame(width: 540)
+        .frame(width: 600)
+        .onExitCommand { onSkip() }
+        .onAppear { refreshStatuses() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshStatuses()
+        }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled else { break }
+                refreshStatuses()
+            }
+        }
+    }
+
+    private func refreshStatuses() {
+        hasFullDiskAccess = PermissionProbe.hasFullDiskAccess()
+        helper.refresh()
+        loginItem.refresh()
+    }
+
+    private var fullDiskAccessCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: hasFullDiskAccess ? "checkmark.shield.fill" : "externaldrive.badge.checkmark")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(hasFullDiskAccess ? style.positive : style.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Full Disk Access")
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(style.text)
+                    Text("Lets Housekeeper scan Trash and app leftovers in one pass without separate Desktop, Documents, and Downloads popups.")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                statusBadge(
+                    label: hasFullDiskAccess ? "Granted" : "Needs 1 Switch",
+                    positive: hasFullDiskAccess
+                )
+            }
+
+            if !hasFullDiskAccess {
+                Text("1. Click Open Full Disk Access below.\n2. Turn on the switch next to Housekeeper (or click + and pick Housekeeper in Applications).\n3. If macOS offers Quit & Reopen, click it — your setup resumes automatically.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(style.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 10) {
+                    ThemeButton(
+                        title: "Open Full Disk Access",
+                        systemImage: "gearshape",
+                        isPrimary: true,
+                        help: "Opens System Settings → Privacy & Security → Full Disk Access."
+                    ) {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+
+                    ThemeButton(
+                        title: "Show in Applications",
+                        systemImage: "folder",
+                        help: "Reveals Housekeeper.app in Finder in case you want to click + or drag it into Full Disk Access."
+                    ) {
+                        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .housekeepingCard(cornerRadius: 20, highlighted: hasFullDiskAccess)
+    }
+
+    private var helperCard: some View {
+        let ready = helper.isAvailable && !helper.needsAssociationRepair
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: ready ? "checkmark.circle.fill" : "key.horizontal.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(ready ? style.positive : style.secondaryText)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("One-Time Mac Password Helper")
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(style.text)
+                    Text("Lets Route Sweep, DNS Switcher, and VPN Tunnels work without asking for your administrator password every time.")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                statusBadge(
+                    label: ready ? "Ready" : (helper.needsAssociationRepair ? "Needs Merge" : "Optional"),
+                    positive: ready
+                )
+            }
+
+            if !ready {
+                HStack(spacing: 10) {
+                    ThemeButton(
+                        title: installingHelper
+                            ? "Working…"
+                            : (helper.needsAssociationRepair ? "Merge Into One" : "Allow Once"),
+                        systemImage: "key.fill",
+                        isPrimary: hasFullDiskAccess,
+                        help: "Asks for your Mac administrator password once so privileged tools stop asking later."
+                    ) {
+                        guard !installingHelper else { return }
+                        installingHelper = true
+                        helperNotice = nil
+                        Task {
+                            do {
+                                try await helper.install()
+                                helperNotice = "One-time helper installed."
+                            } catch {
+                                helperNotice = error.localizedDescription
+                            }
+                            installingHelper = false
+                            refreshStatuses()
+                        }
+                    }
+                    .disabled(installingHelper)
+                }
+            }
+
+            if let helperNotice {
+                Text(helperNotice)
+                    .font(.system(size: 12))
+                    .foregroundStyle(ready ? style.positive : style.negative)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .housekeepingCard(cornerRadius: 20, highlighted: ready)
+    }
+
+    private var loginApprovalCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: "person.badge.clock")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(style.caution)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Background Menu Bar Approval")
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(style.text)
+                    Text("macOS is holding your Login Item approval so Housekeeper can start quietly in the menu bar when your Mac boots.")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                statusBadge(label: "Needs 1 Click", positive: false)
+            }
+
+            ThemeButton(
+                title: "Open Login Items",
+                systemImage: "arrow.up.forward.app",
+                help: "Opens System Settings → Login Items so you can allow Housekeeper."
+            ) {
+                loginItem.openSystemSettings()
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .housekeepingCard(cornerRadius: 20)
+    }
+
+    private var cleanupModeSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("How should Housekeeper clean?")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(style.text)
+                .padding(.top, 4)
+
+            choiceCard(
+                title: "Direct Clean (Recommended)",
+                subtitle: "Cleaned files and uninstalled apps go straight to macOS Trash. Personal files and AI models remain protected.",
+                icon: "trash.fill",
+                selected: !quarantineModeEnabled
+            ) {
+                HousekeepingFeedback.press()
+                quarantineModeEnabled = false
+            }
+
+            choiceCard(
+                title: "Quarantine Safety Net",
+                subtitle: "Hold cleaned items inside ~/Housekeeper Quarantine first with a 1-click Undo button before deleting later.",
+                icon: "archivebox.fill",
+                selected: quarantineModeEnabled
+            ) {
+                HousekeepingFeedback.press()
+                quarantineModeEnabled = true
+            }
+        }
+    }
+
+    private func statusBadge(label: String, positive: Bool) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: positive ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                .font(.system(size: 11, weight: .semibold))
+            Text(label)
+                .font(.system(size: 11.5, weight: .semibold))
+        }
+        .foregroundStyle(positive ? style.positive : style.caution)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background((positive ? style.positive : style.caution).opacity(0.14), in: Capsule())
     }
 
     private func choiceCard(
