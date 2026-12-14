@@ -45,8 +45,9 @@ struct SelfUpdateView: View {
                 .padding(.horizontal, 22)
                 .padding(.vertical, 14)
         }
-        .frame(width: 640, height: 660)
+        .frame(minWidth: 620, idealWidth: 680, minHeight: 520, idealHeight: 660)
         .background { HousekeepingBackdrop(style: style) }
+        .onExitCommand { appState.showSelfUpdate = false }
         // Asked when the sheet opens rather than when the app launched: a reader
         // who came here wants the answer now, not the one from twenty minutes ago.
         .onAppear {
@@ -99,6 +100,18 @@ struct SelfUpdateView: View {
             }
 
             Spacer(minLength: 0)
+
+            Button {
+                appState.showSelfUpdate = false
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(style.secondaryText)
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .help("Close Housekeeper Updates (Esc)")
+            .accessibilityLabel("Close")
         }
     }
 
@@ -228,7 +241,9 @@ struct SelfUpdateView: View {
 
                     Text(isRelease
                          ? "Press Update & Install to download the verified release, verify its SHA-256 checksum, swap the app safely, and reopen automatically. Your current copy is backed up first."
-                         : "Updating fast-forwards the local source folder and builds a new copy of Housekeeper from it. Your current copy is kept, not deleted.")
+                         : (appState.selfUpdateSource != nil
+                            ? "Updating fast-forwards the local source folder and builds a new copy of Housekeeper from it. Your current copy is kept, not deleted."
+                            : "This commit has not been packaged into a 1-click download yet. Close this window to continue, or select the local Housekeeper source folder below to build from source."))
                         .font(style.smallFont)
                         .foregroundStyle(style.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
@@ -670,9 +685,10 @@ struct SelfUpdateView: View {
                     appState.showSelfUpdate = false
                 }
             } else {
-                if let tree = appState.selfUpdateSource?.tree {
+                if !appState.selfUpdateUsesReleaseBinary,
+                   let tree = appState.selfUpdateSource?.tree {
                     ThemeButton(
-                        title: "Open the Folder",
+                        title: "Open Folder",
                         systemImage: "arrow.up.forward.app",
                         help: "Show \(tree.path) in the Finder."
                     ) {
@@ -697,6 +713,14 @@ struct SelfUpdateView: View {
                 ) {
                     Task { await appState.refreshSelfUpdate() }
                 }
+
+                ThemeButton(
+                    title: "Close",
+                    help: "Close Housekeeper Updates and return to the app (Esc)."
+                ) {
+                    appState.showSelfUpdate = false
+                }
+                .keyboardShortcut(.escape, modifiers: [])
 
                 if case .available(let report) = appState.selfUpdateState,
                    (report.release != nil || appState.selfUpdateSource != nil) {

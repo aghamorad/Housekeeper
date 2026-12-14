@@ -136,12 +136,7 @@ struct ContentView: View {
             // can still be clicked, and it will build this view again to talk to.
             .onAppear {
                 WindowOpener.shared.register { openWindow(id: "main") }
-                if PrivilegedHelper.shared.isLegacyInstall {
-                    showLegacyHelperAlert = true
-                }
-                if !hasChosenCleanupMode {
-                    showCleanupModeChoice = true
-                }
+                maybePresentDeferredPrompts()
             }
             .sheet(isPresented: $showCleanupModeChoice) {
                 CleanupModeOnboardingSheet(
@@ -179,12 +174,13 @@ struct ContentView: View {
             } message: {
                 Text(helperUpgradeError ?? "Could not update the background helper.")
             }
-            .onChange(of: appState.selfUpdateState) { state in
-                if case .available(let report) = state, promptedUpdateCommit != report.remoteCommit {
-                    promptedUpdateCommit = report.remoteCommit
-                    updateAvailableMessage = SelfUpdateView.behindSentence(report)
-                    showUpdateAvailableAlert = true
-                }
+            .onChange(of: appState.selfUpdateState) { _ in
+                maybePresentDeferredPrompts()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeMainNotification)) { note in
+                guard let window = note.object as? NSWindow,
+                      WindowOpener.isMainAppWindow(window) else { return }
+                maybePresentDeferredPrompts()
             }
             .alert("A New Housekeeper Update is Ready", isPresented: $showUpdateAvailableAlert) {
                 Button("Update & Install") {
@@ -206,6 +202,27 @@ struct ContentView: View {
             }
             .modifier(PrimaryNotificationsModifier(appState: appState))
             .modifier(ToolNotificationsModifier(appState: appState))
+    }
+
+    /// Never present startup alerts or sheets while Housekeeper is suppressed in
+    /// menu-bar-only login mode, because presenting a sheet/alert on a hidden
+    /// NSWindow causes macOS/SwiftUI to pull the window back onto the screen.
+    private func maybePresentDeferredPrompts() {
+        guard !WindowOpener.shared.isSuppressingInitialWindow,
+              WindowOpener.shared.hasVisibleMainWindow else { return }
+        if PrivilegedHelper.shared.isLegacyInstall {
+            showLegacyHelperAlert = true
+        }
+        if !hasChosenCleanupMode {
+            showCleanupModeChoice = true
+        }
+        if case .available(let report) = appState.selfUpdateState,
+           (report.release != nil || appState.selfUpdateSource != nil),
+           promptedUpdateCommit != report.remoteCommit {
+            promptedUpdateCommit = report.remoteCommit
+            updateAvailableMessage = SelfUpdateView.behindSentence(report)
+            showUpdateAvailableAlert = true
+        }
     }
 
     private func workspaceTitle(_ screen: AppState.Screen) -> String {
@@ -3789,6 +3806,12 @@ private final class FullScreenProbeView: NSView {
         let isSettings = window.identifier?.rawValue.localizedCaseInsensitiveContains("settings") == true
             || window.title == "Settings"
         guard !isSettings else { return }
+        if WindowOpener.shared.isSuppressingInitialWindow {
+            window.isRestorable = false
+            window.alphaValue = 0
+            window.orderOut(nil)
+            return
+        }
         window.styleMask.insert([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none

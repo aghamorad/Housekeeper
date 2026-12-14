@@ -630,3 +630,46 @@ extension URL {
         return "~" + full.dropFirst(home.count)
     }
 }
+
+// MARK: - Launch behavior decision (pure & testable)
+
+/// Evaluates whether Housekeeper was started at login / in background mode so
+/// SwiftUI's automatic main window stays hidden in the menu bar.
+enum LaunchBehaviorPolicy {
+    static let loginItemEventProp: UInt32 = 0x6C67_6974     // 'lgit' (keyAELaunchedAsLogInItem)
+    static let serviceItemEventProp: UInt32 = 0x7376_6369   // 'svci' (keyAELaunchedAsServiceItem)
+
+    static func shouldStartInMenuBarOnly(
+        arguments: [String],
+        startInMenuBarAtLogin: Bool,
+        appleEventProp: UInt32?,
+        launchIsDefault: Bool?,
+        parentASN: String?
+    ) -> Bool {
+        if arguments.contains("--background") || arguments.contains("--menubar-only") {
+            return true
+        }
+        guard startInMenuBarAtLogin else { return false }
+
+        if appleEventProp == loginItemEventProp || appleEventProp == serviceItemEventProp {
+            return true
+        }
+        if launchIsDefault == false {
+            return true
+        }
+        if let parent = parentASN?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+           parent == "loginwindow" || parent == "launchd" {
+            return true
+        }
+        return false
+    }
+
+    /// Parses `parentASN="loginwindow"` from `lsappinfo info -only ParentASN pid:<pid>`.
+    static func parseParentASN(fromLsappinfoOutput output: String) -> String? {
+        guard let range = output.range(of: "parentASN=\"") else { return nil }
+        let rest = output[range.upperBound...]
+        guard let end = rest.firstIndex(of: "\"") else { return nil }
+        let value = String(rest[..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : value
+    }
+}

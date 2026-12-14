@@ -1,3 +1,13 @@
+## 2026-12-14 — Housekeeper 0.38.14 (90): Background-Mode Boot/Login Startup Fix & Escapable `Housekeeper Updates` Sheet
+
+**Root causes fixed:**
+1. **Opened in full window at Mac boot instead of background mode (`Core/Models.swift`, `AppDelegate.swift`, `MenuBar/StatusItemController.swift`, `UI/ContentView.swift`):**
+   - `SMAppService.mainApp` / macOS Login Items launch `/Applications/Housekeeper.app` with no `--background` flag, `NSAppleEventManager.currentAppleEvent` is `nil` in `willFinishLaunching`/`didFinishLaunching`, and `launchIsDefaultUserInfoKey` can be `true` — even though LaunchServices records `parentASN="loginwindow"`. Added `LaunchBehaviorPolicy` + `/usr/bin/lsappinfo info -only ParentASN pid:<pid>` check to detect `loginwindow`/`launchd` launches reliably.
+   - `WindowOpener.beginSilentLaunchSuppression()` previously missed `.accessory` SwiftUI windows (only observing `didBecomeKey`/`didBecomeMain`/`didExpose`) and timed out after 2.5s, allowing `ContentView`'s `.task { await appState.startSelfUpdateCheck() }` alert to force the hidden window onto the screen. Extended suppression synchronously on `@MainActor` to `didUpdateNotification` and `didChangeOcclusionStateNotification` (`alphaValue = 0`, 8.0s boot settle) and deferred `ContentView` startup alerts/sheets until `WindowOpener.shared.hasVisibleMainWindow` is true.
+2. **Trapped `Housekeeper Updates` sheet (`UI/SelfUpdateView.swift`, `SelfUpdate/SelfUpdateCheck.swift`, `SelfUpdate/SelfUpdateEngine.swift`, `UI/ContentView.swift`):**
+   - `SelfUpdateView` had no `Close` button and no Escape handler, and `v0.38.13` lacked a `.zip` asset so `SelfUpdateChecker` fell back to a raw commit comparison (`release: nil`, `selfUpdateSource: nil` because `C3PO/Housekeeper` wasn't in `SourceTreeLocator`), hiding `Update & Install` while leaving no way out of the modal sheet.
+   - Added top-right `xmark` button, bottom `Close` button (`.keyboardShortcut(.escape)`), and `.onExitCommand`; added `SelfUpdateChecker.resolveTagWithoutAssetState` so a matching release tag without a zip resolves cleanly to `.upToDate`; added `C3PO/Housekeeper` to `SourceTreeLocator`; and gated startup update alerts to actionable updates (`release != nil || selfUpdateSource != nil`).
+
 ## 2026-12-06 — Housekeeper 0.38.12 (88): Grouped Menu Bar App Rows, Real Memory Pressure & Swap, Live `oMLX.app` Load/Unload, External Drive Eject & Sleep/Thermal Clarity
 
 **What changed:**

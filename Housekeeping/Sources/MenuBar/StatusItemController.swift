@@ -65,51 +65,84 @@ final class WindowOpener {
     private var waiting: (@MainActor @Sendable () -> Void)?
     private(set) var isSuppressingInitialWindow = false
     private var suppressionObservers: [NSObjectProtocol] = []
+    private var suppressionToken = UUID()
 
     private init() {}
+
+    private static func isSettingsWindow(_ window: NSWindow) -> Bool {
+        window.identifier?.rawValue.localizedCaseInsensitiveContains("settings") == true
+            || window.title == "Settings"
+    }
+
+    static func isMainAppWindow(_ window: NSWindow) -> Bool {
+        window.level == .normal && window.styleMask.contains(.titled) && !isSettingsWindow(window)
+    }
+
+    var hasVisibleMainWindow: Bool {
+        NSApp.windows.contains { Self.isMainAppWindow($0) && $0.isVisible && $0.alphaValue > 0.01 }
+    }
 
     /// Suppresses SwiftUI's automatic main window when launched at login or with
     /// `--background`, keeping Housekeeper quietly in the menu bar until asked.
     func beginSilentLaunchSuppression() {
         guard !isSuppressingInitialWindow else { return }
         isSuppressingInitialWindow = true
-        suppressVisibleMainWindows()
+        let token = UUID()
+        suppressionToken = token
+        suppressVisibleMainWindows(restoreAlphaAfterOrderOut: false)
 
         let center = NotificationCenter.default
         let names: [Notification.Name] = [
             NSWindow.didBecomeKeyNotification,
             NSWindow.didBecomeMainNotification,
-            NSWindow.didExposeNotification
+            NSWindow.didExposeNotification,
+            NSWindow.didUpdateNotification,
+            NSWindow.didChangeOcclusionStateNotification
         ]
         suppressionObservers = names.map { name in
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
-                Task { @MainActor in
+                MainActor.assumeIsolated {
                     guard let self, self.isSuppressingInitialWindow,
                           let window = note.object as? NSWindow,
-                          window.level == .normal,
-                          window.styleMask.contains(.titled) else { return }
+                          Self.isMainAppWindow(window) else { return }
                     window.isRestorable = false
-                    window.orderOut(nil)
+                    window.alphaValue = 0
+                    if window.isVisible {
+                        window.orderOut(nil)
+                    }
                 }
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
-            self?.endSilentLaunchSuppression()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) { [weak self] in
+            guard let self, self.isSuppressingInitialWindow, self.suppressionToken == token else { return }
+            self.endSilentLaunchSuppression(revealExisting: false)
         }
     }
 
-    func endSilentLaunchSuppression() {
+    func endSilentLaunchSuppression(revealExisting: Bool = false) {
+        suppressionToken = UUID()
         isSuppressingInitialWindow = false
         for observer in suppressionObservers {
             NotificationCenter.default.removeObserver(observer)
         }
         suppressionObservers.removeAll()
+        if revealExisting {
+            for window in NSApp.windows where Self.isMainAppWindow(window) {
+                window.alphaValue = 1
+            }
+        } else {
+            suppressVisibleMainWindows(restoreAlphaAfterOrderOut: true)
+        }
     }
 
-    func suppressVisibleMainWindows() {
-        for window in NSApp.windows where window.level == .normal && window.styleMask.contains(.titled) {
+    func suppressVisibleMainWindows(restoreAlphaAfterOrderOut: Bool = false) {
+        for window in NSApp.windows where Self.isMainAppWindow(window) {
             window.isRestorable = false
+            window.alphaValue = 0
             window.orderOut(nil)
+            if restoreAlphaAfterOrderOut {
+                window.alphaValue = 1
+            }
         }
     }
 
@@ -118,7 +151,7 @@ final class WindowOpener {
     func register(_ open: @escaping @MainActor @Sendable () -> Void) {
         self.open = open
         if isSuppressingInitialWindow {
-            suppressVisibleMainWindows()
+            suppressVisibleMainWindows(restoreAlphaAfterOrderOut: false)
         } else {
             deliver()
         }
@@ -127,10 +160,11 @@ final class WindowOpener {
     /// Brings the window back, running `then` once it is there — immediately if it
     /// was only closed or hidden, or when it comes up if it has to be built again.
     func withWindow(_ then: @escaping @MainActor @Sendable () -> Void) {
-        endSilentLaunchSuppression()
+        endSilentLaunchSuppression(revealExisting: true)
         bringForward()
 
         if let window = liveWindow() {
+            window.alphaValue = 1
             if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
             // An accessory app can be refused the activation it just asked for, and
@@ -154,6 +188,8 @@ final class WindowOpener {
         // not depend on the `openWindow` action still being valid after its view
         // was torn down.
         if let dormant = dormantWindow() {
+            dormant.alphaValue = 1
+            if dormant.isMiniaturized { dormant.deminiaturize(nil) }
             dormant.makeKeyAndOrderFront(nil)
             if !NSApp.isActive { dormant.orderFrontRegardless() }
             DispatchQueue.main.async(execute: then)
@@ -166,11 +202,7 @@ final class WindowOpener {
     /// A window the app has closed but not released. SwiftUI keeps these around,
     /// and unlike a live window they are not in `liveWindow()`.
     private func dormantWindow() -> NSWindow? {
-        NSApp.windows.first {
-            $0.level == .normal
-                && $0.styleMask.contains(.titled)
-                && $0.identifier?.rawValue.contains("main") == true
-        }
+        NSApp.windows.first { Self.isMainAppWindow($0) }
     }
 
     /// The window that can actually be shown, which is not the same thing as the

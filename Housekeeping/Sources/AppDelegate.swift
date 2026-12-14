@@ -62,9 +62,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         BookbindEngine.current?.stop()
     }
 
+    @MainActor
     private func disableMainWindowRestoration() {
         for window in NSApp.windows where window.level == .normal {
-            configureMainWindow(window)
+            Self.configureMainWindow(window)
         }
         for name in [
             NSWindow.didBecomeMainNotification,
@@ -75,20 +76,28 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 forName: name,
                 object: nil,
                 queue: .main
-            ) { [weak self] notification in
-                guard let window = notification.object as? NSWindow else { return }
-                self?.configureMainWindow(window)
+            ) { notification in
+                MainActor.assumeIsolated {
+                    guard let window = notification.object as? NSWindow else { return }
+                    Self.configureMainWindow(window)
+                }
             }
         }
     }
 
-    private func configureMainWindow(_ window: NSWindow) {
+    @MainActor
+    private static func configureMainWindow(_ window: NSWindow) {
         window.isRestorable = false
         guard window.styleMask.contains(.titled), window.level == .normal else { return }
         // Settings windows stay compact; the primary workspace window supports full native macOS Full Screen.
         let isSettings = window.identifier?.rawValue.localizedCaseInsensitiveContains("settings") == true
             || window.title == "Settings"
         guard !isSettings else { return }
+        if WindowOpener.shared.isSuppressingInitialWindow {
+            window.alphaValue = 0
+            window.orderOut(nil)
+            return
+        }
         window.styleMask.insert([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
@@ -170,6 +179,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 @MainActor
 enum LaunchBehavior {
     static let startInMenuBarAtLoginKey = "housekeeping.startInMenuBarAtLogin"
+    private static var cachedParentASNChecked = false
+    private static var cachedParentASN: String?
+    private static var latchedSilentLaunch = false
 
     static var startInMenuBarAtLogin: Bool {
         let defaults = UserDefaults.standard
@@ -178,26 +190,64 @@ enum LaunchBehavior {
     }
 
     static func shouldStartInMenuBarOnly(notification: Notification?) -> Bool {
+        if latchedSilentLaunch {
+            return true
+        }
         let args = ProcessInfo.processInfo.arguments
-        if args.contains("--background") || args.contains("--menubar-only") {
-            return true
-        }
-        guard startInMenuBarAtLogin else { return false }
-
-        if let event = NSAppleEventManager.shared().currentAppleEvent,
-           event.eventID == AEEventID(kAEOpenApplication),
-           let prop = event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue {
-            if prop == DescType(keyAELaunchedAsLogInItem) || prop == DescType(keyAELaunchedAsServiceItem) {
-                return true
+        let appleEventProp: UInt32? = {
+            guard let event = NSAppleEventManager.shared().currentAppleEvent,
+                  event.eventID == AEEventID(kAEOpenApplication),
+                  let prop = event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue else {
+                return nil
             }
-        }
+            return UInt32(prop)
+        }()
+        let launchIsDefault = notification?.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool
+        let parentASN = currentParentASN()
 
-        if let isDefault = notification?.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool,
-           !isDefault {
-            return true
+        let silent = LaunchBehaviorPolicy.shouldStartInMenuBarOnly(
+            arguments: args,
+            startInMenuBarAtLogin: startInMenuBarAtLogin,
+            appleEventProp: appleEventProp,
+            launchIsDefault: launchIsDefault,
+            parentASN: parentASN
+        )
+        if silent {
+            latchedSilentLaunch = true
         }
+        return silent
+    }
 
-        return false
+    private static func currentParentASN() -> String? {
+        if cachedParentASNChecked {
+            return cachedParentASN
+        }
+        cachedParentASNChecked = true
+        let lsappinfo = "/usr/bin/lsappinfo"
+        guard FileManager.default.isExecutableFile(atPath: lsappinfo) else { return nil }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: lsappinfo)
+        process.arguments = ["info", "-only", "ParentASN", "pid:\(getpid())"]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+        } catch {
+            return nil
+        }
+        let deadline = Date().addingTimeInterval(0.4)
+        while process.isRunning && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        if process.isRunning {
+            process.terminate()
+            return nil
+        }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        let output = String(data: data, encoding: .utf8) ?? ""
+        cachedParentASN = LaunchBehaviorPolicy.parseParentASN(fromLsappinfoOutput: output)
+        return cachedParentASN
     }
 }
 
@@ -215,12 +265,14 @@ enum DockVisibility {
     static func apply(showInDock: Bool) {
         let policy: NSApplication.ActivationPolicy = showInDock ? .regular : .accessory
         guard NSApp.activationPolicy() != policy else { return }
-        let windows = NSApp.windows.filter { $0.isVisible && $0.level == .normal }
-        let keyWindow = NSApp.keyWindow
+        let suppressing = WindowOpener.shared.isSuppressingInitialWindow
+        let windows = suppressing ? [] : NSApp.windows.filter { $0.isVisible && $0.level == .normal }
+        let keyWindow = suppressing ? nil : NSApp.keyWindow
         NSApp.setActivationPolicy(policy)
         // Changing activation policy can reorder windows. Preserve the current
-        // workspace and Settings window without opening a closed window.
+        // workspace and Settings window without opening a closed or suppressed window.
         DispatchQueue.main.async {
+            guard !WindowOpener.shared.isSuppressingInitialWindow else { return }
             for window in windows { window.orderFront(nil) }
             if let keyWindow, windows.contains(keyWindow) {
                 keyWindow.makeKeyAndOrderFront(nil)

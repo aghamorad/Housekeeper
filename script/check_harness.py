@@ -96,10 +96,24 @@ else:
 
 su_eng = read("Housekeeping/Sources/SelfUpdate/SelfUpdateEngine.swift")
 su_chk = read("Housekeeping/Sources/SelfUpdate/SelfUpdateCheck.swift")
+su_view = read("Housekeeping/Sources/UI/SelfUpdateView.swift")
 if "performReleaseInstall(" in su_eng and "parseExpectedSHA256(" in su_chk and "releases/latest" in su_chk:
     ok("True 1-click in-app binary Release self-updater (SHA-256 + detached swap) verified")
 else:
     fail("SelfUpdate regressed to developer-only git rebuild or missing SHA-256 verification")
+
+if 'title: "Close"' in su_view and ".onExitCommand" in su_view and "showSelfUpdate = false" in su_view:
+    ok("SelfUpdateView includes Close button and Escape dismissal (never traps user)")
+else:
+    fail("SelfUpdateView missing Close button or Escape dismissal")
+
+models_src = read("Housekeeping/Sources/Core/Models.swift")
+app_del = read("Housekeeping/Sources/AppDelegate.swift")
+sic_src = read("Housekeeping/Sources/MenuBar/StatusItemController.swift")
+if "loginwindow" in models_src and "lsappinfo" in app_del and "didUpdateNotification" in sic_src:
+    ok("Background login startup detects loginwindow ParentASN and suppresses initial window")
+else:
+    fail("Login background suppression missing loginwindow or didUpdateNotification guard")
 
 for c in CHECKS: print(c)
 for e in ERRORS: print(e, file=sys.stderr)

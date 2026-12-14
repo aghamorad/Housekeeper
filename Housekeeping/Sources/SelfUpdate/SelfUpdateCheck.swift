@@ -57,6 +57,15 @@ final class SelfUpdateChecker {
                         release: nil
                     )
                 )
+            case .tagWithoutAsset(let version):
+                if hasSourceTree, let localCommit = provenance.commit {
+                    return await compare(local: localCommit)
+                }
+                return Self.resolveTagWithoutAssetState(
+                    tagVersion: version,
+                    localVersion: localVersion,
+                    commit: provenance.commit
+                )
             case .noReleaseYet:
                 break
             case .failure(let reason):
@@ -68,11 +77,15 @@ final class SelfUpdateChecker {
         }
 
         // 2. Fallback: commit comparison when no binary release exists yet.
-        guard let local = provenance.commit else {
-            let latest = try? await newestCommit()
-            return .unknown(
-                reason: "Could not read this copy's version or commit stamp, so Housekeeper cannot check if it is current.",
-                latest: latest
+        guard hasSourceTree, let local = provenance.commit else {
+            return .upToDate(
+                SelfUpdateReport(
+                    localCommit: provenance.commit,
+                    remoteCommit: localVersion.isEmpty ? "" : "v\(localVersion)",
+                    behindBy: 0,
+                    commits: [],
+                    release: nil
+                )
             )
         }
         return await compare(local: local)
@@ -82,6 +95,7 @@ final class SelfUpdateChecker {
 
     private enum ReleaseAnswer {
         case found(SelfUpdateRelease)
+        case tagWithoutAsset(String)
         case noReleaseYet
         case failure(String)
     }
@@ -108,7 +122,7 @@ final class SelfUpdateChecker {
             let isArm64 = false
             #endif
             guard let selected = Self.selectMacOSAsset(from: assets, isArm64: isArm64) else {
-                return .noReleaseYet
+                return .tagWithoutAsset(version)
             }
             let htmlURL = payload.html_url.flatMap(URL.init(string:)) ?? Self.repositoryURL
             let release = SelfUpdateRelease(
@@ -125,6 +139,30 @@ final class SelfUpdateChecker {
     }
 
     // MARK: - Pure Testable Helpers
+
+    static func resolveTagWithoutAssetState(
+        tagVersion: String,
+        localVersion: String,
+        commit: String?
+    ) -> SelfUpdateState {
+        let normalizedTag = normalizeVersion(tagVersion)
+        let normalizedLocal = normalizeVersion(localVersion)
+        if !normalizedLocal.isEmpty && isNewerVersion(normalizedTag, than: normalizedLocal) {
+            return .unknown(
+                reason: "Housekeeper v\(normalizedTag) is tagged on GitHub, but its macOS download archive has not finished uploading yet.",
+                latest: nil
+            )
+        }
+        return .upToDate(
+            SelfUpdateReport(
+                localCommit: commit,
+                remoteCommit: "v\(normalizedTag)",
+                behindBy: 0,
+                commits: [],
+                release: nil
+            )
+        )
+    }
 
     static func normalizeVersion(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)

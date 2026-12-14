@@ -1,3 +1,8 @@
+## 0.38.14 — Background Login Startup Fix & Escapable Housekeeper Updates Sheet
+
+- **Quiet background startup on boot/login:** Added LaunchServices `ParentASN` (`loginwindow` / `launchd`) detection in `LaunchBehaviorPolicy` alongside `--background`, `keyAELaunchedAsLogInItem`, and `launchIsDefault == false`; extended `WindowOpener` suppression across `NSWindow.didUpdateNotification` / `didChangeOcclusionStateNotification` with `alphaValue = 0`; and deferred startup alerts/sheets in `ContentView` until a main window is actually visible so Housekeeper stays in the menu bar at computer boot instead of opening its full window.
+- **Unstuck `Housekeeper Updates` sheet:** Added a top-right close button, bottom `Close` button, and `Esc` (`.onExitCommand`) dismissal to `SelfUpdateView`; fixed `SelfUpdateChecker` when a release tag matches the installed version without a `.zip` asset; added `~/C3PO/Housekeeper` to `SourceTreeLocator`; and gated startup update alerts so they never open a dead-end sheet.
+
 ## 0.33.0 — Fix Permissions is gone, and the icon fills its square
 
 Two things Morad asked for by name, both visible the moment the window opens.

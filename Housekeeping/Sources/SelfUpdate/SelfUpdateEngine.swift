@@ -50,7 +50,7 @@ enum SourceTreeLocator {
         }
 
         let home = FileManager.default.homeDirectoryForCurrentUser
-        for relative in ["Claude/Housekeeping", "Documents/Housekeeping", "Desktop/Housekeeping", "Housekeeping"] {
+        for relative in ["C3PO/Housekeeper", "C3PO/Housekeeping", "Claude/Housekeeping", "Documents/Housekeeping", "Desktop/Housekeeping", "Housekeeping"] {
             found.append(home.appendingPathComponent(relative))
         }
 

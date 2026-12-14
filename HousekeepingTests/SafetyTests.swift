@@ -1674,7 +1674,77 @@ struct SafetyTests {
         try expect(TunnelState.parse("Connecting...") == .connecting, "TunnelState.parse must return .connecting for Connecting.")
         try expect(TunnelState.parse("Connected to germany-frankfurt-1") == .connected, "TunnelState.parse must return .connected for ExpressVPN 14.3.1+ status.")
 
-        print("Housekeeping safety, scanner, classification, explanation, last-used age, running-application, quarantine, quarantine-migration, cleanup-history, left-alone-list, working-copy-guard, path-display, office-add-in-audit, two-folder-reconcile, cleaner-scope, space-lens, trash-scope, and route-tunnel-state tests passed: \(assertionCount) assertions")
+        // Regression guards: login/background startup detection & non-trapping SelfUpdate release fallback (failure 006).
+        try expect(
+            LaunchBehaviorPolicy.parseParentASN(fromLsappinfoOutput: "    parentASN=\"loginwindow\" ASN:0x0-0x2002: ") == "loginwindow",
+            "lsappinfo ParentASN parser must extract loginwindow."
+        )
+        try expect(
+            LaunchBehaviorPolicy.parseParentASN(fromLsappinfoOutput: "    parentASN=\"Dock\" ASN:0x0-0xf00f: ") == "Dock",
+            "lsappinfo ParentASN parser must extract Dock."
+        )
+        try expect(
+            LaunchBehaviorPolicy.shouldStartInMenuBarOnly(
+                arguments: ["/Applications/Housekeeper.app/Contents/MacOS/Housekeeper"],
+                startInMenuBarAtLogin: true,
+                appleEventProp: nil,
+                launchIsDefault: true,
+                parentASN: "loginwindow"
+            ),
+            "Housekeeper launched by loginwindow at boot must start in background menu-bar-only mode even when launchIsDefault is true."
+        )
+        try expect(
+            !LaunchBehaviorPolicy.shouldStartInMenuBarOnly(
+                arguments: ["/Applications/Housekeeper.app/Contents/MacOS/Housekeeper"],
+                startInMenuBarAtLogin: true,
+                appleEventProp: nil,
+                launchIsDefault: true,
+                parentASN: "Finder"
+            ),
+            "Housekeeper double-clicked in Finder must open its main window normally."
+        )
+        try expect(
+            LaunchBehaviorPolicy.shouldStartInMenuBarOnly(
+                arguments: ["Housekeeper", "--background"],
+                startInMenuBarAtLogin: false,
+                appleEventProp: nil,
+                launchIsDefault: true,
+                parentASN: "Terminal"
+            ),
+            "Explicit --background flag must start in menu-bar-only mode regardless of preference."
+        )
+        try expect(
+            !LaunchBehaviorPolicy.shouldStartInMenuBarOnly(
+                arguments: ["Housekeeper"],
+                startInMenuBarAtLogin: false,
+                appleEventProp: LaunchBehaviorPolicy.loginItemEventProp,
+                launchIsDefault: false,
+                parentASN: "loginwindow"
+            ),
+            "Disabling 'Open in menu bar only at login' must allow main window at login."
+        )
+        let sameTagState = SelfUpdateChecker.resolveTagWithoutAssetState(
+            tagVersion: "v0.38.13",
+            localVersion: "0.38.13",
+            commit: "f3d148f"
+        )
+        if case .upToDate(let report) = sameTagState {
+            try expect(report.isCurrent, "A matching release tag without zip asset must resolve to upToDate rather than a dead-end commit prompt.")
+        } else {
+            try expect(false, "Expected .upToDate when release tag matches local version without zip asset.")
+        }
+        let newerTagWithoutAsset = SelfUpdateChecker.resolveTagWithoutAssetState(
+            tagVersion: "v0.38.14",
+            localVersion: "0.38.13",
+            commit: "f3d148f"
+        )
+        if case .unknown(let reason, _) = newerTagWithoutAsset {
+            try expect(reason.contains("0.38.14"), "A newer release tag missing its zip asset must explain plainly rather than trapping the user.")
+        } else {
+            try expect(false, "Expected .unknown when a newer release tag has no zip asset.")
+        }
+
+        print("Housekeeping safety, scanner, classification, explanation, last-used age, running-application, quarantine, quarantine-migration, cleanup-history, left-alone-list, working-copy-guard, path-display, office-add-in-audit, two-folder-reconcile, cleaner-scope, space-lens, trash-scope, route-tunnel-state, launch-behavior, and self-update tests passed: \(assertionCount) assertions")
     }
 
     @MainActor
