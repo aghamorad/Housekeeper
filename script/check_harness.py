@@ -159,6 +159,13 @@ if pb_json_text and "HousekeeperPlaybooks" in hc_src and "HousekeeperDiagnostics
 else:
     fail("Missing TroubleshootingPlaybooks.json wiring in HousekeeperConversation, Housekeeper, or package_release.sh")
 
+# Liquid Glass unified traffic-light inset (failure 009)
+app_swift = read("Housekeeping/Sources/HousekeepingApp.swift")
+if "window.toolbarStyle = .unified" in app_del and "ToolbarView" in app_del and "CommandGroup(replacing: .toolbar)" in app_swift:
+    ok("Liquid Glass unified toolbar traffic-light inset & clean View menu verified")
+else:
+    fail("Missing unified toolbar traffic-light inset in AppDelegate.swift or CommandGroup(replacing: .toolbar) in HousekeepingApp.swift")
+
 for c in CHECKS: print(c)
 for e in ERRORS: print(e, file=sys.stderr)
 print(f"\nHarness Check Summary: {len(CHECKS)} passed, {len(ERRORS)} failed")

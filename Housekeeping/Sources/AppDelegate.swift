@@ -85,8 +85,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private static let floatingHeaderToolbarIdentifier = NSToolbar.Identifier("HousekeeperFloatingHeader")
+
     @MainActor
-    private static func configureMainWindow(_ window: NSWindow) {
+    static func configureMainWindow(_ window: NSWindow, isRetro: Bool? = nil) {
         window.isRestorable = false
         guard window.styleMask.contains(.titled), window.level == .normal else { return }
         // Settings windows stay compact; the primary workspace window supports full native macOS Full Screen.
@@ -98,12 +100,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             window.orderOut(nil)
             return
         }
+        let retro = isRetro ?? (UserDefaults.standard.string(forKey: "housekeeping.theme") == AppState.Theme.classic9.rawValue)
+        let inFullScreen = window.styleMask.contains(.fullScreen)
+
         window.styleMask.insert([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
         window.titleVisibility = .hidden
         window.isMovableByWindowBackground = true
-        let inFullScreen = window.styleMask.contains(.fullScreen)
         window.isOpaque = inFullScreen
         window.backgroundColor = inFullScreen
             ? NSColor(srgbRed: 38/255, green: 10/255, blue: 12/255, alpha: 1)
@@ -114,6 +118,27 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         window.collectionBehavior.insert(.fullScreenPrimary)
         window.standardWindowButton(.zoomButton)?.isEnabled = true
         window.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+
+        // In Liquid Glass mode, the sidebar is a floating 28pt continuous-corner sheet
+        // inset by 6pt. Without a unified NSToolbar, AppKit anchors the traffic lights
+        // at (10, 7) from the window edge — leaving the red close button poking outside
+        // the rounded corner. An empty unified NSToolbar places the traffic lights at
+        // native macOS unified inset (19, 19), cleanly centered inside the corner.
+        if retro || inFullScreen {
+            if window.toolbar != nil {
+                window.toolbar = nil
+            }
+        } else {
+            if window.toolbar?.identifier != floatingHeaderToolbarIdentifier {
+                let toolbar = NSToolbar(identifier: floatingHeaderToolbarIdentifier)
+                toolbar.allowsUserCustomization = false
+                toolbar.autosavesConfiguration = false
+                window.toolbar = toolbar
+            }
+            if window.toolbarStyle != .unified {
+                window.toolbarStyle = .unified
+            }
+        }
         Self.clearTitlebarChrome(in: window)
     }
 
@@ -126,13 +151,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 subview.layer?.backgroundColor = NSColor.clear.cgColor
                 for child in subview.subviews {
                     let childClass = NSStringFromClass(type(of: child))
-                    if child is NSVisualEffectView || childClass.contains("Backdrop") || childClass.contains("Background") {
+                    if child is NSVisualEffectView
+                        || childClass.contains("Backdrop")
+                        || childClass.contains("Background")
+                        || childClass.contains("Decoration")
+                        || childClass.contains("ToolbarView") {
                         child.isHidden = true
                     } else if childClass.contains("TitlebarView") {
                         child.wantsLayer = true
                         child.layer?.backgroundColor = NSColor.clear.cgColor
-                        for grand in child.subviews where grand is NSVisualEffectView {
-                            grand.isHidden = true
+                        for grand in child.subviews {
+                            let grandClass = NSStringFromClass(type(of: grand))
+                            if grand is NSVisualEffectView || grandClass.contains("ToolbarView") {
+                                grand.isHidden = true
+                            }
                         }
                     }
                 }

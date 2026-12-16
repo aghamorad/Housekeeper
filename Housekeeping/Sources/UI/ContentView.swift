@@ -106,7 +106,7 @@ struct ContentView: View {
             .ignoresSafeArea(.container, edges: .top)
             // Support resizing all the way into native macOS Full Screen.
             .frame(minWidth: 940, maxWidth: .infinity, minHeight: 620, maxHeight: .infinity)
-            .background(WindowFullScreenConfigurator().frame(width: 0, height: 0))
+            .background(WindowFullScreenConfigurator(isRetro: style.isRetro).frame(width: 0, height: 0))
             .overlay {
                 if showQuickJump {
                     QuickJumpPalette(
@@ -1018,7 +1018,7 @@ private struct JobBar: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 14).padding(.top, 38).padding(.bottom, 10)
+            .padding(.horizontal, 14).padding(.top, 42).padding(.bottom, 10)
             .contentShape(Rectangle())
             .onTapGesture {
                 HousekeepingFeedback.press()
@@ -3812,63 +3812,50 @@ private struct ErrorScreen: View {
 // MARK: - Window Full Screen Configurator & Quick Jump
 
 private struct WindowFullScreenConfigurator: NSViewRepresentable {
+    let isRetro: Bool
+
     func makeNSView(context: Context) -> NSView {
-        FullScreenProbeView()
+        FullScreenProbeView(isRetro: isRetro)
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
+        if let probe = nsView as? FullScreenProbeView {
+            probe.isRetro = isRetro
+        }
         if let window = nsView.window {
-            FullScreenProbeView.applyFullScreenSupport(to: window)
+            AppDelegate.configureMainWindow(window, isRetro: isRetro)
         }
     }
 }
 
 private final class FullScreenProbeView: NSView {
+    var isRetro: Bool
+
+    init(isRetro: Bool) {
+        self.isRetro = isRetro
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if let window {
-            Self.applyFullScreenSupport(to: window)
+            AppDelegate.configureMainWindow(window, isRetro: isRetro)
             // Re-assert after SwiftUI finishes applying `.windowStyle(.hiddenTitleBar)`
-            // so native macOS Full Screen is never stripped on the next runloop tick.
-            DispatchQueue.main.async { [weak window] in
-                guard let window else { return }
-                Self.applyFullScreenSupport(to: window)
+            // so native macOS Full Screen and unified traffic-light inset survive the next tick.
+            DispatchQueue.main.async { [weak window, weak self] in
+                guard let window, let self else { return }
+                AppDelegate.configureMainWindow(window, isRetro: self.isRetro)
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak window] in
-                guard let window else { return }
-                Self.applyFullScreenSupport(to: window)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak window, weak self] in
+                guard let window, let self else { return }
+                AppDelegate.configureMainWindow(window, isRetro: self.isRetro)
             }
         }
-    }
-
-    static func applyFullScreenSupport(to window: NSWindow) {
-        guard window.level == .normal, window.styleMask.contains(.titled) else { return }
-        let isSettings = window.identifier?.rawValue.localizedCaseInsensitiveContains("settings") == true
-            || window.title == "Settings"
-        guard !isSettings else { return }
-        if WindowOpener.shared.isSuppressingInitialWindow {
-            window.isRestorable = false
-            window.alphaValue = 0
-            window.orderOut(nil)
-            return
-        }
-        window.styleMask.insert([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
-        window.titlebarAppearsTransparent = true
-        window.titlebarSeparatorStyle = .none
-        window.titleVisibility = .hidden
-        window.isMovableByWindowBackground = true
-        let inFullScreen = window.styleMask.contains(.fullScreen)
-        window.isOpaque = inFullScreen
-        window.backgroundColor = inFullScreen
-            ? NSColor(srgbRed: 38/255, green: 10/255, blue: 12/255, alpha: 1)
-            : .clear
-        window.hasShadow = false
-        window.collectionBehavior.remove(.fullScreenAuxiliary)
-        window.collectionBehavior.remove(.fullScreenNone)
-        window.collectionBehavior.insert(.fullScreenPrimary)
-        window.standardWindowButton(.zoomButton)?.isEnabled = true
-        window.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        AppDelegate.clearTitlebarChrome(in: window)
     }
 }
 

@@ -1,3 +1,11 @@
+## 2026-12-17 — Housekeeper 0.38.17 (93) Follow-up: Unified Traffic-Light Inset Inside Liquid Glass Sidebar
+
+**Root cause & fix:**
+- Without an `NSToolbar`, `.windowStyle(.hiddenTitleBar)` left AppKit in compact `32pt` titlebar geometry with the close/minimize/zoom buttons anchored at `(10, 7)` from the window edge — putting `AXCloseButton` at `(4, 1)` inside the `6pt`-inset `28pt` continuous-corner sidebar sheet so it poked outside the rounded corner.
+- Attached an invisible empty `NSToolbar` (`window.toolbarStyle = .unified`) in Liquid Glass mode (`AppDelegate.configureMainWindow`, delegated from `ContentView.WindowFullScreenConfigurator`, omitted in Classic 9 and Full Screen), hid `Decoration` & `ToolbarView` layers in `clearTitlebarChrome`, replaced `.toolbar` View menu items via `CommandGroup(replacing: .toolbar)` in `HousekeepingApp.swift` (keeping `Enter Full Screen`), and adjusted `JobBar.modernSidebar` top padding to `42pt`.
+- Recorded failure memory in `docs/failures/009-traffic-light-peeking-outside-rounded-sidebar.md`, enforced in `script/check_harness.py` (`19/19`), updated `macos-app-craft/references/hovering-liquid-glass-blueprint.md`, built `dist/v0.38.17/Housekeeper.app`, and installed to `/Applications/Housekeeper.app`.
+- **Verified live:** `AXCloseButton` moved to `(20, 19)` relative to window (`(14, 13)` inside sidebar), `AXFullScreenButton` `enabled = true`, `0.0%` idle CPU, and `screencapture` visual inspection confirmed crisp concentric inset with zero grey titlebar chrome.
+
 ## 2026-12-17 — Housekeeper 0.38.17 (93): Privacy-Clean Troubleshooting Playbooks & Live Read-Only Chat Probes
 
 **What changed:**

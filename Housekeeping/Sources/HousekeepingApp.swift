@@ -27,9 +27,10 @@ struct HousekeepingApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {}
 
-            // Keep macOS's native View -> Enter Full Screen command intact while
-            // adding workspace back/forward/close-screen navigation shortcuts.
-            CommandGroup(after: .toolbar) {
+            // Replace stock Show/Customize Toolbar items (since the floating-sheet
+            // window uses an invisible unified toolbar purely for traffic-light inset)
+            // while keeping macOS's native View -> Enter Full Screen command intact.
+            CommandGroup(replacing: .toolbar) {
                 Button("Back") {
                     appState.goBackWorkspace()
                 }
