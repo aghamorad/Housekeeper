@@ -180,6 +180,9 @@
 		F100020C /* BackgroundReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F200020C /* BackgroundReviewView.swift */; };
 		F100020D /* HousekeeperScanningBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F200020D /* HousekeeperScanningBanner.swift */; };
 		F100020F /* SpeedTestView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F200020F /* SpeedTestView.swift */; };
+		F1000230 /* DriveHealthEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000230 /* DriveHealthEngine.swift */; };
+		F1000231 /* DriveHealthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000231 /* DriveHealthView.swift */; };
+		F1000232 /* BlockedAppWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000232 /* BlockedAppWatcher.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -358,6 +361,9 @@
 		F200020C /* BackgroundReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UI/BackgroundReviewView.swift; sourceTree = "<group>"; };
 		F200020D /* HousekeeperScanningBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UI/HousekeeperScanningBanner.swift; sourceTree = "<group>"; };
 		F200020F /* SpeedTestView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UI/SpeedTestView.swift; sourceTree = "<group>"; };
+		F2000230 /* DriveHealthEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Hardware/DriveHealthEngine.swift; sourceTree = "<group>"; };
+		F2000231 /* DriveHealthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UI/DriveHealthView.swift; sourceTree = "<group>"; };
+		F2000232 /* BlockedAppWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AppRepair/BlockedAppWatcher.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -398,6 +404,9 @@
 				F200020C,
 				F200020D,
 				F200020F,
+				F2000230,
+				F2000231,
+				F2000232,
 				F2000016,
 				F2000015,
 				F20000A1,
@@ -630,6 +639,9 @@
 				F100020C,
 				F100020D,
 				F100020F,
+				F1000230,
+				F1000231,
+				F1000232,
 				F1000016,
 				F1000015,
 				F10000A1,

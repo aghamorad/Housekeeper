@@ -76,13 +76,13 @@ struct BackgroundActivityView: View {
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "sparkles")
-                            Text("What does Housekeeper Recommend?")
+                            Text("Review recommendations")
                         }
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
 
-                    Button(busy ? "Reading your Mac…" : "Refresh reading") { refresh() }.disabled(busy)
+                    Button(busy ? "Reading your Mac…" : "Check again") { refresh() }.disabled(busy)
                         .buttonStyle(.bordered)
                         .controlSize(.large)
                     Button("Open Login Items") { openLoginItems() }

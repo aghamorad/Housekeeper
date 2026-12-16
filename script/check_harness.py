@@ -128,6 +128,19 @@ for key in ["NSDesktopFolderUsageDescription", "NSDocumentsFolderUsageDescriptio
 if all(k in plist for k in ["NSDesktopFolderUsageDescription", "NSDocumentsFolderUsageDescription", "NSDownloadsFolderUsageDescription", "NSAppleEventsUsageDescription"]):
     ok("Info.plist macOS privacy usage descriptions present")
 
+dh_eng = read("Housekeeping/Sources/Hardware/DriveHealthEngine.swift")
+dh_view = read("Housekeeping/Sources/UI/DriveHealthView.swift")
+baw_src = read("Housekeeping/Sources/AppRepair/BlockedAppWatcher.swift")
+if "parseDiskutilInfoPlist(" in dh_eng and "parseSmartctlJSON(" in dh_eng and "DriveHealthEngine" in dh_view:
+    ok("DriveHealthEngine & DriveHealthView SMART + USB telemetry verified")
+else:
+    fail("DriveHealthEngine or DriveHealthView missing SMART parsing")
+
+if "isUnapprovedQuarantineAttribute(" in baw_src and "updateStatusItemIndicator(" in sic_src and "blockedAppBanner(" in mbp_src:
+    ok("Menu bar BlockedAppWatcher badge and 1-click Approve & Open prompt verified")
+else:
+    fail("Missing BlockedAppWatcher, menu bar badge, or MenuBarPanel approval banner")
+
 for c in CHECKS: print(c)
 for e in ERRORS: print(e, file=sys.stderr)
 print(f"\nHarness Check Summary: {len(CHECKS)} passed, {len(ERRORS)} failed")

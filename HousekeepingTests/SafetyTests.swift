@@ -25,6 +25,13 @@ struct SafetyTests {
         defer { try? fileManager.removeItem(at: testRoot) }
 
         // Deterministic, read-only assistant responses must use observed data.
+        typealias Review = HousekeeperConversation.Review
+        try expect(Review.match("Can you check my computer and see if our workflows and permissions are correct?") == .whole, "Workflow review")
+        try expect(Review.match("How do permissions work?") == nil, "General explanation should stay in chat")
+        try expect(Review.storage.report(context: nil).contains("unavailable"), "Missing capacity must stay unknown")
+        try expect(HousekeeperModel.suggested(memory: 16 << 30, arm: false) == .qwen15b, "Compact Intel recommendation")
+        try expect(HousekeeperModel.suggested(memory: 16 << 30, arm: true) == .qwen4b, "Apple silicon recommendation")
+        try expect(HousekeeperModel.suggested(memory: 4 << 30, arm: true) == .gemma1b, "Low memory recommendation")
         let mlxFixture = home.appendingPathComponent(".mlx-lm/models", isDirectory: true)
         try fileManager.createDirectory(at: mlxFixture, withIntermediateDirectories: true)
         let modelLocations = HousekeeperConversation.readOnlyAnswer(
@@ -1804,7 +1811,106 @@ struct SafetyTests {
             "Setup sheet must never repeat automatically once the user has finished or skipped setup."
         )
 
-        print("Housekeeping safety, scanner, classification, explanation, last-used age, running-application, quarantine, quarantine-migration, cleanup-history, left-alone-list, working-copy-guard, path-display, office-add-in-audit, two-folder-reconcile, cleaner-scope, space-lens, trash-scope, route-tunnel-state, launch-behavior, permissions-setup, and self-update tests passed: \(assertionCount) assertions")
+        try driveHealthAndBlockedAppTests()
+
+        print("Housekeeping safety, scanner, classification, explanation, last-used age, running-application, quarantine, quarantine-migration, cleanup-history, left-alone-list, working-copy-guard, path-display, office-add-in-audit, two-folder-reconcile, cleaner-scope, space-lens, trash-scope, route-tunnel-state, launch-behavior, permissions-setup, drive-health, blocked-app-watcher, and self-update tests passed: \(assertionCount) assertions")
+    }
+
+    private static func driveHealthAndBlockedAppTests() throws {
+        // 1. Native diskutil SMART plist parsing (Kelvin -> Celsius + wear + shutdowns)
+        let plistXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+            <key>BusProtocol</key><string>USB</string>
+            <key>Internal</key><false/>
+            <key>MediaName</key><string>Portable SSD</string>
+            <key>SMARTStatus</key><string>Verified</string>
+            <key>SolidState</key><true/>
+            <key>TotalSize</key><integer>2000398934016</integer>
+            <key>SMARTDeviceSpecificKeysMayVaryNotGuaranteed</key>
+            <dict>
+                <key>AVAILABLE_SPARE</key><integer>100</integer>
+                <key>AVAILABLE_SPARE_THRESHOLD</key><integer>10</integer>
+                <key>DATA_UNITS_READ_0</key><integer>11952301</integer>
+                <key>DATA_UNITS_WRITTEN_0</key><integer>7332798</integer>
+                <key>MEDIA_ERRORS_0</key><integer>0</integer>
+                <key>PERCENTAGE_USED</key><integer>1</integer>
+                <key>POWER_CYCLES_0</key><integer>2547</integer>
+                <key>POWER_ON_HOURS_0</key><integer>163</integer>
+                <key>TEMPERATURE</key><integer>322</integer>
+                <key>UNSAFE_SHUTDOWNS_0</key><integer>17</integer>
+            </dict>
+        </dict>
+        </plist>
+        """
+        let parsedPlist = DriveHealthEngine.parseDiskutilInfoPlist(Data(plistXML.utf8))
+        try expect(parsedPlist?.smartStatus == "Verified" && parsedPlist?.isInternal == false, "External diskutil SMART status must parse.")
+        try expect(parsedPlist?.smartMetrics?.temperatureCelsius == 49, "322 Kelvin must convert to 49 Celsius.")
+        try expect(parsedPlist?.smartMetrics?.lifeRemainingPercent == 99, "1% used must report 99% SSD life remaining.")
+        try expect(parsedPlist?.smartMetrics?.unsafeShutdowns == 17 && parsedPlist?.smartMetrics?.mediaErrors == 0, "Unsafe shutdowns and media errors must parse.")
+
+        // 2. smartctl JSON parsing: full NVMe vs USB bridge GetLogPage failure
+        let smartctlInternal = """
+        {
+          "model_name": "APPLE SSD AP1024Z",
+          "firmware_version": "241.40.4",
+          "smart_status": { "passed": true },
+          "nvme_smart_health_information_log": {
+            "temperature": 38,
+            "available_spare": 100,
+            "available_spare_threshold": 99,
+            "percentage_used": 0,
+            "data_units_read": 14642372,
+            "data_units_written": 9333243,
+            "power_cycles": 132,
+            "power_on_hours": 62,
+            "unsafe_shutdowns": 9,
+            "media_errors": 0
+          }
+        }
+        """
+        let scInternal = DriveHealthEngine.parseSmartctlJSON(Data(smartctlInternal.utf8))
+        try expect(scInternal?.smartPassed == true && scInternal?.metrics?.temperatureCelsius == 38, "smartctl NVMe JSON must parse temperature and pass flag.")
+        try expect(scInternal?.metrics?.lifeRemainingPercent == 100, "0% used must report 100% life remaining.")
+
+        let smartctlUSBBlocked = """
+        {
+          "smartctl": {
+            "messages": [
+              { "string": "Read NVMe SMART/Health Information (NSID 0xffffffff) failed: GetLogPage failed: system=0x38, sub=0x0, code=706", "severity": "error" }
+            ]
+          },
+          "model_name": "WDC SN360E 2TB",
+          "firmware_version": "237031WD"
+        }
+        """
+        let scUSB = DriveHealthEngine.parseSmartctlJSON(Data(smartctlUSBBlocked.utf8))
+        try expect(scUSB?.modelName == "WDC SN360E 2TB" && scUSB?.getLogPageUnsupported == true, "USB bridge GetLogPage failure must preserve model identity and flag bridge limitation.")
+
+        let healthyStatus = DriveHealthEngine.evaluateHealth(
+            smartStatus: "Verified",
+            smartctlPassed: true,
+            metrics: parsedPlist?.smartMetrics,
+            usb: DriveUSBTelemetry(linkSpeed: "USB 3", linkErrorCount: 1, ioReadErrors: 0, ioWriteErrors: 0, ioReadRetries: 0, ioWriteRetries: 0)
+        )
+        try expect(healthyStatus == .verified, "Healthy drive with 1 link reset and 0 I/O errors must remain verified.")
+        let warningUSB = DriveHealthEngine.evaluateHealth(
+            smartStatus: "Verified",
+            smartctlPassed: true,
+            metrics: parsedPlist?.smartMetrics,
+            usb: DriveUSBTelemetry(linkSpeed: "USB 3", linkErrorCount: 6, ioReadErrors: 0, ioWriteErrors: 0, ioReadRetries: 0, ioWriteRetries: 0)
+        )
+        try expect(warningUSB == .warning, "Repeated USB link resets (>=5) must elevate drive health to Watch.")
+
+        // 3. BlockedAppWatcher quarantine flag parsing (0x0040 user-approved bit)
+        let unapproved = BlockedAppWatcher.isUnapprovedQuarantineAttribute("0181;6b11670e;Chrome;FF105ADA-8360-42A3-A5AA-DF745516F9D8")
+        try expect(unapproved.unapproved && unapproved.sourceApp == "Chrome", "0181 quarantine flag must be detected as unapproved.")
+        let approved = BlockedAppWatcher.isUnapprovedQuarantineAttribute("01c1;6b1e97d4;;B58CA73F-B505-41C9-96BD-8687E7B55298")
+        try expect(!approved.unapproved, "01c1 quarantine flag (0x0040 set) must be recognized as already approved.")
+        let extracted = BlockedAppWatcher.extractAppPath(fromGatekeeperLog: "2026-12-16 syspolicyd: GK assessment failed for /Applications/Housekeeper.app")
+        try expect(extracted == "/Applications/Housekeeper.app", "Gatekeeper log parser must extract existing .app paths cleanly.")
     }
 
     @MainActor

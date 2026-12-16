@@ -42,7 +42,7 @@ struct DNSConfigView: View {
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         }
-        .frame(minWidth: 980, minHeight: 680)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { HousekeepingBackdrop(style: style) }
         .onAppear {
             engine.refresh()

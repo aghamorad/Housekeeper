@@ -138,7 +138,7 @@ final class VPNTunnelsModel: ObservableObject {
                 try await VPNTunnelEngine.shared.stopProcess(pid: proc.pid)
                 let stillThere = kill(proc.pid, 0) == 0
                 actionNotice = stillThere
-                    ? "\(proc.displayName) (PID \(proc.pid)) is still running. macOS restarted it, or it needs the one-time helper. Use Fix My Internet Now."
+                    ? "\(proc.displayName) (PID \(proc.pid)) is still running. macOS restarted it, or it needs the one-time helper. Use Stop VPNs and reset network…."
                     : "Stopped \(proc.displayName) (PID \(proc.pid))"
             } catch {
                 actionNotice = "Could not stop \(proc.displayName): \(error.localizedDescription)"
@@ -176,6 +176,7 @@ struct VPNTunnelsView: View {
     @Environment(\.uiStyle) private var style
     @State private var selectedPIDs: Set<Int> = []
     @State private var pidAnchor: Int?
+    @State private var confirmReset = false
     @State private var stoppingSelection = false
 
     var body: some View {
@@ -223,6 +224,12 @@ struct VPNTunnelsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background { HousekeepingBackdrop(style: style) }
+        .alert("Disconnect all VPNs on this Mac?", isPresented: $confirmReset) {
+            Button("Cancel", role: .cancel) { confirmReset = false }
+            Button("Disconnect and reset", role: .destructive) { model.rescueInternet() }
+        } message: {
+            Text("This stops VPN services and background engines, clears DNS and resets routes. Calls and downloads may stop. Traffic may continue outside the VPN until you reconnect.")
+        }
         .sheet(item: Binding(
             get: { model.pendingDeleteService.map { DeletionWrapper(service: $0) } },
             set: { _ in model.pendingDeleteService = nil }
@@ -251,12 +258,12 @@ struct VPNTunnelsView: View {
             Spacer()
             HStack(spacing: 10) {
                 ThemeButton(
-                    title: model.isRescuing ? "Fixing…" : "Fix My Internet Now",
+                    title: model.isRescuing ? "Fixing…" : "Stop VPNs and reset network…",
                     systemImage: "lifepreserver.fill",
-                    isPrimary: true,
+                    isDestructive: true,
                     isEnabled: !model.isRescuing
                 ) {
-                    model.rescueInternet()
+                    confirmReset = true
                 }
                 .help("Stops every VPN service and engine, clears DNS and routes, and puts this Mac back on a plain connection")
 
@@ -866,7 +873,7 @@ struct VPNTunnelsView: View {
             pidAnchor = nil
             model.actionNotice = failures.isEmpty
                 ? "Stopped \(chosen.count) VPN engine\(chosen.count == 1 ? "" : "s")."
-                : "Stopped most engines. \(failures.count) could not be stopped — use Fix My Internet Now."
+                : "Stopped most engines. \(failures.count) could not be stopped — use Stop VPNs and reset network…."
             model.refresh()
         }
     }

@@ -58,6 +58,7 @@ struct MenuBarPanel: View {
     let onQuit: () -> Void
     let onClose: () -> Void
     let onDisk: () -> Void
+    var onDriveHealth: (() -> Void)? = nil
     var onBatteryHealth: (() -> Void)? = nil
     var onSpeedTest: (() -> Void)? = nil
     var onRouteSweep: (() -> Void)? = nil
@@ -87,6 +88,8 @@ struct MenuBarPanel: View {
     @State private var isMemoryExpanded: Bool = false
     @State private var isProcessorExpanded: Bool = false
     @State private var showAdvancedSensors: Bool = false
+    @ObservedObject private var blockedWatcher = BlockedAppWatcher.shared
+    @ObservedObject private var driveHealth = DriveHealthEngine.shared
 
     private var snapshot: VitalsSnapshot { vitals.snapshot }
 
@@ -129,6 +132,10 @@ struct MenuBarPanel: View {
                             lineWidth: 0.8
                         )
                 )
+
+                if let blocked = blockedWatcher.pendingApp {
+                    blockedAppBanner(blocked)
+                }
 
                 if let process = openProcess {
                     processDetail(process)
@@ -1278,7 +1285,46 @@ struct MenuBarPanel: View {
                     }
                 }
 
-                detailButton("Explore with Space Lens", icon: "internaldrive", primary: true) {
+                if !driveHealth.drives.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        sectionLabel("DRIVE SMART HEALTH")
+                        ForEach(driveHealth.drives) { drive in
+                            HStack(spacing: 8) {
+                                Image(systemName: drive.isInternal ? "internaldrive.fill" : "externaldrive.fill")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(drive.overallStatus == .verified ? HousekeepingInk.positive : HousekeepingInk.caution)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(drive.displayName)
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .foregroundStyle(HousekeepingInk.text)
+                                        .lineLimit(1)
+                                    Text(drive.plainSummary)
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(HousekeepingInk.secondaryText)
+                                        .lineLimit(2)
+                                }
+                                Spacer(minLength: 4)
+                                if let temp = drive.smart?.temperatureCelsius {
+                                    Text("\(temp)°C")
+                                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                        .monospacedDigit()
+                                        .foregroundStyle(HousekeepingInk.text)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2.5)
+                                        .background(HousekeepingInk.surfaceRaised, in: Capsule())
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if let onDriveHealth {
+                    detailButton("Drive Health & SSD Wear", icon: "externaldrive.badge.checkmark", primary: true) {
+                        onClose()
+                        onDriveHealth()
+                    }
+                }
+                detailButton("Explore with Space Lens", icon: "internaldrive", primary: onDriveHealth == nil) {
                     onClose()
                     onDisk()
                 }
@@ -1288,6 +1334,11 @@ struct MenuBarPanel: View {
                 }
             }
             .padding(.horizontal, 16)
+            .onAppear {
+                if driveHealth.drives.isEmpty && !driveHealth.isScanning {
+                    driveHealth.refresh()
+                }
+            }
         }
     }
 
@@ -1619,34 +1670,125 @@ struct MenuBarPanel: View {
 
     // MARK: - Buttons inside a page
 
+    private func blockedAppBanner(_ candidate: BlockedAppCandidate) -> some View {
+        let appIcon = NSWorkspace.shared.icon(forFile: candidate.path)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(nsImage: appIcon)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 34, height: 34)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text("\(candidate.name) was blocked by macOS")
+                            .font(.custom("Avenir Next", size: 13).weight(.semibold))
+                            .foregroundStyle(HousekeepingInk.text)
+                            .lineLimit(1)
+                    }
+                    Text("macOS holds newly downloaded apps in \(candidate.folderLabel). Click Approve & Open to clear only its download flag and launch it—your Gatekeeper settings stay protected.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(HousekeepingInk.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 4)
+
+                Button {
+                    blockedWatcher.dismissPending()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(HousekeepingInk.secondaryText)
+                        .padding(5)
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .help("Dismiss")
+            }
+
+            if let msg = blockedWatcher.actionMessage {
+                Text(msg)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(HousekeepingInk.caution)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack(spacing: 8) {
+                detailButton(
+                    blockedWatcher.isApproving ? "Approving…" : "Approve & Open",
+                    icon: "checkmark.shield.fill",
+                    primary: true
+                ) {
+                    blockedWatcher.approveAndOpen(candidate)
+                }
+                .disabled(blockedWatcher.isApproving)
+
+                detailButton("Dismiss", icon: "xmark.circle") {
+                    blockedWatcher.dismissPending()
+                }
+            }
+        }
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(HousekeepingInk.surface.opacity(0.62))
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .liquidGlassChrome(
+            in: RoundedRectangle(cornerRadius: 22, style: .continuous),
+            tint: HousekeepingInk.caution.opacity(0.32),
+            interactive: true
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(HousekeepingInk.caution.opacity(0.45), lineWidth: 0.9)
+        )
+    }
+
     private func detailButton(
         _ title: String,
         icon: String,
         primary: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        Button {
+            HousekeepingFeedback.press()
+            action()
+        } label: {
             HStack(spacing: 6) {
                 Image(systemName: icon)
                     .font(.system(size: 11.5, weight: .semibold))
                 Text(title)
-                    .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                    .font(.custom("Avenir Next", size: 12).weight(.semibold))
+                    .lineLimit(1)
             }
             .foregroundStyle(primary ? Color.white : HousekeepingInk.text)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                Capsule(style: .continuous)
                     .fill(primary ? HousekeepingInk.red : HousekeepingInk.surfaceRaised)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .stroke(primary ? HousekeepingInk.redLifted : HousekeepingInk.hairline, lineWidth: 1)
+                Capsule(style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(primary ? 0.34 : 0.22),
+                                primary ? HousekeepingInk.redLifted.opacity(0.45) : HousekeepingInk.hairline
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 0.9
+                    )
             )
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DoorPressableStyle())
         .focusable(false)
     }
 

@@ -112,6 +112,43 @@ enum HousekeeperConversation {
         return cues.contains { q.contains($0) }
     }
 
+    enum Review {
+        case whole, permissions, storage
+
+        static func match(_ question: String) -> Self? {
+            let q = question.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+            if ["check my mac", "check my computer", "is anything out of the ordinary", "check my workflows"].contains(q)
+                || (["check my computer", "check my mac"].contains(where: q.contains) && q.contains("workflow") && q.contains("permission")) { return .whole }
+            if ["check housekeeper permissions", "check my permissions", "are my permissions correct", "does housekeeper have full disk access"].contains(q) { return .permissions }
+            if ["where did my disk space go", "where did my space go", "what’s taking up space", "what's taking up space", "how much disk space do i have", "help me free space"].contains(q) { return .storage }
+            return nil
+        }
+
+        func report(context: String?) -> String {
+            var parts = [String]()
+            if self != .storage {
+                parts.append(PermissionProbe.hasFullDiskAccess()
+                    ? "Housekeeper’s disk access check passed. This only tests access to a protected location. It cannot verify every app’s permissions."
+                    : "I couldn’t confirm Full Disk Access for Housekeeper. Some scan results may be incomplete. If you need those folders included, review Housekeeper in System Settings → Privacy & Security → Full Disk Access.")
+            }
+            if self != .permissions {
+                let lines = (context ?? "").components(separatedBy: "\n")
+                parts.append(lines.first { $0.hasPrefix("Fresh reading right now:") } ?? "Free space is unavailable.")
+                let rows = lines.filter { $0.hasPrefix("Folder: ") }
+                if let snapshot = lines.first(where: { $0.hasPrefix("Disk Browser snapshot:") }), !rows.isEmpty {
+                    parts.append(snapshot + "\nSample from the current view:\n" + rows.prefix(3).joined(separator: "\n"))
+                }
+                parts.append("Open Disk Browser and measure your home folder by size to find the biggest folders. Review individual files before moving anything. Folder size alone says nothing about what you can remove.")
+            }
+            if self == .whole {
+                let terminal = (context ?? "").components(separatedBy: "\n").filter { $0.hasPrefix("Terminal Health:") }
+                parts.append(terminal.isEmpty ? "No Terminal Health findings available here." : "From the last Terminal Health view:\n" + terminal.prefix(3).joined(separator: "\n"))
+                parts.append("I can’t verify your entire workflow from these checks. Open Terminal Health to review your development tools. Tell me which task is failing and what you expected.")
+            }
+            return parts.joined(separator: "\n\n")
+        }
+    }
+
     static func wantsBackgroundReview(_ question: String) -> Bool {
         let query = question.lowercased()
         let exact = query.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))

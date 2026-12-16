@@ -273,15 +273,19 @@ final class Housekeeper: ObservableObject {
             }
         }
 
-        if HousekeeperConversation.wantsBackgroundReview(question) {
-            let open = Set(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap { $0.bundleURL?.path })
-            let snapshot = await BackgroundActivity.shared.scan(openApps: open)
-            guard contextID == answeringContext, !Task.isCancelled else { return }
-            let data = UserDefaults.standard.data(forKey: "backgroundUseChoices.v1") ?? Data()
-            let choices = (try? JSONDecoder().decode([String: BackgroundUse].self, from: data)) ?? [:]
-            let answer = BackgroundReview.summary(snapshot: snapshot, choices: choices)
+        let review = HousekeeperConversation.Review.match(question)
+        if review != nil || HousekeeperConversation.wantsBackgroundReview(question) {
+            var answer = review?.report(context: briefing) ?? ""
+            if review == nil || review == .whole {
+                let open = Set(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap { $0.bundleURL?.path })
+                let snapshot = await BackgroundActivity.shared.scan(openApps: open)
+                guard contextID == answeringContext, !Task.isCancelled else { return }
+                let data = UserDefaults.standard.data(forKey: "backgroundUseChoices.v1") ?? Data()
+                let choices = (try? JSONDecoder().decode([String: BackgroundUse].self, from: data)) ?? [:]
+                answer += (answer.isEmpty ? "" : "\n\n") + BackgroundReview.summary(snapshot: snapshot, choices: choices)
+            }
             subject = nil; subjectDecision = nil; subjectReason = nil; topic = nil
-            briefing = "LATEST READ-ONLY BACKGROUND REVIEW:\n" + answer
+            briefing = "LATEST READ-ONLY REVIEW:\n" + answer
             history.append(contentsOf: [["role": "user", "content": question], ["role": "assistant", "content": answer]])
             if history.count > 8 { history.removeFirst(history.count - 8) }
             turns.append(Turn(speaker: .housekeeper, text: answer))

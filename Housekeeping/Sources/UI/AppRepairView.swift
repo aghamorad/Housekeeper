@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 struct AppRepairView: View {
     @Environment(\.uiStyle) private var style
     @StateObject private var engine = AppRepairEngine.shared
+    @ObservedObject private var watcher = BlockedAppWatcher.shared
+    @AppStorage(BlockedAppWatcher.autoPopupKey) private var autoPopupBlockedApps = true
 
     @State private var isTargetedForDrop = false
     @State private var lastURL: URL?
@@ -14,9 +16,13 @@ struct AppRepairView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 header
+                menuBarWatcherCard
                 dropZone
                 if let outcome = engine.latestOutcome {
                     outcomeCard(outcome)
+                }
+                if !watcher.recentQuarantinedApps.isEmpty {
+                    quarantinedAppsList
                 }
             }
             .padding(32)
@@ -24,6 +30,9 @@ struct AppRepairView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background { HousekeepingBackdrop(style: style) }
+        .onAppear {
+            watcher.refreshQuarantinedList()
+        }
     }
 
     // MARK: - Header
@@ -35,13 +44,34 @@ struct AppRepairView: View {
                     .font(.system(size: 24))
                     .foregroundStyle(style.accent)
                 Text("Open a Downloaded App")
-                    .font(style.isRetro ? style.titleFont : .system(size: 26, weight: .bold))
+                    .font(style.titleFont)
             }
             Text("Drop an app here to remove the download flag macOS puts on files that arrive from the internet. That flag is the only reason it asks. Nothing else about the app is touched: its signature, permissions and contents stay exactly as the developer shipped them.")
-                .font(.system(size: 13))
+                .font(style.bodyFont)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private var menuBarWatcherCard: some View {
+        HStack(spacing: 14) {
+            IconChip(systemImage: "bell.badge.fill", tint: style.accent, size: 36)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Menu Bar Gatekeeper Helper")
+                    .font(style.labelFont)
+                Text("When macOS blocks a downloaded app you try to open, Housekeeper badges the menu bar icon and pops up a 1-click Approve & Open button.")
+                    .font(style.smallFont)
+                    .foregroundStyle(style.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 10)
+            Toggle("Auto-popup", isOn: $autoPopupBlockedApps)
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .help("Automatically pop up the menu bar approval banner when macOS blocks a downloaded app")
+        }
+        .padding(16)
+        .housekeepingCard(cornerRadius: 18, highlighted: autoPopupBlockedApps)
     }
 
     // MARK: - Drop Zone
@@ -127,11 +157,57 @@ struct AppRepairView: View {
             }
         }
         .padding(16)
-        .background(style.rowBackground, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(style.border, lineWidth: 1)
-        )
+        .housekeepingCard(cornerRadius: 18)
+    }
+
+    private var quarantinedAppsList: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Apps With Unapproved Download Flag (\(watcher.recentQuarantinedApps.count))")
+                    .font(style.labelFont)
+                    .foregroundStyle(style.secondaryText)
+                Spacer()
+                ThemeButton(title: "Refresh", systemImage: "arrow.clockwise") {
+                    watcher.refreshQuarantinedList()
+                }
+            }
+
+            VStack(spacing: 0) {
+                ForEach(Array(watcher.recentQuarantinedApps.enumerated()), id: \.element.id) { idx, candidate in
+                    if idx > 0 { Divider().opacity(0.45) }
+                    HStack(spacing: 12) {
+                        Image(nsImage: NSWorkspace.shared.icon(forFile: candidate.path))
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 30, height: 30)
+                            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(candidate.name)
+                                .font(style.labelFont)
+                                .foregroundStyle(style.text)
+                            Text(candidate.folderLabel + (candidate.sourceApp.map { " · via \($0)" } ?? ""))
+                                .font(style.smallFont)
+                                .foregroundStyle(style.secondaryText)
+                        }
+
+                        Spacer(minLength: 8)
+
+                        ThemeButton(
+                            title: watcher.isApproving ? "Approving…" : "Approve & Open",
+                            systemImage: "checkmark.shield.fill",
+                            isPrimary: true,
+                            isEnabled: !watcher.isApproving
+                        ) {
+                            watcher.approveAndOpen(candidate)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                }
+            }
+            .housekeepingCard(cornerRadius: 20)
+        }
     }
 
     // MARK: - Picker

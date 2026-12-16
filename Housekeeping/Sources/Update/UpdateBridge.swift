@@ -292,11 +292,10 @@ extension AppState {
     /// App Store, macOS, and unidentified groups are never included — not because
     /// they were filtered out of the list, but because `canInstall` is false for
     /// them, and this filter and the footer's count are the same filter.
-    func runUpdateAll(in channels: Set<UpdateChannel>? = nil) {
+    func runSelectedUpdates(visibleIDs: Set<String>) {
         let targets = updateRows.filter { row in
             guard row.isSelected, row.canUpdate, row.channel.canInstall else { return false }
-            guard let channels else { return true }
-            return channels.contains(row.channel)
+            return visibleIDs.contains(row.id)
         }
         guard !targets.isEmpty, !updateIsWorking, !updateIsReading else { return }
 

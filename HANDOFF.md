@@ -1,3 +1,16 @@
+## 2026-12-17 — Housekeeper 0.38.16 (92): SSD Drive SMART Health, Menu Bar Gatekeeper Approval & Sleeker Typography/Motion
+
+**What changed:**
+1. **SSD & External Drive SMART Health (`Hardware/DriveHealthEngine.swift`, `UI/DriveHealthView.swift`, `MenuBar/MenuBarPanel.swift`):**
+   - Added `DriveHealthEngine` reading native macOS `diskutil list -plist` + `diskutil info -plist` (`SMARTDeviceSpecificKeysMayVaryNotGuaranteed`: Kelvin→Celsius temperature, `PERCENTAGE_USED`, `AVAILABLE_SPARE`, `POWER_ON_HOURS_0`, `POWER_CYCLES_0`, `UNSAFE_SHUTDOWNS_0`, `MEDIA_ERRORS_0`, `DATA_UNITS_READ_0`/`WRITTEN_0`), `ioreg` USB link-reset (`link-error-count`) and `IOBlockStorageDriver` I/O error counters, and optional `smartctl -a -j` (`smartmontools` installed via Homebrew at `/opt/homebrew/bin/smartctl`) enrichment off `@MainActor` with strict timeouts.
+   - Built `DriveHealthView` (live SSD life bar, temperature pill, media/USB link errors, plain-English summary, 1-click Eject, `Ask Housekeeper`, and 1-click `Install Engine` when `smartmontools` is absent) and wired it into `AppState`, `ContentView` sidebar/Quick Jump, `OverviewView` Simple/Full lists, `HousekeeperTopic.driveHealth`, and the Menu Bar **The disk** room.
+2. **Menu Bar Blocked-App Badge & 1-Click Approve & Open (`AppRepair/BlockedAppWatcher.swift`, `MenuBar/StatusItemController.swift`, `MenuBar/MenuBarPanel.swift`, `UI/AppRepairView.swift`, `UI/SettingsView.swift`):**
+   - Added `BlockedAppWatcher` observing `NSWorkspace.didActivateApplicationNotification` (`0.0%` idle CPU) for `CoreServicesUIAgent` when macOS blocks a newly downloaded app, resolving the app from compact `syspolicyd`/`CoreServicesUIAgent` logs + unapproved `com.apple.quarantine` flags (missing bit `0x0040`).
+   - Added a menu bar `1` badge in `StatusItemController`, automatic popover launch (toggleable in Settings & Open a Downloaded App), and a 1-click **Approve & Open** banner in `MenuBarPanel` (clearing only `com.apple.quarantine` via `AppRepairEngine` — zero `codesign --force` or `spctl --master-disable` — and launching the app) plus an unapproved quarantined-apps list inside `AppRepairView`.
+3. **10x Sleeker Typography, Specular Glass & Animated Controls (`UI/RetroStyles.swift`, `UI/ModernChrome.swift`, `UI/OverviewView.swift`, `UI/ContentView.swift`, `MenuBar/MenuBarPanel.swift`, `docs/DESIGN.md`):**
+   - Upgraded `UIStyle.liquidGlass` typography to `Avenir Next`, added specular diagonal sheen sweeps + hover lift + `.symbolEffect(.bounce.up)` on `HousekeepingButtonStyle` and `OverviewHeroTile`, refined `OverviewSimpleTaskRow`, and upgraded `MenuBarPanel` action buttons to sleek glass capsules at `0.0%` idle CPU.
+4. **Verified:** `check_harness.py` (`17/17`), `typecheck.sh` (`-warnings-as-errors`), `test_safety.sh` (`424` assertions), `test_background_mcp.py` (`92` assertions), `audit_ui_controls.py` (`0` inert / `146` files), `scan_ui_slop.py` (`0 BAN / 0 WARN`), plus live `smartctl` / `diskutil` validation on internal `APPLE SSD AP1024Z` and external `SanDisk Portable SSD` (`SANDISK-MO`).
+
 ## 2026-12-14 — Housekeeper 0.38.15 (91): One-Time Guided Permissions Setup, Live Full Disk Access Status & Plain `Info.plist` Usage Descriptions
 
 **What changed:**

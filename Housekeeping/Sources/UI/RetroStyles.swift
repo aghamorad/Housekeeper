@@ -352,10 +352,10 @@ struct UIStyle {
                 positive: .green,
                 caution: .orange,
                 negative: .red,
-                titleFont: .system(size: 27, weight: .semibold),
-                bodyFont: .system(size: 14),
-                smallFont: .system(size: 12),
-                labelFont: .system(size: 13, weight: .semibold),
+                titleFont: .custom("Avenir Next", size: 28).weight(.semibold),
+                bodyFont: .custom("Avenir Next", size: 14),
+                smallFont: .custom("Avenir Next", size: 12),
+                labelFont: .custom("Avenir Next", size: 13.5).weight(.semibold),
                 pathFont: .system(size: 11, design: .monospaced)
             )
         }
@@ -483,8 +483,9 @@ struct ThemeCheckbox: View {
                 .buttonStyle(.plain)
             }
         }
-        .helpIfPresent(help ?? (isChecked ? "Remove from the cleanup review" : "Add to the cleanup review"))
-        .accessibilityLabel(isMixed ? "Some are ticked" : (isChecked ? "Untick" : "Tick for the cleanup review"))
+        .helpIfPresent(help ?? (isChecked ? "Deselect this item" : "Select this item"))
+        .accessibilityLabel(help ?? "Select item")
+        .accessibilityValue(isMixed ? "Partially selected" : (isChecked ? "Selected" : "Not selected"))
     }
 }
 

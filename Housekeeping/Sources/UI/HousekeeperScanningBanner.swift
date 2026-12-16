@@ -493,7 +493,7 @@ struct HousekeeperScanningBanner: View {
                 }
 
                 HStack(spacing: 8) {
-                    Label("100% Safe · Nothing is deleted without your approval", systemImage: "checkmark.shield.fill")
+                    Label("Checking only. No files are being removed.", systemImage: "checkmark.shield.fill")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(style.accent)
 

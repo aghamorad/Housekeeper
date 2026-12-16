@@ -14,7 +14,6 @@ struct UpdateView: View {
     @State private var filter: Filter = .needsAttention
     @State private var query: String = ""
     @State private var sortOption: UpdateSortOption = .status
-    @State private var selectedFamily: UpdateFamily? = nil
 
     private enum Filter: String, CaseIterable, Identifiable {
         case needsAttention = "Updates Available"
@@ -86,7 +85,7 @@ struct UpdateView: View {
     }
 
     private var selectedCount: Int {
-        appState.updateRows.filter { $0.isSelected && $0.canUpdate && $0.channel.canInstall }.count
+        shownRows.filter { $0.isSelected && $0.canUpdate && $0.channel.canInstall }.count
     }
 
     var body: some View {
@@ -94,7 +93,16 @@ struct UpdateView: View {
             VStack(alignment: .leading, spacing: 22) {
                 header
                 fullDiskAccessBannerIfNeeded
-                heroUpdateBanner
+                if !appState.updateIsReading {
+                    heroUpdateBanner
+                    if !appState.updateNotes.isEmpty {
+                        DisclosureGroup("Check details (\(appState.updateNotes.count))") {
+                            ForEach(Array(appState.updateNotes.enumerated()), id: \.offset) { entry in
+                                Text(entry.element).textSelection(.enabled)
+                            }
+                        }
+                    }
+                }
                 filterAndSearchBar
 
                 if appState.updateIsWorking {
@@ -139,7 +147,7 @@ struct UpdateView: View {
                     Text("App & Package Updates")
                         .font(style.isRetro ? style.titleFont : .system(size: 28, weight: .bold))
                 }
-                Text("Manage updates across Homebrew packages, Mac App Store apps, and system binaries.")
+                Text("Check Mac apps, App Store purchases and Homebrew packages.")
                     .font(.system(size: 14))
                     .foregroundStyle(.secondary)
             }
@@ -188,51 +196,16 @@ struct UpdateView: View {
     // MARK: - Hero Update Banner
 
     private var heroUpdateBanner: some View {
-        HStack(spacing: 20) {
-            ZStack {
-                Circle()
-                    .fill(noteworthyCount > 0 ? style.accent.opacity(0.12) : Color.green.opacity(0.12))
-                    .frame(width: 58, height: 58)
-                Image(systemName: noteworthyCount > 0 ? "arrow.down.circle.fill" : "checkmark.seal.fill")
-                    .font(.system(size: 28))
-                    .foregroundStyle(noteworthyCount > 0 ? style.accent : Color.green)
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                if noteworthyCount > 0 {
-                    Text("\(noteworthyCount) Update\(noteworthyCount == 1 ? "" : "s") Ready to Install")
-                        .font(.system(size: 18, weight: .bold))
-                    Text("All packages are scanned, verified, and ready for immediate update.")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("All Applications & Packages Are Up to Date")
-                        .font(.system(size: 18, weight: .bold))
-                    Text("Every installed application and Homebrew bottle matches the newest available version.")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            Spacer()
-
+        VStack(alignment: .leading, spacing: 6) {
+            Text(noteworthyCount > 0 ? "Updates available (\(noteworthyCount))" :
+                (totalCount == 0 ? "No update results yet" : "No available updates found in the checked items"))
+                .font(.system(size: 20, weight: .semibold))
             if noteworthyCount > 0 {
-                ThemeButton(
-                    title: "Update All (\(noteworthyCount))",
-                    systemImage: "sparkles",
-                    isPrimary: true,
-                    isEnabled: !appState.updateIsWorking && !appState.updateIsReading
-                ) {
-                    // Select all available updates and run
-                    let availableIDs = appState.updateRows.filter { isNoteworthy($0) && $0.canUpdate && $0.channel.canInstall }.map(\.id)
-                    appState.setUpdateSelection(ids: availableIDs, selected: true)
-                    appState.runUpdateAll()
-                }
+                Text("Choose Update beside one app, or select several and use Update Selected below.")
+            } else if totalCount == 0 {
+                Text("Check the details below or try checking again.")
             }
-        }
-        .padding(20)
-        .background(style.rowBackground, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(style.border, lineWidth: 1))
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - Filter and Search Bar
@@ -240,35 +213,11 @@ struct UpdateView: View {
     private var filterAndSearchBar: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(Filter.allCases, id: \.self) { f in
-                            let isSelected = filter == f
-                            let countLabel: String = {
-                                switch f {
-                                case .needsAttention: return " (\(noteworthyCount))"
-                                case .macApps: return " (\(appState.updateRows.filter { !rowIsIgnored($0) && ($0.channel == .macAppStore || $0.channel == .sparkleFeed || $0.channel == .githubRelease) }.count))"
-                                case .homebrew: return " (\(appState.updateRows.filter { !rowIsIgnored($0) && ($0.channel == .homebrewFormula || $0.channel == .homebrewCask) }.count))"
-                                case .unknownOrigins: return " (\(appState.updateRows.filter { !rowIsIgnored($0) && ($0.channel == .unidentified || $0.channel == .systemSoftware) }.count))"
-                                case .ignored: return " (\(appState.updateRows.filter { $0.isExcepted }.count))"
-                                case .everything: return " (\(totalCount))"
-                                }
-                            }()
-
-                            Button {
-                                filter = f
-                            } label: {
-                                Text("\(f.rawValue)\(countLabel)")
-                                    .font(.system(size: 12, weight: isSelected ? .bold : .medium))
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                                    .background(isSelected ? style.accent.opacity(0.12) : Color.clear, in: Capsule())
-                                    .foregroundStyle(isSelected ? style.accent : .secondary)
-                            }
-                            .buttonStyle(.plain)
-                        }
+                Picker("Show", selection: $filter) {
+                    ForEach(Filter.allCases) { choice in
+                        Text(choice.rawValue).tag(choice)
                     }
-                }
+                }.pickerStyle(.menu).controlSize(.large).frame(maxWidth: 270)
 
                 Spacer()
 
@@ -300,13 +249,13 @@ struct UpdateView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
-                    TextField("Search apps…", text: $query)
+                    TextField("Search apps or packages…", text: $query)
                         .textFieldStyle(.plain)
                     if !query.isEmpty {
                         Button {
                             query = ""
                         } label: {
-                            Image(systemName: "xmark.circle.fill")
+                            Image(systemName: "xmark.circle.fill").accessibilityLabel("Clear search")
                                 .foregroundStyle(.secondary)
                         }
                         .buttonStyle(.plain)
@@ -319,51 +268,20 @@ struct UpdateView: View {
                 .frame(maxWidth: 220)
             }
 
-            // Quick select-all / deselect-all actions for dad
-            HStack(spacing: 8) {
-                Button {
-                    let ids = shownRows.filter { $0.canUpdate && $0.channel.canInstall }.map(\.id)
-                    appState.setUpdateSelection(ids: ids, selected: true)
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "checkmark.circle")
-                        Text("Select All Updates in View")
+            let eligible = shownRows.filter { $0.canUpdate && $0.channel.canInstall }.map(\.id)
+            if !eligible.isEmpty {
+                HStack {
+                    ThemeButton(title: "Select all shown", isEnabled: selectedCount < eligible.count) {
+                        appState.setUpdateSelection(ids: eligible, selected: true)
                     }
-                    .font(.system(size: 11, weight: .semibold))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(style.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
-                    .foregroundStyle(style.accent)
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    let ids = shownRows.map(\.id)
-                    appState.setUpdateSelection(ids: ids, selected: false)
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "circle")
-                        Text("Deselect All")
+                    ThemeButton(title: "Clear shown", isEnabled: selectedCount > 0) {
+                        appState.setUpdateSelection(ids: eligible, selected: false)
                     }
-                    .font(.system(size: 11, weight: .medium))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(style.groupingBackground, in: RoundedRectangle(cornerRadius: 6))
-                    .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-
-                Spacer()
-
-                Text("Right-click any row to reveal in Finder or ignore.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
+                    Spacer()
+                    Text("Only visible selections will update.").font(style.smallFont)
+                }.disabled(appState.updateIsWorking || appState.updateIsReading)
             }
         }
-    }
-
-    private func rowIsIgnored(_ row: UpdateRow) -> Bool {
-        row.isExcepted
     }
 
     // MARK: - Cards List
@@ -384,6 +302,7 @@ struct UpdateView: View {
                     set: { _ in appState.toggleUpdateSelection(id: row.id) }
                 ))
                 .labelsHidden()
+                .accessibilityLabel("Select " + row.name)
             } else {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 16))
@@ -449,8 +368,7 @@ struct UpdateView: View {
                     isPrimary: true,
                     isEnabled: !appState.updateIsWorking && !appState.updateIsReading
                 ) {
-                    appState.setUpdateSelection(ids: [row.id], selected: true)
-                    appState.runUpdateAll()
+                    appState.runUpdate(row)
                 }
             } else if row.channel == .macAppStore {
                 ThemeButton(
@@ -604,11 +522,15 @@ struct UpdateView: View {
 
     private var emptyState: some View {
         VStack(spacing: 8) {
-            Image(systemName: "checkmark.seal")
-                .font(.system(size: 32))
-                .foregroundStyle(.green)
-            Text(filter == .needsAttention ? "All packages are up to date." : "No applications found.")
-                .font(.system(size: 14, weight: .medium))
+            if !query.isEmpty {
+                Text("No matches in this view.")
+                ThemeButton(title: "Clear search and filters") {
+                    query = ""
+                    filter = .everything
+                }
+            } else if filter != .needsAttention {
+                Text("No items in this category.")
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(40)
@@ -631,7 +553,7 @@ struct UpdateView: View {
                     isPrimary: true,
                     isEnabled: !appState.updateIsWorking && !appState.updateIsReading
                 ) {
-                    appState.runUpdateAll()
+                    appState.runSelectedUpdates(visibleIDs: Set(shownRows.map(\.id)))
                 }
             }
             ThemeButton(title: "Done") {

@@ -12,7 +12,9 @@ decoration. This is a utility used in a hurry, often while something is broken.
   crisp low-noise translucent content surfaces (never heavy blur on 100 scrolling
   list rows — `0.0%` idle CPU and lean RAM).
 - One mascot: the red octopus housekeeper, drawn from the single supplied icon.
-- Type: system sans/rounded in Liquid Glass mode, a restrained classic face in
+- Type: `Avenir Next` (clean geometric humanist sans) with tight tracking in
+  Liquid Glass mode, paired with tabular figures (`monospacedDigit`) and
+  `.numericText()` transitions for metrics; a restrained classic face in
   Classic 9 mode.
 
 ## Rules
@@ -52,3 +54,7 @@ decoration. This is a utility used in a hurry, often while something is broken.
   buttons — **Open App**, **Free RAM**, **Route Sweep**, and **Speed Test** — with
   no multi-row grid or "More Tools" expansion drawer. Everything else lives inside
   the main Housekeeper window.
+- **2026-12-17 — sleek Avenir Next typography, specular hover sheen, and 0.0% idle motion.**
+  Use `Avenir Next` across `UIStyle.liquidGlass` headers, buttons, and sidebar rows,
+  event-driven specular glass sheen sweeps + `.symbolEffect(.bounce.up)` on press,
+  and never compromise `0.0%` idle CPU when parked in the menu bar.

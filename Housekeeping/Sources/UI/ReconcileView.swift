@@ -36,9 +36,9 @@ struct ReconcileView: View {
     private var header: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("Two Folders")
+                Text("Compare Folders")
                     .font(style.titleFont)
-                Text("Compares two folders that are meant to hold the same things, says what is missing from which side, and puts the missing piece where it belongs. It reads size and date first and only reads a file when those disagree.")
+                Text("Choose two folders and click Compare to see what differs. Review the results before copying files.")
                     .font(style.smallFont)
                     .foregroundStyle(style.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -74,10 +74,10 @@ struct ReconcileView: View {
                 .labelsHidden()
                 .frame(maxWidth: 320)
 
-                ThemeButton(title: "Two More Folders…", systemImage: "plus", help: "Adds a pair that is not on the list. It starts out only reporting — nothing is copied until you set a direction.") {
+                ThemeButton(title: "Add folder pair…", systemImage: "plus", help: "Adds a pair that is not on the list. It starts out only reporting — nothing is copied until you set a direction.") {
                     model.addPair()
                 }
-                ThemeButton(title: "What Has No Second Copy", systemImage: "exclamationmark.shield", help: "The libraries the record says live in one place only. Nothing on this Mac can tell you that — it is a list to read and correct.") {
+                ThemeButton(title: "Backup checklist", systemImage: "exclamationmark.shield", help: "The libraries the record says live in one place only. Nothing on this Mac can tell you that — it is a list to read and correct.") {
                     showLibrariesWithoutASecondCopy.toggle()
                 }
                 Spacer()
@@ -135,9 +135,9 @@ struct ReconcileView: View {
                         get: { binding.wrappedValue.frozenSide },
                         set: { binding.wrappedValue.frozenSide = $0 }
                     )) {
-                        Text("Neither side is closed").tag(ReconcileSide?.none)
-                        Text("\(binding.wrappedValue.sideAName) is closed").tag(ReconcileSide?.some(.a))
-                        Text("\(binding.wrappedValue.sideBName) is closed").tag(ReconcileSide?.some(.b))
+                        Text("Both folders can receive copies").tag(ReconcileSide?.none)
+                        Text("\(binding.wrappedValue.sideAName) is read-only").tag(ReconcileSide?.some(.a))
+                        Text("\(binding.wrappedValue.sideBName) is read-only").tag(ReconcileSide?.some(.b))
                     }
                     .frame(maxWidth: 280)
 

@@ -12,6 +12,7 @@ struct ContentView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.openWindow) private var openWindow
     @State private var showAdvancedTools: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showQuickJump: Bool = false
     @State private var quickJumpQuery: String = ""
     @State private var showLegacyHelperAlert = false
@@ -56,6 +57,7 @@ struct ContentView: View {
             case .uninstaller: UninstallerModernView()
             case .appRepair: AppRepairView()
             case .batteryHealth: BatteryHealthView()
+            case .driveHealth: DriveHealthView()
             case .vpnTunnels: VPNTunnelsView()
             case .backgroundActivity: BackgroundActivityView()
             case .dnsSwitcher: DNSConfigView()
@@ -98,7 +100,7 @@ struct ContentView: View {
                     .transition(.opacity)
             }
         }
-            .animation(.spring(response: 0.26, dampingFraction: 0.88), value: appState.workspace)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: appState.workspace)
             .environment(\.uiStyle, style)
             .housekeepingSurface(style, transparentMainWindow: true)
             .ignoresSafeArea(.container, edges: .top)
@@ -256,7 +258,7 @@ struct ContentView: View {
         switch screen {
         case .clean: return "Clean Up"
         case .diskBrowser: return "Space Lens"
-        case .reconcile: return "Two Folders Diff"
+        case .reconcile: return "Compare Folders"
         case .updateList: return "Update Apps"
         case .setupCheck: return "Terminal Health"
         case .routes: return "Route Sweep"
@@ -270,6 +272,7 @@ struct ContentView: View {
         case .uninstaller: return "Uninstall Apps"
         case .appRepair: return "Open a Downloaded App"
         case .batteryHealth: return "Battery Health"
+        case .driveHealth: return "Drive Health & SSD Wear"
         case .vpnTunnels: return "VPN Tunnels"
         case .dnsSwitcher: return "DNS Switcher"
         case .speedTest: return "Speed Test"
@@ -297,8 +300,9 @@ struct ContentView: View {
         case .uninstaller: return "Remove apps along with leftover files"
         case .appRepair: return "Clear a download flag, nothing else"
         case .batteryHealth: return "Cycle count, wear, and sleep drain"
+        case .driveHealth: return "SMART wear, temperature, unsafe shutdowns, and USB link stability"
         case .vpnTunnels: return "Inspect active utun tunnels and services"
-        case .dnsSwitcher: return "1-click DNS presets and reset"
+        case .dnsSwitcher: return "DNS choices and reset"
         case .speedTest: return "Download, upload, ping, and jitter"
         case .cloudflareVPN: return "AmneziaWG WARP & Clean Cloudflare IP VPN configs"
         case .backgroundActivity: return "Inspect running tasks and login items"
@@ -338,7 +342,7 @@ struct ContentView: View {
             QuickJumpDestination(id: "cloudflare-vpn", title: "Cloudflare Clean VPN", subtitle: "AmneziaWG WARP & Clean IP VLESS configs", icon: "checkmark.shield.fill", keywords: "cloudflare warp amnezia bpb vless clean ip vpn fragment") {
                 appState.showCloudflareVPN = true
             },
-            QuickJumpDestination(id: "dns", title: "DNS Switcher", subtitle: "1-click DNS presets", icon: "globe.badge.chevron.backward", keywords: "dns 403 network") {
+            QuickJumpDestination(id: "dns", title: "DNS Switcher", subtitle: "DNS choices", icon: "globe.badge.chevron.backward", keywords: "dns 403 network") {
                 appState.showDNSSwitcher = true
             },
             QuickJumpDestination(id: "vpn", title: "VPN Tunnels", subtitle: "Inspect active utun interfaces", icon: "lock.shield", keywords: "utun tunnel vpn") {
@@ -349,6 +353,9 @@ struct ContentView: View {
             },
             QuickJumpDestination(id: "battery", title: "Battery Health", subtitle: "Cycles, wear, and sleep inhibitors", icon: "battery.100.bolt", keywords: "power charger cycles") {
                 appState.showBatteryHealth = true
+            },
+            QuickJumpDestination(id: "drive-health", title: "Drive Health & SSD Wear", subtitle: "SSD wear, temperature & USB link errors", icon: "externaldrive.badge.checkmark", keywords: "ssd smart health sandisk usb temperature wear") {
+                appState.showDriveHealth = true
             },
             QuickJumpDestination(id: "activity", title: "Background Activity", subtitle: "Running processes & login items", icon: "list.bullet.rectangle", keywords: "cpu memory processes") {
                 appState.showBackgroundActivity = true
@@ -362,7 +369,7 @@ struct ContentView: View {
             QuickJumpDestination(id: "models", title: "AI Advisor & Models", subtitle: "Best LLMs, image tools, agents & local RAM", icon: "cpu", keywords: "llm mlx ollama advisor image mflux agents hermes") {
                 appState.showLocalModels = true
             },
-            QuickJumpDestination(id: "diff", title: "Two Folders Diff", subtitle: "Compare two folders side by side", icon: "arrow.left.arrow.right", keywords: "reconcile compare sync") {
+            QuickJumpDestination(id: "diff", title: "Compare Folders", subtitle: "Compare two folders side by side", icon: "arrow.left.arrow.right", keywords: "reconcile compare sync") {
                 appState.showReconcile = true
             },
             QuickJumpDestination(id: "mediadock", title: "Media Studio (MediaDock 9)", subtitle: "Download audio & video", icon: "play.rectangle.fill", keywords: "youtube spotify music") {
@@ -405,6 +412,9 @@ private struct PrimaryNotificationsModifier: ViewModifier {
             }
             .onReceive(NotificationCenter.default.publisher(for: .housekeepingOpenBatteryHealth)) { _ in
                 appState.showBatteryHealth = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .housekeepingOpenDriveHealth)) { _ in
+                appState.showDriveHealth = true
             }
             .onReceive(NotificationCenter.default.publisher(for: .housekeepingOpenUpdates)) { _ in
                 appState.showUpdateList = true
@@ -689,12 +699,12 @@ struct ScreenChrome<Content: View>: View {
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.custom("Avenir Next", size: 14).weight(.semibold))
                     .foregroundStyle(style.text)
                     .lineLimit(1)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 11))
+                        .font(.custom("Avenir Next", size: 11))
                         .foregroundStyle(style.secondaryText)
                         .lineLimit(1)
                 }
@@ -711,7 +721,7 @@ struct ScreenChrome<Content: View>: View {
                             Image(systemName: "magnifyingglass")
                                 .font(.system(size: 11.5, weight: .medium))
                                 .foregroundStyle(style.secondaryText)
-                            Text("Jump to any tool…")
+                            Text("Find a tool…")
                                 .font(.system(size: 12))
                                 .foregroundStyle(style.secondaryText)
                             Text("⌘/")
@@ -868,6 +878,9 @@ private struct Job: Identifiable {
 /// something else entirely. The rail keeps that: a disc is a destination, not an
 /// answer to whatever question the screen behind it is asking.
 private struct JobBar: View {
+    @AppStorage("housekeeper.guidedHome") private var guidedHome = true
+    @AppStorage("housekeeper.networkExpanded") private var showExtraTools = false
+    @Environment(\.accessibilityReduceMotion) private var reduceSidebarMotion
     @EnvironmentObject private var appState: AppState
     @Environment(\.uiStyle) private var style
     @AppStorage(CleanupModeSettings.quarantineModeKey) private var quarantineModeEnabled = false
@@ -875,12 +888,53 @@ private struct JobBar: View {
     @State private var mascotHovered: Bool = false
     @Namespace private var sidebarSelectionNS
 
+    @ViewBuilder private var extraTools: some View {
+        sidebarCategory("Network & AI") {
+            if let job = allJobs.first(where: { $0.id == "cloudflare-vpn" }) {
+                sidebarJob(job, customTitle: "Cloudflare Clean VPN", customIcon: "checkmark.shield.fill")
+            }
+            if let job = allJobs.first(where: { $0.id == "speed-test" }) {
+                sidebarJob(job, customTitle: "Speed Test", customIcon: "speedometer")
+            }
+            if let job = allJobs.first(where: { $0.id == "test-routes" }) {
+                sidebarJob(job, customTitle: "Route Sweep", customIcon: "network")
+            }
+            if let job = allJobs.first(where: { $0.id == "local-models" }) {
+                sidebarJob(job, customTitle: "AI Advisor & Models", customIcon: "cpu")
+            }
+        }
+        // Category 3: System
+        sidebarCategory("System") {
+            if let job = allJobs.first(where: { $0.id == "fans-thermals" }) {
+                sidebarJob(job, customTitle: "Cooling & Fans", customIcon: "fan.fill")
+            }
+            if let job = allJobs.first(where: { $0.id == "battery-health" }) {
+                sidebarJob(job, customTitle: "Battery Health", customIcon: "battery.100.bolt")
+            }
+            if let job = allJobs.first(where: { $0.id == "drive-health" }) {
+                sidebarJob(job, customTitle: "Drive Health", customIcon: "externaldrive.badge.checkmark")
+            }
+            if let job = allJobs.first(where: { $0.id == "background-activity" }) {
+                sidebarJob(job, customTitle: "Background Activity", customIcon: "list.bullet.rectangle")
+            }
+        }
+    }
+
     var body: some View {
         if style.isRetro {
             bar
         } else {
             modernSidebar
                 .frame(width: 236)
+                .onAppear {
+                    switch appState.workspace {
+                    case .setupCheck, .protectionList, .dnsSwitcher, .vpnTunnels, .appRepair, .reconcile, .mediaDock, .bookbind, .phone:
+                        showMoreSidebarTools = true
+                    case .cloudflareVPN, .speedTest, .routes, .localModels, .fanControl, .batteryHealth, .driveHealth, .backgroundActivity:
+                        showExtraTools = true
+                    default: break
+                    }
+                }
         }
     }
 
@@ -960,7 +1014,7 @@ private struct JobBar: View {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 30, height: 30)
                 }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Housekeeper").font(.system(size: 14, weight: .semibold))
+                    Text("Housekeeper").font(.custom("Avenir Next", size: 15).weight(.semibold))
                 }
                 Spacer(minLength: 0)
             }
@@ -997,37 +1051,7 @@ private struct JobBar: View {
             }
             .help("Click or right-click the Housekeeper to talk, jump to any tool, or zoom text.")
 
-            Button {
-                HousekeepingFeedback.press()
-                NotificationCenter.default.post(name: .housekeepingOpenQuickJump, object: nil)
-            } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    Text("Quick Jump")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                    Text("⌘/")
-                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(.tertiary)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .liquidGlassChrome(in: Capsule(), interactive: true)
-            .padding(.horizontal, 12)
-            .padding(.bottom, 10)
-            .help("Jump to any Housekeeper tool (⌘/).")
-
-            let moreToolIDs: Set<String> = [
-                "left-alone", "dns-switcher", "vpn-tunnels", "repair-damaged-app",
-                "check-my-setup", "two-folders", "mediadock", "bookbind", "spoof-location"
-            ]
-            let isMoreExpanded = showMoreSidebarTools || (selectedJobID.map { moreToolIDs.contains($0) } ?? false)
+            let isMoreExpanded = showMoreSidebarTools
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -1060,57 +1084,37 @@ private struct JobBar: View {
                         }
                     }
 
-                    // Category 2: Network & AI
-                    sidebarCategory("Network & AI") {
-                        if let job = allJobs.first(where: { $0.id == "cloudflare-vpn" }) {
-                            sidebarJob(job, customTitle: "Cloudflare Clean VPN", customIcon: "checkmark.shield.fill")
-                        }
-                        if let job = allJobs.first(where: { $0.id == "speed-test" }) {
-                            sidebarJob(job, customTitle: "Speed Test", customIcon: "speedometer")
-                        }
-                        if let job = allJobs.first(where: { $0.id == "test-routes" }) {
-                            sidebarJob(job, customTitle: "Route Sweep", customIcon: "network")
-                        }
-                        if let job = allJobs.first(where: { $0.id == "local-models" }) {
-                            sidebarJob(job, customTitle: "AI Advisor & Models", customIcon: "cpu")
-                        }
-                    }
-
-                    // Category 3: System
-                    sidebarCategory("System") {
-                        if let job = allJobs.first(where: { $0.id == "fans-thermals" }) {
-                            sidebarJob(job, customTitle: "Cooling & Fans", customIcon: "fan.fill")
-                        }
-                        if let job = allJobs.first(where: { $0.id == "battery-health" }) {
-                            sidebarJob(job, customTitle: "Battery Health", customIcon: "battery.100.bolt")
-                        }
-                        if let job = allJobs.first(where: { $0.id == "background-activity" }) {
-                            sidebarJob(job, customTitle: "Background Activity", customIcon: "list.bullet.rectangle")
-                        }
+                    if guidedHome {
+                        DisclosureGroup("Network and system", isExpanded: $showExtraTools) {
+                            extraTools
+                        }.font(.system(size: 15, weight: .medium)).padding(.horizontal, 8)
+                    } else {
+                        extraTools
                     }
 
                     // Collapsible More Tools
                     VStack(alignment: .leading, spacing: 3) {
                         Button {
                             HousekeepingFeedback.press()
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                            withAnimation(reduceSidebarMotion ? nil : .easeOut(duration: 0.18)) {
                                 showMoreSidebarTools.toggle()
                             }
                         } label: {
                             HStack(spacing: 6) {
                                 Text("More Tools")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(.secondary.opacity(0.75))
+                                    .font(.system(size: guidedHome ? 15 : 13, weight: .semibold))
+                                    .foregroundStyle(style.text)
                                 Spacer(minLength: 0)
                                 Image(systemName: isMoreExpanded ? "chevron.down" : "chevron.right")
                                     .font(.system(size: 10, weight: .semibold))
                                     .foregroundStyle(.secondary.opacity(0.7))
                             }
                             .padding(.horizontal, 12)
-                            .padding(.vertical, 4)
+                            .frame(minHeight: guidedHome ? 44 : 32)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityValue(isMoreExpanded ? "Expanded" : "Collapsed")
 
                         if isMoreExpanded {
                             if let job = allJobs.first(where: { $0.id == "left-alone" }) {
@@ -1129,7 +1133,7 @@ private struct JobBar: View {
                                 sidebarJob(job, customTitle: "Terminal Health", customIcon: "wrench.and.screwdriver")
                             }
                             if let job = allJobs.first(where: { $0.id == "two-folders" }) {
-                                sidebarJob(job, customTitle: "Two Folders Diff", customIcon: "arrow.left.arrow.right")
+                                sidebarJob(job, customTitle: "Compare Folders", customIcon: "arrow.left.arrow.right")
                             }
                             if let job = allJobs.first(where: { $0.id == "mediadock" }) {
                                 sidebarJob(job, customTitle: "Media Studio", customIcon: "play.rectangle.fill")
@@ -1219,6 +1223,14 @@ private struct JobBar: View {
                 zone: .reading,
                 help: "Live hardware telemetry, cycle count, degradation, charger wattage, and sleep inhibitor drain analysis.",
                 action: { appState.showBatteryHealth = true }
+            ),
+            Job(
+                id: "drive-health",
+                title: "Drive Health",
+                systemImage: "externaldrive.badge.checkmark",
+                zone: .reading,
+                help: "Check SMART SSD wear, temperature, unsafe shutdowns, and USB link stability for internal and external drives.",
+                action: { appState.showDriveHealth = true }
             )
         ]
     }
@@ -1286,6 +1298,7 @@ private struct JobBar: View {
         case .localModels: return "local-models"
         case .appRepair: return "repair-damaged-app"
         case .batteryHealth: return "battery-health"
+        case .driveHealth: return "drive-health"
         case .vpnTunnels: return "vpn-tunnels"
         case .backgroundActivity: return "background-activity"
         case .dnsSwitcher: return "dns-switcher"
@@ -1405,7 +1418,7 @@ private struct JobBar: View {
                 title: "DNS Easy Switcher",
                 systemImage: "globe.badge.chevron.backward",
                 zone: .route,
-                help: "Switch DNS servers in 1-click. Bypass 403 developer sanctions, block ads & tracking, or optimize gaming routing.",
+                help: "Review or change how this Mac looks up website addresses.",
                 action: { appState.showDNSSwitcher = true }
             ),
             Job(
@@ -1455,7 +1468,7 @@ private struct JobBar: View {
                 title: "Uninstaller",
                 systemImage: "xmark.app",
                 zone: .holding,
-                help: "Completely uninstall applications and remove all associated leftovers.",
+                help: "Choose an app and review related files before removing anything.",
                 action: { appState.showUninstaller = true }
             ),
 
@@ -1530,7 +1543,7 @@ private struct JobBar: View {
                 title: "Clean Up",
                 systemImage: "sparkles",
                 zone: .app,
-                help: "Caches, logs, build folders, installers, large files and apps you no longer need — each on its own shelf, with a sentence saying what it is. Everything moved goes to Quarantine and can come back; emptying the Trash is the one exception, and it says so.",
+                help: "Review files before moving them to Trash or Quarantine, depending on your cleanup setting.",
                 action: { appState.showClean = true }
             ),
 
@@ -2202,7 +2215,7 @@ private struct WelcomeRing: View {
                 title: "Clean Up",
                 systemImage: "sparkles",
                 zone: .reading,
-                help: "Caches, logs, build folders, installers, large files and apps you no longer need, each on its own shelf. Everything moved goes to Quarantine and can come back — except emptying the Trash, which asks in words first.",
+                help: "Review files before moving them to Trash or Quarantine, depending on your cleanup setting.",
                 action: { appState.showClean = true }
             ),
             Door(
@@ -4133,7 +4146,7 @@ private struct HousekeeperSetupSheet: View {
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(ready ? style.positive : style.secondaryText)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("One-Time Mac Password Helper")
+                    Text("Optional administrator helper")
                         .font(.system(size: 14.5, weight: .semibold))
                         .foregroundStyle(style.text)
                     Text("Lets Route Sweep, DNS Switcher, and VPN Tunnels work without asking for your administrator password every time.")
@@ -4195,10 +4208,10 @@ private struct HousekeeperSetupSheet: View {
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(style.caution)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Background Menu Bar Approval")
+                    Text("Start at login")
                         .font(.system(size: 14.5, weight: .semibold))
                         .foregroundStyle(style.text)
-                    Text("macOS is holding your Login Item approval so Housekeeper can start quietly in the menu bar when your Mac boots.")
+                    Text("Allow Housekeeper in Login Items if you want it to start when you sign in.")
                         .font(.system(size: 12.5))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

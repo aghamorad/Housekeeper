@@ -10,41 +10,28 @@ struct ProtectionView: View {
 
     private var entries: [ProtectionList.Entry] { appState.protectionEntries }
 
+    @State private var confirmClear = false
     var body: some View {
         VStack(spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Left Alone")
+                    Text("Protected Items")
                         .font(style.titleFont)
-                    Text("Everything you have told Housekeeping to stop offering. It will not touch these again.")
+                    Text("These files and folders are excluded from cleanup.")
                         .font(style.smallFont)
                         .foregroundColor(style.secondaryText)
                 }
                 Spacer()
                 ThemeButton(
-                    title: "Show Me the File",
+                    title: "Show list in Finder",
                     systemImage: "doc.text",
                     help: "Opens Finder at the plain JSON file holding this list, so you can read it or copy it without Housekeeping."
                 ) { revealListFile() }
             }
 
-            ThemePanel(padding: 10) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("What this list is")
-                        .font(style.labelFont)
-                    Text("Nothing on this list has been moved, deleted, or touched — that is the point of it. These are paths Housekeeping would otherwise have offered you, and you said no. It now reports them as locked, on this and every later scan, so you stop being asked.")
-                        .font(style.smallFont)
-                        .foregroundColor(style.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("Protecting a folder covers everything inside it, which is why one entry can quiet a great many rows. Taking it off the list never exposes anything to cleanup by itself: the rows simply become ordinary findings again, judged the same way as everything else.")
-                        .font(style.smallFont)
-                        .foregroundColor(style.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(appState.protectionList.fileURL.homeAbbreviatedPath)
-                        .font(style.pathFont)
-                        .textSelection(.enabled)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if !entries.isEmpty {
+                Text("Protection includes everything inside a folder. Removing protection lets future scans suggest those files again. It does not move or delete them.")
+                    .font(style.bodyFont).fixedSize(horizontal: false, vertical: true)
             }
 
             if let note = appState.protectionList.loadFailureNote {
@@ -59,9 +46,9 @@ struct ProtectionView: View {
             if entries.isEmpty {
                 Spacer()
                 VStack(spacing: 6) {
-                    Text("Nothing is on the left-alone list.")
+                    Text("No protected items yet")
                         .font(style.bodyFont)
-                    Text("Nothing is left alone right now. When something keeps coming back that you know you want, open it and press “Leave It Alone”. It stops being offered, on this scan and every later one.")
+                    Text("To protect a file or folder, open it in scan results and choose “Leave It Alone”.")
                         .font(style.smallFont)
                         .foregroundColor(style.secondaryText)
                         .multilineTextAlignment(.center)
@@ -81,7 +68,7 @@ struct ProtectionView: View {
 
             HStack(spacing: 10) {
                 Text(entries.isEmpty
-                     ? "Nothing is left alone."
+                     ? "No exclusions"
                      : "\(entries.count) path\(entries.count == 1 ? "" : "s") Housekeeping will not offer\(entries.count == 1 ? "" : ", and everything inside any of them")")
                     .font(style.smallFont)
                     .foregroundColor(style.secondaryText)
@@ -89,9 +76,15 @@ struct ProtectionView: View {
                 AskHousekeeperButton(topic: housekeeperTopic, closing: { appState.showProtectionList = false })
                 if entries.count > 1 {
                     ThemeButton(
-                        title: "Offer Everything Again",
+                        title: "Remove all protection…",
                         help: "Empties this list. It moves nothing and deletes nothing — those paths just go back to being judged like everything else."
-                    ) { appState.releaseAllProtection() }
+                    ) { confirmClear = true }
+                    .alert("Remove protection from all listed items?", isPresented: $confirmClear) {
+                        Button("Cancel", role: .cancel) { confirmClear = false }
+                        Button("Remove protection", role: .destructive) { appState.releaseAllProtection() }
+                    } message: {
+                        Text("Future scans may suggest these items for cleanup. No files will be moved.")
+                    }
                 }
                 ThemeButton(title: "Done", isPrimary: true) { appState.showProtectionList = false }
             }
@@ -134,7 +127,7 @@ struct ProtectionView: View {
                         }
                     }
                     ThemeButton(
-                        title: "Offer It Again",
+                        title: "Remove protection",
                         systemImage: "arrow.uturn.backward",
                         isPrimary: true,
                         help: "Takes this off the list. It does not clean anything and it does not delete anything — the path goes back to being judged like everything else."

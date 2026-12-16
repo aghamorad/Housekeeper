@@ -14,6 +14,7 @@ struct SettingsView: View {
     @AppStorage("housekeeping.textZoomStep") private var textZoomStep = 0
     @AppStorage("housekeeping.showInDock") private var showInDock = true
     @AppStorage("housekeeping.startInMenuBarAtLogin") private var startInMenuBarAtLogin = true
+    @AppStorage(BlockedAppWatcher.autoPopupKey) private var autoPopupBlockedApps = true
     @AppStorage(CleanupModeSettings.quarantineModeKey) private var quarantineModeEnabled = false
 
     var body: some View {
@@ -72,6 +73,13 @@ struct SettingsView: View {
                 Text(startInMenuBarAtLogin
                      ? "When your Mac restarts or you log in, Housekeeper starts quietly in the menu bar without opening its main window."
                      : "Housekeeper opens its main window automatically when launched at login.")
+                    .font(.callout)
+                    .foregroundStyle(style.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Toggle("Pop up Menu Bar approval when macOS blocks a downloaded app", isOn: $autoPopupBlockedApps)
+
+                Text("When you try to open an app with a macOS internet download flag, Housekeeper adds a menu bar badge and pops up a 1-click Approve & Open card.")
                     .font(.callout)
                     .foregroundStyle(style.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)

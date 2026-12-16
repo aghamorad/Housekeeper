@@ -350,6 +350,30 @@ extension HousekeeperTopic {
         )
     }
 
+    static func driveHealth(_ drives: [DriveReport]) -> HousekeeperTopic {
+        guard !drives.isEmpty else {
+            return HousekeeperTopic(
+                id: "drive-health-empty",
+                title: "Drive Health & SSD Wear",
+                label: "No Reading",
+                tone: .plain,
+                facts: ["No physical drives have been scanned yet."],
+                opener: "What should I check to know if my internal or external SSD is healthy?"
+            )
+        }
+        let facts = drives.map(\.plainSummary)
+        let hasCritical = drives.contains { $0.overallStatus == .critical }
+        let hasWarning = drives.contains { $0.overallStatus == .warning }
+        return HousekeeperTopic(
+            id: "drive-health-summary",
+            title: "Drive Health & SSD Wear",
+            label: hasCritical ? "Attention" : (hasWarning ? "Watch" : "Healthy"),
+            tone: hasCritical ? .broken : (hasWarning ? .caution : .good),
+            facts: facts,
+            opener: "Are my internal and external SSDs healthy, and do any of the wear, temperature, unsafe shutdown, or USB link numbers need action?"
+        )
+    }
+
     /// One process, as the panel saw it when the reader pressed its row.
     static func process(_ load: ProcessLoad, totalMemory: UInt64, knowledge: ProcessIdentity? = nil) -> HousekeeperTopic {
         let k = knowledge ?? ProcessKnowledge.resolve(pid: load.id, name: load.name)

@@ -8,6 +8,21 @@ enum HousekeeperModel: String, CaseIterable, Identifiable {
     static let preferenceKey = "housekeeping.housekeeper.model"
     static func savedChoice(_ raw: String?) -> Self { raw.flatMap(Self.init(rawValue:)) ?? .none }
 
+    static func suggested(memory: UInt64, arm: Bool) -> Self {
+        let gb = memory >> 30
+        if gb < 8 { return .gemma1b }
+        return arm && gb >= 16 ? .qwen4b : .qwen15b
+    }
+
+    static var suggestedHere: Self {
+        #if arch(arm64)
+        let arm = true
+        #else
+        let arm = false
+        #endif
+        return suggested(memory: ProcessInfo.processInfo.physicalMemory, arm: arm)
+    }
+
     struct Download {
         let title: String
         let fileName: String

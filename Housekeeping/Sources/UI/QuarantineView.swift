@@ -41,7 +41,7 @@ struct QuarantineView: View {
                     help: "Recheck Quarantine records and files. No items are changed."
                 ) { reload() }
                 ThemeButton(
-                    title: "Show Me the Folder",
+                    title: "Show in Finder",
                     systemImage: "folder",
                     help: "Opens the quarantine folder in Finder, so you can see it is a real folder you own."
                 ) { engine.revealQuarantine() }
@@ -49,14 +49,14 @@ struct QuarantineView: View {
 
             ThemePanel(padding: 10) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("This is a normal folder, not a hidden one")
+                    Text("Where your files are kept")
                         .font(style.labelFont)
                     Text(engine.quarantineURL.homeAbbreviatedPath)
                         .font(style.pathFont)
                         .textSelection(.enabled)
                     Text(engine.quarantineExists
                          ? "Open it in Finder any time. You can drag things back out by hand, exactly where they came from, even without Housekeeping."
-                         : "You have not cleaned anything yet, so the folder does not exist. It appears the moment something first goes into quarantine. Show Me the Folder opens your home folder, one step away, and the folder will be right there once it exists.")
+                         : "You have not cleaned anything yet, so the folder does not exist. It appears the moment something first goes into quarantine. Show in Finder opens your home folder, one step away, and the folder will be right there once it exists.")
                         .font(style.smallFont)
                         .foregroundColor(style.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
@@ -88,7 +88,7 @@ struct QuarantineView: View {
                 VStack(spacing: 6) {
                     Text("Nothing is in quarantine right now.")
                         .font(style.bodyFont)
-                    Text("That means either you have not cleaned anything yet, or you already restored or deleted what was in here.")
+                    Text("If you chose Move to Trash, look in the Mac’s Trash instead.")
                         .font(style.smallFont)
                         .foregroundColor(style.secondaryText)
                 }
@@ -174,7 +174,7 @@ struct QuarantineView: View {
     private var switcher: some View {
         HStack(spacing: 8) {
             ThemeButton(
-                title: "Waiting to Decide (\(entries.count))",
+                title: "Quarantined (\(entries.count))",
                 isPrimary: !showingHistory,
                 help: "Everything Housekeeping has moved out of the way and that you have not decided about yet. None of it is deleted."
             ) { showingHistory = false }

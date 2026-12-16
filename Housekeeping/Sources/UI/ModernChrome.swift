@@ -192,12 +192,14 @@ enum HousekeepingFeedback {
 }
 
 struct HousekeepingButtonStyle: ButtonStyle {
+    @AppStorage("housekeeper.guidedHome") private var guided = true
     enum Kind { case primary, secondary, quiet, destructive }
     let style: UIStyle
     let kind: Kind
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
+    @State private var pressTick = 0
 
     private static let destructiveCrimson = Color(red: 0.76, green: 0.14, blue: 0.16)
 
@@ -211,21 +213,30 @@ struct HousekeepingButtonStyle: ButtonStyle {
             case .secondary, .quiet: return nil
             }
         }()
+        let glowColor: Color = {
+            switch kind {
+            case .primary: return style.accentShaded
+            case .destructive: return Self.destructiveCrimson
+            case .secondary, .quiet: return style.accent
+            }
+        }()
 
-        return configuration.label
-            .font(style.labelFont)
+        return labelWithBounce(configuration.label)
+            .font(guided ? .custom("Avenir Next", size: 15).weight(.semibold) : style.labelFont)
             .foregroundStyle((kind == .primary || kind == .destructive) && enabled ? Color.white : style.text)
-            .padding(.horizontal, kind == .quiet ? 10 : 14)
-            .padding(.vertical, 7)
+            .padding(.horizontal, kind == .quiet ? 11 : 16)
+            .padding(.vertical, 8)
+            .frame(minHeight: guided ? 44 : 32)
+            .contentShape(Capsule())
             .background {
                 if kind == .quiet {
-                    shape.fill(Color.primary.opacity(hovering ? 0.08 : 0))
+                    shape.fill(Color.primary.opacity(hovering ? 0.09 : 0))
                 } else if #available(macOS 26.0, *) {
                     switch kind {
                     case .primary:
-                        shape.fill(style.accentShaded.opacity(enabled ? 0.72 : 0.25))
+                        shape.fill(style.accentShaded.opacity(enabled ? (hovering ? 0.88 : 0.74) : 0.25))
                     case .destructive:
-                        shape.fill(Self.destructiveCrimson.opacity(enabled ? 0.80 : 0.25))
+                        shape.fill(Self.destructiveCrimson.opacity(enabled ? (hovering ? 0.92 : 0.80) : 0.25))
                     case .secondary, .quiet:
                         Color.clear
                     }
@@ -237,22 +248,59 @@ struct HousekeepingButtonStyle: ButtonStyle {
                         shape.fill(Self.destructiveCrimson.opacity(enabled ? 1.0 : 0.30))
                     case .secondary:
                         shape.fill(.regularMaterial)
-                        shape.fill(Color.primary.opacity(hovering ? 0.08 : 0.03))
+                        shape.fill(Color.primary.opacity(hovering ? 0.10 : 0.04))
                     case .quiet:
                         Color.clear
                     }
                 }
             }
+            .overlay {
+                // Specular glass sheen sweep on hover (zero-idle-CPU, state-driven)
+                if kind != .quiet && !reduceMotion {
+                    GeometryReader { proxy in
+                        LinearGradient(
+                            colors: [
+                                .clear,
+                                Color.white.opacity(kind == .secondary ? 0.22 : 0.28),
+                                .clear
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        .frame(width: max(40, proxy.size.width * 0.55))
+                        .offset(x: hovering ? proxy.size.width * 1.15 : -proxy.size.width * 0.75)
+                        .animation(.easeOut(duration: 0.42), value: hovering)
+                    }
+                    .clipShape(shape)
+                    .allowsHitTesting(false)
+                }
+            }
             .modifier(ButtonGlassModifier(kind: kind, tint: tint, enabled: enabled, hovering: hovering))
-            .scaleEffect(pressed && !reduceMotion ? 0.965 : 1)
+            .shadow(
+                color: (hovering && enabled && kind != .quiet) ? glowColor.opacity(kind == .secondary ? 0.20 : 0.40) : .clear,
+                radius: hovering ? 10 : 0,
+                x: 0,
+                y: hovering ? 4 : 0
+            )
+            .scaleEffect(pressed && !reduceMotion ? 0.955 : (hovering && enabled && !reduceMotion ? 1.022 : 1.0))
             .opacity(enabled ? 1 : 0.45)
             .animation(HousekeepingMotion.press, value: pressed)
             .animation(HousekeepingMotion.hover, value: hovering)
             .onHover { inside in hovering = inside && enabled }
             .onChange(of: pressed) { isPressed in
                 guard isPressed, enabled else { return }
+                pressTick += 1
                 HousekeepingFeedback.press()
             }
+    }
+
+    @ViewBuilder
+    private func labelWithBounce(_ label: Configuration.Label) -> some View {
+        if #available(macOS 14.0, *), !reduceMotion {
+            label.symbolEffect(.bounce.up, value: pressTick)
+        } else {
+            label
+        }
     }
 }
 

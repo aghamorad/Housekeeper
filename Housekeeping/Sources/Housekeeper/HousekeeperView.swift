@@ -24,6 +24,7 @@ struct HousekeeperView: View {
     @ObservedObject private var weights = HousekeeperWeights.shared
 
     @State private var draft = ""
+    @State private var showModelOptions = false
     @State private var showContext = false
 
     /// Whether there is anything for the housekeeper to be asked about. Set once,
@@ -49,6 +50,13 @@ struct HousekeeperView: View {
             // as it opens the window, and it is taken rather than remembered: the
             // next time the housekeeper is opened from somewhere else, the topic
             // this one left behind is not still sitting on the strip.
+            if appState.requestedMacCheck {
+                appState.requestedMacCheck = false
+                appState.housekeeperTopic = nil
+                housekeeper.open(focusing: nil, assessment: nil, browsing: Self.browsingBriefing(in: appState))
+                ask("Check my Mac")
+                return
+            }
             if let topic = appState.housekeeperTopic {
                 appState.housekeeperTopic = nil
                 hasGrounding = true
@@ -150,13 +158,6 @@ struct HousekeeperView: View {
                     }
                     DisclosureGroup("Context from Housekeeping", isExpanded: $showContext) { topicStrip }
                         .font(style.smallFont)
-                    if housekeeper.turns.count <= 1 {
-                        HStack(spacing: 8) {
-                            Button("What can you help me with?") { ask("What can you help me with?") }
-                            Button("Help me free space") { ask("Help me free space. Where should I start?") }
-                        }.font(style.smallFont).disabled(!runtimeReady)
-                    }
-
                     ForEach(housekeeper.turns) { turn in
                         TurnRow(turn: turn).id(turn.id)
                     }
@@ -324,13 +325,16 @@ struct HousekeeperView: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let problem = housekeeper.problem { note(problem, colour: style.negative) }
-            HousekeeperModelControls(onNotNow: { appState.showHousekeeper = false })
-            HStack {
-                Button("New conversation") { housekeeper.clear() }
-                    .disabled(housekeeper.isAnswering)
-                Button("What can I do without?") { housekeeper.ask("Review unnecessary background activity on this Mac.") }
-                    .disabled(housekeeper.isAnswering).frame(minHeight: 44)
-                Spacer()
+            DisclosureGroup("Optional local model", isExpanded: $showModelOptions) {
+                HousekeeperModelControls(onNotNow: { showModelOptions = false })
+            }
+            HStack(spacing: 12) {
+                Menu("Run a check") {
+                    Button("Check my Mac") { ask("Check my Mac") }
+                    Button("Permissions") { ask("Check Housekeeper permissions") }
+                    Button("Storage") { ask("Where did my disk space go?") }
+                    Button("Startup and background apps") { ask("Review unnecessary background activity on this Mac.") }
+                }.disabled(housekeeper.isAnswering)
                 Menu("Open a tool") {
                     Button("Background Activity") { appState.screen = .backgroundActivity }
                     Button("Disk Browser") { appState.screen = .diskBrowser }
@@ -340,9 +344,11 @@ struct HousekeeperView: View {
                     Button("Two Folders") { appState.screen = .reconcile }
                     Button("Quarantine") { appState.screen = .quarantine }
                 }
-            }.font(style.smallFont)
+                Spacer()
+                ThemeButton(title: "New conversation", isEnabled: !housekeeper.isAnswering) { housekeeper.clear() }
+            }.controlSize(.large)
             if !housekeeper.canChat {
-                Text("Built-in Mac help works without a model. Open-ended chat needs a downloaded model or an available Apple model.")
+                Text("Checks work offline. For open-ended questions, choose a local model above.")
                     .font(style.smallFont)
                     .foregroundStyle(style.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -453,6 +459,13 @@ struct HousekeeperView: View {
         case .scanning: lines.append("Main scan: running. " + appState.scanProgress.title)
         case .complete: lines.append("Main scan: complete; \(appState.scanResults?.foundItems.count ?? 0) findings. This was a bounded scan, not a complete inventory of the entire Mac.")
         case .error: lines.append("Main scan: failed. " + (appState.lastErrorMessage ?? "No error details recorded."))
+        }
+        if appState.environmentIsReading {
+            lines.append("Terminal Health: check in progress.")
+        } else {
+            for finding in appState.environmentFindings.prefix(3) {
+                lines.append("Terminal Health: \(finding.severity.label) · \(finding.title)")
+            }
         }
         let disk = appState.diskBrowser
         if let snapshot = disk.snapshot {
@@ -597,10 +610,10 @@ struct HousekeeperModelControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Optional local chatbot").font(style.labelFont)
-            Text("Would you like a local model to help with your questions? You can ask general questions too. Housekeeping works fully without chat.")
+            Text("For this Mac’s processor and memory, try \(HousekeeperModel.suggestedHere.choiceLabel). Choose it below for follow-up questions. Checkups work without a download.")
                 .font(style.smallFont).foregroundStyle(style.secondaryText).fixedSize(horizontal: false, vertical: true)
             Picker("Model", selection: Binding(get: { weights.selection }, set: housekeeper.chooseModel)) {
-                ForEach(HousekeeperModel.allCases) { model in Text(model.choiceLabel).tag(model) }
+                ForEach(HousekeeperModel.allCases) { model in Text(model.choiceLabel + (model == .suggestedHere ? " · Recommended" : "")).tag(model) }
             }.disabled(housekeeper.isAnswering || weights.state.isLoading)
 
             if weights.selection == .none {

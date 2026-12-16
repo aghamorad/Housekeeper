@@ -254,9 +254,9 @@ struct BatteryHealthView: View {
                 .frame(height: 8)
 
                 HStack {
-                    Text(String(format: "%.1f%% consumed", t.cycleFraction * 100.0))
+                    Text(String(format: "%.1f%% of rated cycles", t.cycleFraction * 100.0))
                     Spacer()
-                    Text("Apple 1,000 rating")
+                    Text("Rated: \(t.designCycleCount) cycles")
                 }
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.secondary)

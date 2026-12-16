@@ -86,7 +86,7 @@ struct EnvironmentView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Terminal Health")
                         .font(style.titleFont)
-                    Text("Which copy of each command actually runs, what your package managers installed, and what Homebrew says about itself.")
+                    Text("Check for broken Homebrew links and conflicting commands. Scanning changes nothing.")
                         .font(style.smallFont)
                         .foregroundColor(style.secondaryText)
                 }
@@ -104,8 +104,8 @@ struct EnvironmentView: View {
 
             HStack(spacing: 10) {
                 ThemeButton(
-                    title: "Scan System",
-                    systemImage: "magnifyingglass",
+                    title: "Check tools",
+                    systemImage: "magnifyingglass", isPrimary: true,
                     isEnabled: !appState.environmentIsReading && !appState.environmentIsWorking,
                     help: "Read the Mac again from the start. This only reads — it runs `which`, Homebrew's own report, and walks the binary folders. Nothing is changed by a scan."
                 ) {
@@ -113,12 +113,12 @@ struct EnvironmentView: View {
                     appState.startSetupCheck()
                 }
                 ThemeButton(
-                    title: "Review Recommended Fixes",
-                    isEnabled: appState.environmentHasRead && !appState.environmentIsReading && !appState.environmentIsWorking,
+                    title: "Review fixes",
+                    isEnabled: appState.environmentFindings.contains { $0.canFix } && !appState.environmentIsReading && !appState.environmentIsWorking,
                     help: "Tick every row Housekeeping can do itself, so you can read each one before applying. Nothing runs until you press Apply Approved Fixes."
                 ) { reviewRecommended() }
                 ThemeButton(
-                    title: "Verify System",
+                    title: "Check after fixes",
                     systemImage: "checkmark.seal",
                     isEnabled: appState.environmentHasRead && !appState.environmentIsReading && !appState.environmentIsWorking,
                     help: "Read the Mac again and record it as a verification. Same reading as Scan System; the difference is what the history says it was for."
@@ -140,7 +140,7 @@ struct EnvironmentView: View {
     private var statusLine: String {
         if appState.environmentIsReading { return "Scanning the system…" }
         guard appState.environmentHasRead else { return "Not scanned yet." }
-        if appState.environmentFindings.isEmpty { return "Everything looks right." }
+        if appState.environmentFindings.isEmpty { return appState.environmentNotes.isEmpty ? "No issues found in the checks run." : "Review the scan notes below." }
 
         let broken = appState.environmentFindings.filter { $0.severity == .broken }.count
         if broken > 0 {

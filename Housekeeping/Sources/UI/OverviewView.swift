@@ -17,6 +17,7 @@ struct OverviewView: View {
     @State private var tourStep: Int? = nil
     @AppStorage("housekeeper.showAllToolsOnDeck") private var showAllToolsOnDeck = false
 
+    @AppStorage("housekeeper.guidedHome") private var guidedHome = true
     private static let tourDoneKey = "housekeeping.overviewTourDone.v1"
 
     private struct ToolEntry: Identifiable {
@@ -31,117 +32,24 @@ struct OverviewView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                headerBar
-
-                if helper.needsAssociationRepair {
-                    duplicateBackgroundItemBanner
-                } else if let merged = backgroundMergeMessage {
-                    HStack(spacing: 10) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(style.positive)
-                        Text(merged)
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(style.text)
-                        Spacer()
-                        Button {
-                            backgroundMergeMessage = nil
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
+                HStack {
+                    if guidedHome {
+                        Text("Housekeeper")
+                            .font(.custom("Avenir Next", size: 28).weight(.semibold))
                     }
-                    .padding(12)
-                    .housekeepingCard(cornerRadius: 12)
+                    Spacer()
+                    Picker("Home layout", selection: $guidedHome) {
+                        Text("Simple").tag(true)
+                        Text("Full").tag(false)
+                    }.pickerStyle(.segmented).labelsHidden().controlSize(.large).frame(width: 190)
                 }
-
-                if let zombie = vitals.snapshot.zombieCandidates.first {
-                    zombieAlertBanner(zombie)
-                }
-
-                if let inhibitor = vitals.snapshot.sleepInhibitor {
-                    sleepInhibitorBanner(inhibitor)
-                }
-
-                OverviewStorageCard(scan: { appState.startScan() }, browse: { appState.showDiskBrowser = true })
-                    .housekeeperTourTarget(.storage)
-
-                OverviewActivity(model: appState.cleaner) { appState.showClean = true }
-
-                if let results = appState.scanResults {
-                    Button {
-                        appState.showOverview = false
-                        appState.flowStep = .review
-                    } label: {
-                        HStack {
-                            Label("Return to scan results", systemImage: "list.bullet.rectangle")
-                            Spacer()
-                            Text("\(results.foundItems.count) items · \(results.summary.totalSize.sizeDescription)")
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(.tertiary)
-                        }
-                        .font(.system(size: 13))
-                        .padding(14)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(HousekeepingPressableStyle(pressedScale: 0.99))
-                    .housekeepingCard(cornerRadius: 12)
-                }
-
-                // 4 tactile everyday launch tiles
-                if filterText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    heroQuickDeck
-                        .housekeeperTourTarget(.heroDeck)
-                }
-
-                // Instant filter bar across every tool in the kitchen sink
-                searchBar
-                    .housekeeperTourTarget(.search)
-
-                let query = filterText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                if query.isEmpty {
-                    let toolCount = allToolSections.flatMap(\.items).count
-                    VStack(alignment: .leading, spacing: 14) {
-                        Button {
-                            HousekeepingFeedback.press()
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                                showAllToolsOnDeck.toggle()
-                            }
-                        } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: "square.grid.2x2")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(style.accent)
-                                Text("All Utilities (\(toolCount))")
-                                    .font(.system(size: 13.5, weight: .semibold))
-                                    .foregroundStyle(style.text)
-                                Spacer()
-                                Text(showAllToolsOnDeck ? "Hide" : "Show All")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(.secondary)
-                                Image(systemName: showAllToolsOnDeck ? "chevron.up" : "chevron.down")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .liquidGlassChrome(in: Capsule(), interactive: true)
-
-                        if showAllToolsOnDeck {
-                            twoColumnKitchenSink
-                        }
-                    }
+                if guidedHome {
+                    guidedTasks.transition(.opacity)
                 } else {
-                    filteredToolList(query: query)
+                    fullHome.transition(.opacity)
                 }
             }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: guidedHome)
             .frame(maxWidth: 960, alignment: .leading)
             .padding(26)
             .frame(maxWidth: .infinity, alignment: .top)
@@ -150,6 +58,141 @@ struct OverviewView: View {
             HousekeeperGuidedTourOverlay(anchors: anchors, stepIndex: $tourStep, accent: style.accent) {
                 UserDefaults.standard.set(true, forKey: Self.tourDoneKey)
             }
+        }
+    }
+
+    private var guidedTasks: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("What would you like to do?")
+                .font(.custom("Avenir Next", size: 23).weight(.semibold))
+                .padding(.bottom, 10)
+            taskRow("Check my Mac", "Review storage, permissions and startup apps. Nothing changes.", "bubble.left.and.bubble.right") {
+                appState.requestedMacCheck = true
+                appState.showHousekeeper = true
+            }
+            taskRow("Check SSD & Drive Health", "See SSD wear, temperature, unsafe shutdowns, and USB stability.", "externaldrive.badge.checkmark") {
+                appState.showDriveHealth = true
+            }
+            taskRow("Free up space", "See what takes up space and review files before cleanup.", "internaldrive") { appState.showClean = true }
+            taskRow("Update my apps", "See which apps and Homebrew packages have newer versions.", "arrow.down.circle") { appState.showUpdateList = true }
+            taskRow("Check Terminal and Homebrew", "Find broken links or commands that open the wrong copy.", "terminal") { appState.showSetupCheck = true }
+            if appState.scanResults != nil {
+                taskRow("Return to scan results", "Continue reviewing the last scan.", "list.bullet.rectangle") {
+                    appState.showOverview = false
+                    appState.flowStep = .review
+                }
+            }
+            Text("Choose Full for all tools, search and the walkthrough.")
+                .font(.custom("Avenir Next", size: 15))
+                .foregroundStyle(.secondary)
+                .padding(.top, 16)
+        }.frame(maxWidth: 740)
+    }
+
+    private func taskRow(_ name: String, _ detail: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        OverviewSimpleTaskRow(name: name, detail: detail, icon: icon, action: action)
+    }
+
+    @ViewBuilder private var fullHome: some View {
+        headerBar
+        if helper.needsAssociationRepair {
+            duplicateBackgroundItemBanner
+        } else if let merged = backgroundMergeMessage {
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(style.positive)
+                Text(merged)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(style.text)
+                Spacer()
+                Button {
+                    backgroundMergeMessage = nil
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(12)
+            .housekeepingCard(cornerRadius: 12)
+        }
+        if let zombie = vitals.snapshot.zombieCandidates.first {
+            zombieAlertBanner(zombie)
+        }
+        if let inhibitor = vitals.snapshot.sleepInhibitor {
+            sleepInhibitorBanner(inhibitor)
+        }
+        OverviewStorageCard(scan: { appState.startScan() }, browse: { appState.showDiskBrowser = true })
+            .housekeeperTourTarget(.storage)
+        OverviewActivity(model: appState.cleaner) { appState.showClean = true }
+        if let results = appState.scanResults {
+            Button {
+                appState.showOverview = false
+                appState.flowStep = .review
+            } label: {
+                HStack {
+                    Label("Return to scan results", systemImage: "list.bullet.rectangle")
+                    Spacer()
+                    Text("\(results.foundItems.count) items · \(results.summary.totalSize.sizeDescription)")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .font(.system(size: 13))
+                .padding(14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(HousekeepingPressableStyle(pressedScale: 0.99))
+            .housekeepingCard(cornerRadius: 12)
+        }
+        // 4 tactile everyday launch tiles
+        if filterText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            heroQuickDeck
+                .housekeeperTourTarget(.heroDeck)
+        }
+        // Instant filter bar across every tool in the kitchen sink
+        searchBar
+            .housekeeperTourTarget(.search)
+        let query = filterText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if query.isEmpty {
+            let toolCount = allToolSections.flatMap(\.items).count
+            VStack(alignment: .leading, spacing: 14) {
+                Button {
+                    HousekeepingFeedback.press()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                        showAllToolsOnDeck.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "square.grid.2x2")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(style.accent)
+                        Text("All Utilities (\(toolCount))")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(style.text)
+                        Spacer()
+                        Text(showAllToolsOnDeck ? "Hide" : "Show All")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Image(systemName: showAllToolsOnDeck ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .liquidGlassChrome(in: Capsule(), interactive: true)
+                if showAllToolsOnDeck {
+                    twoColumnKitchenSink
+                }
+            }
+        } else {
+            filteredToolList(query: query)
         }
     }
 
@@ -199,9 +242,9 @@ struct OverviewView: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text("Housekeeper")
-                    .font(style.isRetro ? style.titleFont : .system(size: 25, weight: .semibold, design: .rounded))
+                    .font(style.isRetro ? style.titleFont : .custom("Avenir Next", size: 28).weight(.semibold))
                 Text("Reads storage, vitals, and network health. Moves nothing until you approve.")
-                    .font(.system(size: 13))
+                    .font(style.bodyFont)
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 16)
@@ -405,6 +448,9 @@ struct OverviewView: View {
                 ToolEntry(id: "battery", title: "Battery Health", detail: "Cycle count, battery wear, and sleep drain checks.", icon: "battery.100.bolt", keywords: "power charger cycles") {
                     appState.showBatteryHealth = true
                 },
+                ToolEntry(id: "drivehealth", title: "Drive Health & SSD Wear", detail: "SMART wear, temperature, unsafe shutdowns, and USB link errors.", icon: "externaldrive.badge.checkmark", keywords: "ssd smart health sandisk usb temperature wear") {
+                    appState.showDriveHealth = true
+                },
                 ToolEntry(id: "space", title: "Space Lens", detail: "Browse folders and search subfolders by real size.", icon: "internaldrive", keywords: "disk storage files") {
                     appState.showDiskBrowser = true
                 },
@@ -530,6 +576,63 @@ struct OverviewView: View {
     }
 }
 
+private struct OverviewSimpleTaskRow: View {
+    let name: String
+    let detail: String
+    let icon: String
+    let action: () -> Void
+
+    @Environment(\.uiStyle) private var style
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 18) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(style.accent.opacity(hovering ? 0.24 : 0.13))
+                    Image(systemName: icon)
+                        .font(.system(size: 21, weight: .semibold))
+                        .foregroundStyle(style.accent)
+                        .scaleEffect(hovering && !reduceMotion ? 1.08 : 1.0)
+                }
+                .frame(width: 44, height: 44)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(name)
+                        .font(.custom("Avenir Next", size: 18).weight(.semibold))
+                    Text(detail)
+                        .font(.custom("Avenir Next", size: 14.5))
+                        .foregroundStyle(style.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(hovering ? style.accent : style.secondaryText.opacity(0.6))
+                    .offset(x: hovering && !reduceMotion ? 4 : 0)
+            }
+            .foregroundStyle(style.text)
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .background {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(hovering ? style.accent.opacity(0.08) : Color.primary.opacity(0.025))
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(hovering ? style.accent.opacity(0.28) : style.border.opacity(0.55), lineWidth: 0.85)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(HousekeepingPressableStyle(pressedScale: 0.985, haptic: true))
+        .onHover { hovering = $0 }
+        .animation(reduceMotion ? nil : HousekeepingMotion.hover, value: hovering)
+    }
+}
+
 private struct OverviewHeroTile: View {
     let title: String
     let subtitle: String
@@ -545,20 +648,20 @@ private struct OverviewHeroTile: View {
             VStack(alignment: .leading, spacing: 12) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(style.accent.opacity(hovering ? 0.24 : 0.14))
+                        .fill(style.accent.opacity(hovering ? 0.26 : 0.14))
                     Image(systemName: icon)
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(style.accent)
-                        .scaleEffect(hovering && !reduceMotion ? 1.09 : 1.0)
+                        .scaleEffect(hovering && !reduceMotion ? 1.12 : 1.0)
                 }
-                .frame(width: 38, height: 38)
+                .frame(width: 40, height: 40)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.custom("Avenir Next", size: 14.5).weight(.semibold))
                         .foregroundStyle(style.text)
                     Text(subtitle)
-                        .font(.system(size: 11.5))
+                        .font(.custom("Avenir Next", size: 11.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -567,10 +670,27 @@ private struct OverviewHeroTile: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .liquidGlassChrome(
                 in: RoundedRectangle(cornerRadius: 20, style: .continuous),
-                tint: hovering ? style.accent.opacity(0.16) : nil,
+                tint: hovering ? style.accent.opacity(0.20) : nil,
                 interactive: true
             )
-            .offset(y: hovering && !reduceMotion ? -2 : 0)
+            .overlay {
+                if !reduceMotion {
+                    GeometryReader { proxy in
+                        LinearGradient(
+                            colors: [.clear, Color.white.opacity(0.18), .clear],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        .frame(width: max(48, proxy.size.width * 0.45))
+                        .offset(x: hovering ? proxy.size.width * 1.1 : -proxy.size.width * 0.7)
+                        .animation(.easeOut(duration: 0.46), value: hovering)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .allowsHitTesting(false)
+                }
+            }
+            .shadow(color: hovering ? style.accent.opacity(0.22) : .clear, radius: 12, y: 5)
+            .offset(y: hovering && !reduceMotion ? -3 : 0)
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(HousekeepingPressableStyle(pressedScale: 0.97, haptic: true))
@@ -745,6 +865,7 @@ private struct OverviewActivity: View {
 }
 
 struct SidebarNavigationRow: View {
+    @AppStorage("housekeeper.guidedHome") private var guided = true
     @Environment(\.uiStyle) private var style
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: String
@@ -765,14 +886,14 @@ struct SidebarNavigationRow: View {
                     .scaleEffect(hovering && !selected && !reduceMotion ? 1.07 : 1.0)
                     .frame(width: 18, height: 18, alignment: .center)
                 Text(title)
-                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                    .font(.custom("Avenir Next", size: guided ? 15 : 13.5).weight(selected ? .semibold : .medium))
                     .foregroundStyle(selected ? style.text : (hovering ? style.text : style.secondaryText))
-                    .lineLimit(1)
+                    .lineLimit(guided ? 2 : 1)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6.5)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: guided ? 44 : 30, alignment: .leading)
             .background {
                 if selected {
                     activePill

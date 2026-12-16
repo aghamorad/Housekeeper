@@ -36,6 +36,7 @@ extension Notification.Name {
     /// the notification's object, because a reading is the reason it was opened.
     static let housekeepingAskAbout = Notification.Name("HousekeepingAskAbout")
     static let housekeepingOpenDisk = Notification.Name("HousekeepingOpenDisk")
+    static let housekeepingOpenDriveHealth = Notification.Name("HousekeepingOpenDriveHealth")
     static let housekeepingOpenFanControl = Notification.Name("HousekeepingOpenFanControl")
     static let housekeepingOpenBatteryHealth = Notification.Name("HousekeepingOpenBatteryHealth")
     static let housekeepingOpenUninstaller = Notification.Name("HousekeepingOpenUninstaller")
@@ -272,6 +273,7 @@ final class StatusItemController: NSObject {
     private var timer: Timer?
     private var budgetObserver: AnyCancellable?
     private var healthObserver: AnyCancellable?
+    private var blockedAppObserver: AnyCancellable?
     private var pendingResize: DispatchWorkItem?
     private var frames: [NSImage] = []
     private var tick = 0
@@ -300,11 +302,22 @@ final class StatusItemController: NSObject {
         item.button?.image = frames.first
 
         // An accessible alert appears only when the lightweight health watcher
-        // detects sustained pressure. At rest the item stays icon-only.
+        // detects sustained pressure or a downloaded app was just blocked. At rest the item stays icon-only.
         healthObserver = SystemVitals.shared.$healthAlert
             .removeDuplicates()
             .receive(on: RunLoop.main)
-            .sink { [weak self] alert in self?.updateHealthIndicator(alert) }
+            .sink { [weak self] _ in self?.updateStatusItemIndicator() }
+        blockedAppObserver = BlockedAppWatcher.shared.$pendingApp
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.updateStatusItemIndicator() }
+        BlockedAppWatcher.shared.onBlockedAppDetected = { [weak self] _ in
+            guard let self else { return }
+            if !self.isPanelVisible {
+                DispatchQueue.main.async { [weak self] in self?.showPanel() }
+            }
+        }
+        BlockedAppWatcher.shared.start()
         SystemVitals.shared.startHealthWatch()
 
         // The animation follows the motion budget, not the clock. Before 0.20.1 this
@@ -366,14 +379,29 @@ final class StatusItemController: NSObject {
         item?.button?.image = frames[tick]
     }
 
-    // MARK: - Visible health signal
+    // MARK: - Visible health & blocked-app signal
 
-    private func updateHealthIndicator(_ alert: SystemHealthAlert?) {
+    private func updateStatusItemIndicator() {
         guard let item, let button = item.button else { return }
-        if let alert {
+        let blocked = BlockedAppWatcher.shared.pendingApp
+        let alert = SystemVitals.shared.healthAlert
+
+        if let blocked {
             button.imagePosition = .imageLeft
             button.attributedTitle = NSAttributedString(
-                string: "!",
+                string: " 1",
+                attributes: [
+                    .font: NSFont.systemFont(ofSize: 11, weight: .bold),
+                    .foregroundColor: NSColor.systemOrange
+                ]
+            )
+            button.toolTip = "Housekeeping: \(blocked.name) was blocked by macOS download flag — click to Approve & Open"
+            button.setAccessibilityLabel("Housekeeping: 1 downloaded app waiting for approval: \(blocked.name)")
+            item.length = NSStatusItem.variableLength
+        } else if let alert {
+            button.imagePosition = .imageLeft
+            button.attributedTitle = NSAttributedString(
+                string: " !",
                 attributes: [
                     .font: NSFont.systemFont(ofSize: 12, weight: .bold),
                     .foregroundColor: alert.isCritical ? NSColor.systemRed : NSColor.systemOrange
@@ -530,6 +558,7 @@ final class StatusItemController: NSObject {
             onQuit: { NSApp.terminate(nil) },
             onClose: { [weak self] in self?.closePanel() },
             onDisk: { [weak self] in self?.openDisk() },
+            onDriveHealth: { [weak self] in self?.openDriveHealth() },
             onBatteryHealth: { [weak self] in self?.openBatteryHealth() },
             onSpeedTest: { [weak self] in self?.openSpeedTest() },
             onRouteSweep: { [weak self] in self?.openRouteSweep() },
@@ -601,6 +630,12 @@ final class StatusItemController: NSObject {
     private func openDisk() {
         WindowOpener.shared.withWindow {
             NotificationCenter.default.post(name: .housekeepingOpenDisk, object: nil)
+        }
+    }
+
+    private func openDriveHealth() {
+        WindowOpener.shared.withWindow {
+            NotificationCenter.default.post(name: .housekeepingOpenDriveHealth, object: nil)
         }
     }
 

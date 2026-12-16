@@ -62,7 +62,7 @@ final class AppState: ObservableObject {
         case cleanupConfirmation, guidedCleanup, cleanupPreview, quarantine
         case protectionList, diskBrowser, reconcile, updateList, setupCheck
         case housekeeper, routes, phone, mediaDock, bookbind, selfUpdate
-        case clean, localModels, fanControl, uninstaller, appRepair, batteryHealth, vpnTunnels, dnsSwitcher, speedTest, cloudflareVPN, backgroundActivity
+        case clean, localModels, fanControl, uninstaller, appRepair, batteryHealth, driveHealth, vpnTunnels, dnsSwitcher, speedTest, cloudflareVPN, backgroundActivity
 
         var id: String { rawValue }
 
@@ -70,7 +70,7 @@ final class AppState: ObservableObject {
             switch self {
             case .clean, .diskBrowser, .reconcile, .updateList, .setupCheck, .routes,
                  .phone, .mediaDock, .bookbind, .quarantine, .protectionList,
-                 .localModels, .fanControl, .uninstaller, .appRepair, .batteryHealth, .vpnTunnels, .dnsSwitcher, .speedTest, .cloudflareVPN, .backgroundActivity: return true
+                 .localModels, .fanControl, .uninstaller, .appRepair, .batteryHealth, .driveHealth, .vpnTunnels, .dnsSwitcher, .speedTest, .cloudflareVPN, .backgroundActivity: return true
             default: return false
             }
         }
@@ -245,6 +245,10 @@ final class AppState: ObservableObject {
         get { screen == .batteryHealth }
         set { show(.batteryHealth, newValue) }
     }
+    var showDriveHealth: Bool {
+        get { screen == .driveHealth }
+        set { show(.driveHealth, newValue) }
+    }
     var showBackgroundActivity: Bool {
         get { screen == .backgroundActivity }
         set { show(.backgroundActivity, newValue) }
@@ -329,6 +333,7 @@ final class AppState: ObservableObject {
     /// and flips `showHousekeeper` in the same turn; the sheet takes it as it
     /// appears and clears the slot, so a topic cannot outlive the visit that
     /// created it.
+    var requestedMacCheck = false
     @Published var housekeeperTopic: HousekeeperTopic?
     // MARK: - Is a newer Housekeeping out
 

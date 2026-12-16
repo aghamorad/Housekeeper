@@ -586,8 +586,8 @@ struct UninstallerModernView: View {
                 Text("Uninstall Apps")
                     .font(style.isRetro ? style.titleFont : .system(size: 26, weight: .semibold, design: .rounded))
                 Text(model.usesQuarantine
-                     ? "Click Uninstall to move an app and its leftovers to Quarantine."
-                     : "Click Uninstall and it goes straight to macOS Trash — along with its leftovers.")
+                     ? "Review the app and selected related files before moving them to Quarantine."
+                     : "Review the app and selected related files before moving them to Trash.")
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
             }

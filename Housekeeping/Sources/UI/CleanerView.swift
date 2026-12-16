@@ -39,7 +39,7 @@ struct CleanerView: View {
                 header
                 if model.phase == .scanning { scanProgress }
                 if model.phase == .working { activeCleanupProgress }
-                if model.category != .trash && model.category != .purgeableSpace { browsingControls }
+                if model.category != .trash && model.category != .purgeableSpace && model.phase != .working { browsingControls }
                 HStack(alignment: .top, spacing: 12) {
                     sidebar
                         .frame(width: 216)
@@ -83,7 +83,7 @@ struct CleanerView: View {
             }
             Spacer()
             ThemeButton(
-                title: "Look Again",
+                title: "Scan again",
                 systemImage: "arrow.clockwise",
                 isEnabled: model.phase != .scanning && model.phase != .working,
                 help: "Reads the disk again. Nothing is moved by looking."
@@ -100,7 +100,7 @@ struct CleanerView: View {
         case .working:
             return model.usesQuarantine ? "Moving things into Quarantine…" : "Cleaning selected items…"
         case .ready:
-            if model.wasStopped { return "Partial scan · \(model.completedCategories.count) of \(CleanCategory.allCases.count) categories checked. Look Again to finish a fresh scan." }
+            if model.wasStopped { return "Partial scan · \(model.completedCategories.count) of \(CleanCategory.allCases.count) categories checked. Choose Scan again to restart." }
             let when = model.lastScan?.formatted(date: .omitted, time: .shortened) ?? "just now"
             if model.cleanerTotal == 0 {
                 return "Last looked at \(when). Nothing to offer this time."
@@ -162,7 +162,7 @@ struct CleanerView: View {
                         Button {
                             model.query = ""
                         } label: {
-                            Image(systemName: "xmark.circle.fill")
+                            Image(systemName: "xmark.circle.fill").accessibilityLabel("Clear search")
                                 .foregroundColor(style.secondaryText)
                         }
                         .buttonStyle(.plain)
@@ -174,38 +174,14 @@ struct CleanerView: View {
                 .overlay(Capsule().stroke(style.border, lineWidth: 0.8))
 
                 if model.phase == .ready && (model.count(in: .everydayJunk) > 0 || model.count(in: .aiJunk) > 0 || model.count(in: .orphans) > 0) {
-                    let safeTotal = model.total(in: .everydayJunk) + model.total(in: .aiJunk) + model.total(in: .orphans)
-                    Button {
+                    ThemeButton(title: "Select suggested files", systemImage: "checklist",
+                        help: "Replaces your selection with unprotected cache files, AI leftovers and orphaned items. Review before moving.") {
                         model.selectSafeCaches()
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "sparkles")
-                            Text("Smart Select Safe Junk (\(safeTotal.sizeDescription))")
-                        }
-                        .font(.system(size: 12, weight: .semibold))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(style.accent.opacity(0.16), in: Capsule())
-                        .overlay(Capsule().stroke(style.accent.opacity(0.42), lineWidth: 0.9))
-                        .foregroundStyle(style.accent)
                     }
-                    .buttonStyle(.plain)
-                    .help("Select harmless Everyday Junk, AI Junk, and Orphaned Leftovers with one click (your AI models are never selected).")
                 }
-
-                Button {
+                ThemeButton(title: showScanDetails ? "Hide details" : "Scan details", systemImage: "info.circle") {
                     showScanDetails.toggle()
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: showScanDetails ? "chevron.up.circle" : "info.circle")
-                        Text(showScanDetails ? "Hide Info" : "Scan Info")
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(style.rowBackground, in: Capsule())
-                    .overlay(Capsule().stroke(style.border, lineWidth: 0.8))
                 }
-                .buttonStyle(.plain)
             }
 
             HStack(spacing: 10) {
@@ -399,7 +375,7 @@ struct CleanerView: View {
                     Text(!model.completedCategories.contains(category) ? "This category has not finished scanning." : model.query.isEmpty ? "Nothing on this shelf." : "No matching items.")
                         .font(style.bodyFont)
                     Text(!model.completedCategories.contains(category)
-                         ? "Let the scan finish, or use Look Again after stopping."
+                         ? "Let the scan finish, or choose Scan again after stopping."
                          : model.query.isEmpty ? "No candidates were reported in this category. Check Scan Details for coverage and access limits." : "Change or clear the search to see the other items.")
                         .font(style.smallFont)
                         .foregroundColor(style.secondaryText)
@@ -921,12 +897,12 @@ struct CleanerView: View {
                         ThemeButton(
                             title: "Open Full Disk Access Settings",
                             systemImage: "hand.raised",
-                            help: "Opens the Full Disk Access list in System Settings. Turn Housekeeper on there, then come back and press Look Again."
+                            help: "Opens the Full Disk Access list in System Settings. Turn Housekeeper on there, then come back and press Scan again."
                         ) { openFullDiskAccessSettings() }
                     }
                     HStack(spacing: 8) {
                         ThemeButton(
-                            title: "Empty Trash…",
+                            title: "Empty Trash permanently…",
                             systemImage: "trash",
                             isEnabled: !model.trash.isEmpty && model.phase == .ready,
                             help: "Asks once, in the dialog. This is the one action in Housekeeper that cannot be undone."
@@ -999,17 +975,8 @@ struct CleanerView: View {
                         isEnabled: !model.selectedCandidates.isEmpty && model.phase == .ready,
                         help: model.usesQuarantine
                             ? "Review the selected paths before moving to Quarantine."
-                            : "Clean the selected items straight to macOS Trash."
+                            : "Review the selection before moving it to macOS Trash."
                     ) { model.cleanOrRequestReview() }
-                }
-                if !model.usesQuarantine && !model.trash.isEmpty && model.category != .trash {
-                    ThemeButton(
-                        title: "Empty Trash (\(model.trash.size.sizeDescription))",
-                        systemImage: "trash.slash",
-                        isDestructive: true,
-                        isEnabled: model.phase == .ready,
-                        help: "Empty macOS Trash now to reclaim disk space immediately."
-                    ) { model.requestEmptyTrash() }
                 }
                 if model.category == .uninstall && model.anyAppsSelected {
                     ThemeButton(title: bulkUninstallTitle, systemImage: "trash.fill", isDestructive: true,
@@ -1033,12 +1000,12 @@ struct CleanerView: View {
 
     private var cleanButtonTitle: String {
         let count = model.selectedCandidates.count
-        guard count > 0 else { return model.usesQuarantine ? "Move to Quarantine" : "Clean Selected" }
+        guard count > 0 else { return model.usesQuarantine ? "Move to Quarantine" : "Move to Trash" }
         let size = model.selectedSize.sizeDescription
         if model.usesQuarantine {
             return "Quarantine \(count) (\(size))"
         }
-        return "Clean \(count) (\(size))"
+        return "Move \(count) to Trash (\(size))"
     }
 
     private var statusLine: Text {
@@ -1055,7 +1022,7 @@ struct CleanerView: View {
         if count == 0 {
             return Text(model.usesQuarantine
                         ? "Quarantine Mode is on. Select items to move to ~/Housekeeper Quarantine."
-                        : "Select items or click Smart Select Safe Junk, then click Clean — items go straight to macOS Trash.")
+                        : "Select files to review. Move to Trash sends approved files to the Mac’s Trash.")
         }
         let hidden = model.selectedCandidates.filter { $0.category != model.category || !model.matches($0.name, path: $0.url.path, detail: $0.detail) }.count
         let downloads = model.selectedDownloadItems
