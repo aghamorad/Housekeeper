@@ -141,6 +141,24 @@ if "isUnapprovedQuarantineAttribute(" in baw_src and "updateStatusItemIndicator(
 else:
     fail("Missing BlockedAppWatcher, menu bar badge, or MenuBarPanel approval banner")
 
+# Playbooks & read-only chat probes (failure 008)
+pb_json_text = read("Housekeeping/Resources/TroubleshootingPlaybooks.json")
+pb_src = read("Housekeeping/Sources/Housekeeper/HousekeeperPlaybooks.swift")
+hd_src = read("Housekeeping/Sources/Housekeeper/HousekeeperDiagnostics.swift")
+hc_src = read("Housekeeping/Sources/Housekeeper/HousekeeperConversation.swift")
+pkg_sh = read("script/package_release.sh")
+if pb_json_text and "HousekeeperPlaybooks" in hc_src and "HousekeeperDiagnostics" in read("Housekeeping/Sources/Housekeeper/Housekeeper.swift") and "TroubleshootingPlaybooks.json" in pkg_sh:
+    import json
+    pb_data = json.loads(pb_json_text)
+    pb_count = len(pb_data.get("playbooks", []))
+    leaked = [tok for tok in ["sonmac", "kashaneh", "192.168.", "@icloud.com", "@gmail.com", "aghamorad", "/users/"] if tok in pb_json_text.lower()]
+    if pb_count >= 9 and not leaked and "restartUniversalControl" in hd_src and "HousekeeperPlaybooks" in pb_src:
+        ok(f"Privacy-clean troubleshooting playbooks ({pb_count}) & read-only chat probes verified")
+    else:
+        fail(f"Playbooks check failed (count={pb_count}, leaked={leaked})")
+else:
+    fail("Missing TroubleshootingPlaybooks.json wiring in HousekeeperConversation, Housekeeper, or package_release.sh")
+
 for c in CHECKS: print(c)
 for e in ERRORS: print(e, file=sys.stderr)
 print(f"\nHarness Check Summary: {len(CHECKS)} passed, {len(ERRORS)} failed")

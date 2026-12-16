@@ -1,3 +1,15 @@
+## 2026-12-17 — Housekeeper 0.38.17 (93): Privacy-Clean Troubleshooting Playbooks & Live Read-Only Chat Probes
+
+**What changed:**
+1. **Privacy-Clean Troubleshooting Playbooks (`Resources/TroubleshootingPlaybooks.json`, `Housekeeper/HousekeeperPlaybooks.swift`, `Housekeeper/HousekeeperConversation.swift`):**
+   - Added 9 generic macOS troubleshooting playbooks (Universal Control & Thunderbolt vs. AWDL, CoreAudio crackle, Sleep Blockers & Thermal/Fans, RAM & AI Unified Memory, TCC/Full Disk Access, Gatekeeper/Quarantine & App Leftovers, Wi-Fi Bands/AWDL/VPN/DNS, Media Playability & Homebrew PATH, and Local AI Weights & Caches).
+   - Wired selective retrieval into `HousekeeperConversation.reference(for:)` so matched recipes inject cleanly within `contextLimit = 8_000` (while keeping general chat free of Mac context) and power instant offline replies even with no local model downloaded.
+2. **Live Read-Only Chat Probes & Confirmed Fix Buttons (`Housekeeper/HousekeeperDiagnostics.swift`, `Housekeeper/Housekeeper.swift`, `Housekeeper/HousekeeperView.swift`, `MenuBar/SystemVitals.swift`):**
+   - Added deterministic read-only diagnostic probes (`Universal Control`, `Sleep & Thermal`, `Memory & AI`, `Audio & CoreAudio`, `Full Disk Access`), reusing `MemoryBreakdown.readLive()` and sharing `parseSleepAssertions` with `SystemVitals`.
+   - Added explicit user-confirmed action buttons beneath diagnostic turns (with confirmation alerts for state-changing actions like **Restart Universal Control**) and added 4 quick checks under the **Run a check** menu.
+3. **Regression Guards & Packaging (`SafetyTests.swift`, `script/check_harness.py`, `script/test_safety.sh`, `script/package_release.sh`, `docs/failures/008-housekeeper-playbooks-and-probes.md`):**
+   - Enforced zero personal strings/IPs/emails in `TroubleshootingPlaybooks.json` and added parser + retrieval unit tests.
+
 ## 2026-12-17 — Housekeeper 0.38.16 (92): SSD Drive SMART Health, Menu Bar Gatekeeper Approval & Sleeker Typography/Motion
 
 **What changed:**

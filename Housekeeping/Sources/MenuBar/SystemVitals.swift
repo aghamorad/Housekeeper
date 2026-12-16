@@ -609,35 +609,8 @@ final class SystemVitals: NSObject, ObservableObject {
     /// Parses `pmset -g assertions` output for real user-app sleep blockers while
     /// ignoring routine macOS background power daemons.
     nonisolated static func parseSleepAssertions(_ text: String) -> SleepBlocker? {
-        let ignoredDaemons: Set<String> = [
-            "powerd", "windowserver", "coreaudiod", "bluetoothd", "hidd",
-            "loginwindow", "apsd", "mdnsresponder", "backupd", "dasd",
-            "sharingd", "mds", "mds_stores", "cloudd", "nsurlsessiond",
-            "runningboardd", "useractivityd", "timed", "thermald"
-        ]
-        for rawLine in text.split(separator: "\n") {
-            let line = rawLine.trimmingCharacters(in: .whitespaces)
-            guard line.hasPrefix("pid "),
-                  line.contains("PreventUserIdleSystemSleep") || line.contains("PreventSystemSleep"),
-                  let openParen = line.firstIndex(of: "("),
-                  let closeParen = line.firstIndex(of: ")"),
-                  openParen < closeParen else { continue }
-            let pidStr = line[line.index(line.startIndex, offsetBy: 4)..<openParen].trimmingCharacters(in: .whitespaces)
-            guard let pid = pid_t(pidStr), pid > 1 else { continue }
-            let procName = String(line[line.index(after: openParen)..<closeParen])
-            if ignoredDaemons.contains(procName.lowercased()) { continue }
-
-            var reason = "Keeping Mac awake"
-            if let namedRange = line.range(of: "named: \"") {
-                let rest = line[namedRange.upperBound...]
-                if let endQuote = rest.firstIndex(of: "\"") {
-                    let extracted = String(rest[..<endQuote]).trimmingCharacters(in: .whitespaces)
-                    if !extracted.isEmpty { reason = extracted }
-                }
-            }
-            return SleepBlocker(pid: pid, processName: procName, reason: reason)
-        }
-        return nil
+        guard let match = HousekeeperDiagnostics.parseSleepAssertions(text) else { return nil }
+        return SleepBlocker(pid: match.pid, processName: match.processName, reason: match.reason)
     }
 
     private func readNetwork() -> (down: Double, up: Double) {

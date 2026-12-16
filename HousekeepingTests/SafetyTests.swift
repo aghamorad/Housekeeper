@@ -60,6 +60,47 @@ struct SafetyTests {
         try expect(HousekeeperFolderEvidence.inspect(question: "Explain the folder at \(home.path)/sessions/2026/10/23", request: folderRequest) != nil,
                    "An explicit path must still produce folder evidence.")
 
+        // Privacy-clean troubleshooting playbooks & live diagnostic parsers.
+        let playbooksURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Housekeeping/Resources/TroubleshootingPlaybooks.json")
+        let playbooksRaw = try String(contentsOf: playbooksURL, encoding: .utf8).lowercased()
+        for forbidden in ["sonmac", "kashaneh", "192.168.", "@icloud.com", "@gmail.com", "aghamorad", "/users/"] {
+            try expect(!playbooksRaw.contains(forbidden), "Playbooks must never carry personal data or host details (\(forbidden)).")
+        }
+        let playbooks = HousekeeperPlaybooks.load(from: playbooksURL)
+        try expect(playbooks.count >= 9, "All bundled macOS troubleshooting playbooks must decode cleanly.")
+        try expect(HousekeeperPlaybooks.match(question: "My pointer won't drag across Thunderbolt with Universal Control", in: playbooks).first?.id == "universal-control-stuck",
+                   "Universal Control questions must retrieve the Universal Control playbook.")
+        try expect(HousekeeperPlaybooks.match(question: "Why is CoreAudio crackling in my headphones?", in: playbooks).first?.id == "audio-crackle-coreaudio",
+                   "Audio crackle questions must retrieve the CoreAudio playbook.")
+        try expect(HousekeeperPlaybooks.match(question: "What is the capital of France?", in: playbooks).isEmpty,
+                   "Unrelated general questions must not inject troubleshooting playbooks.")
+        let ucMessages = HousekeeperConversation.messages(context: nil, history: [], question: "Universal Control pointer won't move even with Thunderbolt")
+        try expect(ucMessages.first?["content"]?.contains("NoUSB") == true,
+                   "Matched playbook guidance must reach the model system context.")
+        let generalMessages = HousekeeperConversation.messages(context: nil, history: [], question: "Explain photosynthesis simply")
+        try expect(generalMessages.first?["content"]?.contains("VERIFIED APP HELP") != true,
+                   "General questions must stay free of app/Mac playbook context.")
+
+        try expect(HousekeeperDiagnostics.ProbeKind.match("Check Universal Control why my pointer won't drag") == .universalControl,
+                   "Universal Control probe matcher should trigger on pointer/Universal Control issues.")
+        try expect(HousekeeperDiagnostics.ProbeKind.match("Why won't my Mac sleep and fans are loud?") == .sleepAndThermal,
+                   "Sleep & thermal probe matcher should trigger on sleep/fan questions.")
+        try expect(HousekeeperDiagnostics.ProbeKind.match("Explain what a router is") == nil,
+                   "Conceptual questions must not trigger live Mac probes.")
+        let ucDisabled = HousekeeperDiagnostics.parseUniversalControlDefaults("{\n    Disable = 1;\n}")
+        try expect(ucDisabled.isDisabled && !ucDisabled.magicEdgesDisabled, "Defaults parser must catch Disable = 1.")
+        try expect(HousekeeperDiagnostics.parseUniversalControlLogSummary("RPErrorDomain (-71143) ECONNRESET")?.contains("ECONNRESET") == true,
+                   "Log parser must flag ECONNRESET peer resets.")
+        try expect(HousekeeperDiagnostics.parseAudioHALPlugins(systemPlugins: ["AppleTimeSyncAudioClock.driver", "BlackHole2ch.driver"], userPlugins: []).contains("BlackHole2ch.driver"),
+                   "Audio HAL parser must list third-party plugins while ignoring Apple built-ins.")
+        try expect(HousekeeperDiagnostics.parseSleepAssertions("   pid 412(caffeinate): [0x001] 00:05:00 PreventUserIdleSystemSleep named: \"Keeping Mac awake\"")?.processName == "caffeinate",
+                   "Sleep assertion parser must surface user sleep blockers.")
+        try expect(HousekeeperDiagnostics.parseTopCPUProcesses(" 82.4 /Applications/Demo.app/Contents/MacOS/Demo\n  1.2 /usr/sbin/syslogd\n").first == "Demo (82%)",
+                   "CPU parser must include busy processes and filter idle daemons.")
+
 
         let policy = CleanupSafetyPolicy(homeDirectory: home, quarantineRoot: quarantine)
 

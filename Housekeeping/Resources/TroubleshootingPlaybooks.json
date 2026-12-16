@@ -1,0 +1,265 @@
+{
+  "version": 1,
+  "playbooks": [
+    {
+      "id": "universal-control-stuck",
+      "title": "Universal Control Pointer Won’t Cross Between Macs",
+      "summary": "Apple’s Universal Control ignores Thunderbolt cables between two Macs and relies on Bluetooth plus peer-to-peer Wi-Fi (AWDL). After sleep or unlock races it can wedge until UniversalControl is restarted.",
+      "keywords": [
+        "universal control",
+        "pointer",
+        "cursor",
+        "drag",
+        "thunderbolt",
+        "other mac",
+        "other laptop",
+        "magic edge",
+        "screen edge",
+        "link keyboard"
+      ],
+      "whyItHappens": "Between two Macs, Universal Control sets NoUSB and ForceAWDL internally, so a Thunderbolt cable creates a network bridge rather than carrying the pointer. If one Mac wakes or unlocks while peer-to-peer Wi-Fi (awdl0) resets, the connection fails with ECONNRESET and either Mac can mark the peer invalid until the daemon resets.",
+      "checks": [
+        "Make sure both Macs are awake, unlocked, signed into the same Apple Account, and within Bluetooth range (~10 meters).",
+        "Open System Settings -> General -> AirDrop & Handoff on both Macs and verify Handoff is ON.",
+        "Open System Settings -> Displays -> Advanced on both Macs and verify all three Link to Mac or iPad toggles are ON."
+      ],
+      "fixes": [
+        "Use the Restart Universal Control button (or run kill -9 on the stuck UniversalControl agent) so launchd starts a clean copy.",
+        "If the + menu still does not appear in System Settings -> Displays, toggle Wi-Fi OFF and ON on the secondary Mac to reset peer-to-peer Wi-Fi (awdl0).",
+        "Once linked, open System Settings -> Displays -> + -> Link keyboard and mouse to arrange left/right edges."
+      ]
+    },
+    {
+      "id": "audio-crackle-coreaudio",
+      "title": "Audio Crackle, Popping, or Dropouts (CoreAudio)",
+      "summary": "System-wide crackle, pops, or stutter usually come from third-party audio HAL plugins, sample-rate mismatches, or secondary AudioTap listeners rather than failing speakers.",
+      "keywords": [
+        "audio",
+        "crackle",
+        "crackling",
+        "pop",
+        "popping",
+        "stutter",
+        "sound",
+        "coreaudio",
+        "coreaudiod",
+        "speaker",
+        "headphones",
+        "dropout",
+        "audiotap"
+      ],
+      "whyItHappens": "Timing and scheduling faults in CoreAudio or an extra AudioTap / third-party HAL plugin cause buffer underruns that sound like hardware damage even when the speakers or DAC are completely healthy.",
+      "checks": [
+        "Inspect /Library/Audio/Plug-Ins/HAL and ~/Library/Audio/Plug-Ins/HAL for third-party virtual audio drivers.",
+        "Open Audio MIDI Setup and verify the output device sample rate matches your active audio (typically 48.0 kHz) and clock source.",
+        "Check pmset -g assertions for AudioTap listeners keeping audio streams active."
+      ],
+      "fixes": [
+        "Unplug and reconnect external USB/Bluetooth audio interfaces or switch output devices in System Settings -> Sound.",
+        "Temporarily test without third-party virtual audio drivers if crackle started right after installing a recorder or mixer.",
+        "Quit background apps holding AudioTap or microphone sessions, then reopen Sound settings."
+      ]
+    },
+    {
+      "id": "sleep-blockers-fans-thermal",
+      "title": "Mac Won’t Sleep, Battery Drains, or Fans Run Loud",
+      "summary": "Loud fans and prevented sleep come from elevated CPU/GPU work or power assertions holding PreventUserIdleSystemSleep, while macOS thermal throttling protects hardware from heat damage.",
+      "keywords": [
+        "sleep",
+        "won't sleep",
+        "battery",
+        "drain",
+        "fan",
+        "fans",
+        "loud",
+        "hot",
+        "overheat",
+        "overheating",
+        "thermal",
+        "pmset",
+        "awake"
+      ],
+      "whyItHappens": "Background apps, browser tabs, media indexers, or local AI servers can hold a power assertion (PreventUserIdleSystemSleep) or sustain high GPU/CPU load. macOS thermal management automatically speeds up fans and throttles clocks to prevent hardware damage.",
+      "checks": [
+        "Check macOS thermal pressure (nominal, fair, serious, critical) and top CPU/RAM consumers in Background Activity.",
+        "Inspect active sleep assertions from pmset -g assertions to name the exact app keeping the Mac awake.",
+        "Check whether a local AI runtime (such as oMLX or Ollama) still has large weights loaded in memory."
+      ],
+      "fixes": [
+        "Quit or pause the specific app holding a sleep assertion or sustained CPU load.",
+        "Unload idle local AI models from memory when you finish a chat or generation task.",
+        "Check System Settings -> Battery -> Options for wake-for-network-access settings if battery drains while the lid is closed."
+      ]
+    },
+    {
+      "id": "ram-memory-pressure-gpu",
+      "title": "Slow Mac, High RAM Use & Local AI Unified Memory",
+      "summary": "macOS reports active memory accurately as Apps + Wired/GPU + Compressed, separate from freeable disk cache; Apple Silicon AI models show up inside unified GPU memory.",
+      "keywords": [
+        "ram",
+        "memory",
+        "memory pressure",
+        "swap",
+        "slow",
+        "lag",
+        "freeze",
+        "gpu memory",
+        "unified memory",
+        "omlx",
+        "footprint"
+      ],
+      "whyItHappens": "macOS fills spare RAM with Cached Files to speed up reopening apps and releases that cache automatically when needed. By contrast, Apple Silicon local AI servers pin large quantized weights in wired/GPU unified memory (captured by physical footprint), which can push Memory Pressure to Tight or Critical and trigger SSD swap.",
+      "checks": [
+        "Open the menu-bar monitor's Memory breakdown to compare Apps, Wired & GPU, Compressed, Swap Used, and Memory Pressure.",
+        "Check Background Activity for multi-process browser/Electron apps and AI servers (oMLX, Ollama, LM Studio) sorted by physical footprint.",
+        "Check whether Swap Used is growing alongside Tight or Critical memory pressure."
+      ],
+      "fixes": [
+        "Unload unused models in Local Models & AI Runtimes before running heavy apps or video editors.",
+        "Quit unused browser windows or grouped background apps holding several gigabytes of memory.",
+        "Ignore high Cached Files numbers on Normal pressure—macOS frees file cache automatically."
+      ]
+    },
+    {
+      "id": "tcc-full-disk-access",
+      "title": "Operation Not Permitted & Full Disk Access (TCC)",
+      "summary": "macOS blocks Terminal, Finder scripts, and helper binaries from ~/Library/Containers and Group Containers when Full Disk Access is missing or attributed to the wrong launcher.",
+      "keywords": [
+        "permission",
+        "permissions",
+        "full disk access",
+        "fda",
+        "tcc",
+        "operation not permitted",
+        "containers",
+        "group containers",
+        "access denied"
+      ],
+      "whyItHappens": "Protected folders like ~/Library/Containers and ~/Library/Group Containers are guarded by macOS TCC (Transparency, Consent, and Control). TCC checks the responsible launching process (such as Terminal vs. the signed .app launched through Finder/LaunchServices), and ad-hoc re-signed binaries lose their existing grant.",
+      "checks": [
+        "Check Settings -> Permissions inside Housekeeper to verify live Full Disk Access status.",
+        "Verify the app lives in /Applications and is launched normally rather than invoked as a raw binary inside another terminal."
+      ],
+      "fixes": [
+        "Grant Full Disk Access to the exact app in System Settings -> Privacy & Security -> Full Disk Access, then quit and reopen the app.",
+        "Never re-sign third-party apps or run xattr -c indiscriminately—keep each app's original signature intact so macOS preserves its permissions."
+      ]
+    },
+    {
+      "id": "gatekeeper-quarantine-leftovers",
+      "title": "App Won’t Open, Quarantine Flag, or Uninstall Leftovers",
+      "summary": "Apps downloaded outside the App Store carry com.apple.quarantine until approved, and uninstalled apps often leave preferences, caches, and LaunchAgents in ~/Library.",
+      "keywords": [
+        "won't open",
+        "damaged",
+        "quarantine",
+        "gatekeeper",
+        "unverified",
+        "developer cannot be verified",
+        "leftover",
+        "leftovers",
+        "uninstall",
+        "launchagent"
+      ],
+      "whyItHappens": "macOS stamps downloaded bundles with com.apple.quarantine to show a first-run Gatekeeper check. Removing the main .app bundle in Applications leaves supporting caches, Application Support folders, Containers, and LaunchAgents behind in ~/Library.",
+      "checks": [
+        "Check Housekeeper's Menu Bar badge or Privacy & Security for blocked downloaded apps.",
+        "Use Housekeeper -> App Uninstaller to review associated ~/Library folders before removing an app."
+      ],
+      "fixes": [
+        "Use Privacy & Security -> Open Anyway (or Housekeeper's targeted quarantine clearance) for trusted apps rather than disabling Gatekeeper globally.",
+        "Use Housekeeper -> Quarantine -> Put It Back if an important file was moved to Quarantine by mistake; Delete Permanently only after verifying."
+      ]
+    },
+    {
+      "id": "wifi-bands-awdl-vpn-dns",
+      "title": "Wi-Fi Band Splits, AirDrop/AWDL Stalls & VPN/DNS Issues",
+      "summary": "AirDrop and Continuity stall when peer-to-peer Wi-Fi (awdl0) wedges, while merged Smart Connect bands and DNS-only vs. tunnel VPNs cause local device drops or geo-blocks.",
+      "keywords": [
+        "wifi",
+        "wi-fi",
+        "airdrop",
+        "awdl",
+        "vpn",
+        "dns",
+        "router",
+        "2.4",
+        "5ghz",
+        "6ghz",
+        "smart connect",
+        "geo-block",
+        "route sweep"
+      ],
+      "whyItHappens": "AirDrop and Universal Control share the awdl0 peer-to-peer interface on Wi-Fi, which can stall after sleep or VPN changes. Meanwhile, a DNS-only resolver leaves HTTPS traffic on your direct ISP route (so geo-blocked sites still reject), and merged 2.4/5 GHz Wi-Fi names can confuse older TVs, set-top boxes, and smart accessories.",
+      "checks": [
+        "Check whether a VPN tunnel or custom DNS is active in Housekeeper's DNS Switcher / VPN Tunnels / Routes screen.",
+        "Test whether toggling Wi-Fi OFF and ON restores stalled AirDrop or Continuity discovery.",
+        "Check if IoT devices, printers, or TVs need a dedicated 2.4 GHz network name."
+      ],
+      "fixes": [
+        "Toggle Wi-Fi OFF for 2 seconds and back ON on the affected Mac to reset awdl0 cleanly.",
+        "Use Route Sweep to measure which VPN clusters carry traffic cleanly without tearing down active tunnels.",
+        "Split 2.4 GHz onto its own SSID on the router admin page when older devices drop off a merged Smart Connect network."
+      ]
+    },
+    {
+      "id": "media-playability-and-terminal-path",
+      "title": "Unplayable Media Files & Broken Terminal PATH Commands",
+      "summary": "Unplayable MP4/MKV/M4B files usually fail due to FairPlay/Widevine DRM, missing codecs, or truncated downloads, while missing CLI tools usually point to PATH ordering.",
+      "keywords": [
+        "mp4",
+        "mkv",
+        "m4b",
+        "video",
+        "won't play",
+        "drm",
+        "codec",
+        "ffmpeg",
+        "ffprobe",
+        "homebrew",
+        "brew",
+        "command not found",
+        "path",
+        "terminal health"
+      ],
+      "whyItHappens": "Container extensions like .mp4 or .m4b can hold encrypted DRM streams (sinf/schi atoms) or unsupported audio/video codecs, or be truncated mid-download. In Terminal, Apple Silicon Homebrew installs to /opt/homebrew/bin, which can be missing or shadowed by /usr/local/bin in shell startup files.",
+      "checks": [
+        "Open Housekeeper -> Terminal Health to see duplicate binaries, shadowed PATH entries, and missing Homebrew setup.",
+        "Inspect unplayable media headers or stream metadata with ffprobe to distinguish missing codecs/truncation from DRM."
+      ],
+      "fixes": [
+        "Add /opt/homebrew/bin ahead of /usr/local/bin in ~/.zprofile when Homebrew commands are missing or pointing to Intel copies.",
+        "Re-mux valid unencrypted streams with ffmpeg (-c copy) instead of re-encoding, and stop troubleshooting DRM-locked files that require their original player."
+      ]
+    },
+    {
+      "id": "local-ai-models-storage",
+      "title": "Local AI Model Weights Storage & Safe Cache Cleanup",
+      "summary": "Downloaded GGUF and MLX model weights live in dedicated model folders protected from cleanup, while KV-caches, logs, and aborted .partial downloads can be safely reclaimed.",
+      "keywords": [
+        "gguf",
+        "mlx",
+        "model",
+        "weights",
+        "huggingface",
+        "ollama",
+        "lmstudio",
+        "ai junk",
+        "cache",
+        "storage",
+        "purgeable",
+        "snapshots"
+      ],
+      "whyItHappens": "Local AI runtimes separate large model weights (~/.omlx/models, ~/.ollama/models, ~/.lmstudio/models, ~/.cache/huggingface/hub) from disposable caches (~/.omlx/cache, logs, and interrupted *.partial downloads). File size on disk also differs from RAM use because of KV-cache and metal buffers.",
+      "checks": [
+        "Open Clean Up -> AI Junk to see disposable AI caches separately from protected model weights.",
+        "Open Clean Up -> Purgeable Space to inspect APFS local Time Machine snapshots before forcing deletes.",
+        "Open Local Models & AI Runtimes to see what weights are loaded in RAM right now."
+      ],
+      "fixes": [
+        "Use Clean Up -> AI Junk to quarantine or clean ~/.omlx/cache and failed partial downloads while keeping completed weights intact.",
+        "Check Model Details in Local Models & AI Runtimes before downloading another multi-gigabyte model."
+      ]
+    }
+  ]
+}

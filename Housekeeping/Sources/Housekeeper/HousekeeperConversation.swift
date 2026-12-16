@@ -108,7 +108,10 @@ enum HousekeeperConversation {
                     "cache", "app", "scan", "quarantine", "housekeeping", "model", "memory", "ram",
                     "cpu", "battery", "fan", "update", "install", "uninstall", "delete", "remove",
                     "download", "vpn", "network", "wifi", "drive", "trash", "leftover", "protected",
-                    "route", "browser", "bookbind", "mediadock", "here", "this screen"]
+                    "route", "browser", "bookbind", "mediadock", "here", "this screen",
+                    "universal control", "pointer", "cursor", "thunderbolt", "audio", "crackle",
+                    "sleep", "permission", "airdrop", "awdl", "homebrew", "brew", "swap", "omlx",
+                    "gguf", "mlx", "tcc", "gatekeeper"]
         return cues.contains { q.contains($0) }
     }
 
@@ -228,6 +231,9 @@ enum HousekeeperConversation {
         }
         if ["what can you help", "what can you do", "housekeeping", "which tool", "open a tool", "update apps", "terminal health", "two folders", "bookbind", "mediadock"].contains(where: query.contains) {
             facts.append(toolHelp)
+        }
+        if let playbookHelp = HousekeeperPlaybooks.promptContext(for: question) {
+            facts.append(playbookHelp)
         }
         return facts.isEmpty ? nil : facts.joined(separator: "\n")
     }

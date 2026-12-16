@@ -159,7 +159,14 @@ struct HousekeeperView: View {
                     DisclosureGroup("Context from Housekeeping", isExpanded: $showContext) { topicStrip }
                         .font(style.smallFont)
                     ForEach(housekeeper.turns) { turn in
-                        TurnRow(turn: turn).id(turn.id)
+                        TurnRow(turn: turn) { action in
+                            Task {
+                                await housekeeper.runDiagnosticAction(action) {
+                                    appState.screen = .backgroundActivity
+                                }
+                            }
+                        }
+                        .id(turn.id)
                     }
 
                     if housekeeper.isAnswering {
@@ -331,6 +338,11 @@ struct HousekeeperView: View {
             HStack(spacing: 12) {
                 Menu("Run a check") {
                     Button("Check my Mac") { ask("Check my Mac") }
+                    Button("Universal Control") { ask("Check Universal Control why my pointer won't cross") }
+                    Button("Sleep & Fans") { ask("Check sleep blockers and fan thermal state") }
+                    Button("Memory & GPU") { ask("Check memory pressure and swap usage") }
+                    Button("Audio & CoreAudio") { ask("Check CoreAudio and audio crackle") }
+                    Divider()
                     Button("Permissions") { ask("Check Housekeeper permissions") }
                     Button("Storage") { ask("Where did my disk space go?") }
                     Button("Startup and background apps") { ask("Review unnecessary background activity on this Mac.") }
@@ -530,7 +542,9 @@ struct HousekeeperView: View {
 private struct TurnRow: View {
     @Environment(\.uiStyle) private var style
     let turn: Housekeeper.Turn
+    var onAction: ((HousekeeperDiagnosticAction) -> Void)? = nil
     @State private var copied = false
+    @State private var pendingConfirmation: HousekeeperDiagnosticAction? = nil
 
     var body: some View {
         switch turn.speaker {
@@ -546,13 +560,28 @@ private struct TurnRow: View {
                         .frame(width: 22, height: 22)
                 }
                 ThemePanel(padding: 10) {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 6) {
                         Text((try? AttributedString(markdown: turn.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(turn.text))
                             .font(style.bodyFont)
                             .foregroundStyle(style.text)
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: 520, alignment: .leading)
+                        if !turn.actions.isEmpty, let onAction {
+                            HStack(spacing: 8) {
+                                ForEach(turn.actions) { action in
+                                    ThemeButton(title: action.title, systemImage: action.systemImage) {
+                                        if action.requiresConfirmation {
+                                            pendingConfirmation = action
+                                        } else {
+                                            onAction(action)
+                                        }
+                                    }
+                                    .font(style.smallFont)
+                                }
+                            }
+                            .padding(.top, 2)
+                        }
                         HStack(spacing: 4) {
                             Spacer(minLength: 0)
                             Button {
@@ -569,6 +598,20 @@ private struct TurnRow: View {
                             .help(copied ? "Copied" : "Copy this answer")
                             .accessibilityLabel("Copy this answer")
                         }
+                    }
+                    .alert(pendingConfirmation?.title ?? "Confirm action", isPresented: Binding(
+                        get: { pendingConfirmation != nil },
+                        set: { if !$0 { pendingConfirmation = nil } }
+                    )) {
+                        Button("Cancel", role: .cancel) { pendingConfirmation = nil }
+                        Button(pendingConfirmation?.title ?? "Continue") {
+                            if let action = pendingConfirmation {
+                                pendingConfirmation = nil
+                                onAction?(action)
+                            }
+                        }
+                    } message: {
+                        Text(pendingConfirmation?.confirmationMessage ?? "")
                     }
                 }
                 Spacer(minLength: 0)

@@ -16,6 +16,7 @@ final class Housekeeper: ObservableObject {
         let id = UUID()
         let speaker: Speaker
         let text: String
+        var actions: [HousekeeperDiagnosticAction] = []
     }
 
     static let shared = Housekeeper()
@@ -297,8 +298,28 @@ final class Housekeeper: ObservableObject {
             turns.append(Turn(speaker: .housekeeper, text: answer))
             return
         }
+        let probeKind = HousekeeperDiagnostics.ProbeKind.match(question)
+        var probeReport: HousekeeperDiagnosticReport? = nil
+        if let probeKind {
+            probeReport = await Task.detached(priority: .userInitiated) {
+                HousekeeperDiagnostics.runProbe(probeKind)
+            }.value
+            guard contextID == answeringContext, !Task.isCancelled else { return }
+        }
+        let matchedPlaybooks = HousekeeperPlaybooks.match(question: question, limit: 1)
+
         let selectedModel = weights.selection
         guard canChat else {
+            if let probeReport {
+                let text = matchedPlaybooks.first?.offlineReply(liveFindings: probeReport.findings)
+                    ?? ("**Live check on this Mac:**\n" + probeReport.findings.map { "• \($0)" }.joined(separator: "\n"))
+                turns.append(Turn(speaker: .housekeeper, text: text, actions: probeReport.actions))
+                return
+            }
+            if let playbook = matchedPlaybooks.first {
+                turns.append(Turn(speaker: .housekeeper, text: playbook.offlineReply()))
+                return
+            }
             problem = selectedModel == .apple ? AppleHousekeeper.status.message : "I can answer basic Mac and Housekeeping questions without a model. For open-ended conversation, choose and download a chat model above."
             return
         }
@@ -347,9 +368,13 @@ final class Housekeeper: ObservableObject {
         // status text. General questions go to the model clean, without a wall of
         // scan notes for it to misread.
         let localContext = HousekeeperConversation.wantsMacContext(question) || hasFolderEvidence
-            || subject != nil || inspectedQuestionFolder != nil
+            || subject != nil || inspectedQuestionFolder != nil || probeReport != nil
+        var composedContext: String? = localContext ? briefing : nil
+        if let probeReport {
+            composedContext = probeReport.promptBlock + (composedContext.map { "\n\n" + $0 } ?? "")
+        }
         var messages = HousekeeperConversation.messages(
-            context: localContext ? briefing : nil,
+            context: composedContext,
             history: history,
             question: question,
             contextBudget: isApple ? (hasFolderEvidence ? 4_000 : 2_000) : 8_000,
@@ -373,13 +398,18 @@ final class Housekeeper: ObservableObject {
             }
             history.append(contentsOf: [["role": "user", "content": question], ["role": "assistant", "content": answer]])
             if history.count > 8 { history.removeFirst(history.count - 8) }
-            turns.append(Turn(speaker: .housekeeper, text: answer))
+            turns.append(Turn(speaker: .housekeeper, text: answer, actions: probeReport?.actions ?? []))
         } catch {
             // Failed generations never enter model history. The visible question
             // remains available to read or copy while retrying.
             guard contextID == answeringContext else { return }
             problem = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
+    }
+
+    func runDiagnosticAction(_ action: HousekeeperDiagnosticAction, openBackgroundActivity: () -> Void) async {
+        let result = await HousekeeperDiagnostics.performAction(action, openBackgroundActivity: openBackgroundActivity)
+        turns.append(Turn(speaker: .housekeeper, text: result))
     }
 
     /// Streams one turn and publishes it while it is written. The finished text

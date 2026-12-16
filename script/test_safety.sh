@@ -52,7 +52,10 @@ mkdir -p "$BUILD_DIR/ModuleCache"
   -target arm64-apple-macosx13.0 \
   -module-cache-path "$BUILD_DIR/ModuleCache" \
   "$ROOT_DIR/Housekeeping/Sources/Core/Models.swift" \
+  "$ROOT_DIR/Housekeeping/Sources/Core/MemoryBreakdown.swift" \
   "$ROOT_DIR/Housekeeping/Sources/Core/RowSelection.swift" \
+  "$ROOT_DIR/Housekeeping/Sources/Housekeeper/HousekeeperPlaybooks.swift" \
+  "$ROOT_DIR/Housekeeping/Sources/Housekeeper/HousekeeperDiagnostics.swift" \
   "$ROOT_DIR/Housekeeping/Sources/Housekeeper/HousekeeperConversation.swift" \
   "$ROOT_DIR/Housekeeping/Sources/Housekeeper/HousekeeperModel.swift" \
   "$ROOT_DIR/Housekeeping/Sources/Housekeeper/HousekeeperFolderEvidence.swift" \
