@@ -1,3 +1,8 @@
+## 2026-12-17 — Housekeeper 0.38.18 (94): Official Packaged Release for Unified Traffic-Light Inset Fix
+
+**What changed:**
+- Bumped `Housekeeping/Info.plist` to `0.38.18` (`94`), updated `CHANGELOG.md`, and packaged + tagged `v0.38.18` cleanly on `main` (following `c191e94` so the GitHub Release tag, `HousekeepingSourceCommit`, and installed `/Applications/Housekeeper.app` match 1:1).
+
 ## 2026-12-17 — Housekeeper 0.38.17 (93) Follow-up: Unified Traffic-Light Inset Inside Liquid Glass Sidebar
 
 **Root cause & fix:**

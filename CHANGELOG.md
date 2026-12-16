@@ -1,3 +1,8 @@
+## 0.38.18 — Liquid Glass Traffic-Light Inset Fix
+
+- **Unified Toolbar Traffic-Light Inset (`AppDelegate.swift`, `HousekeepingApp.swift`, `ContentView.swift`):** Attached an invisible `.unified` `NSToolbar` in Liquid Glass mode (`HousekeeperFloatingHeader`), hiding AppKit's `Decoration` / `ToolbarView` chrome while moving the close/minimize/zoom traffic lights cleanly inside the `28pt` continuous-corner sidebar sheet (`AXCloseButton` at `(20, 19)` relative to the window) and preserving `View → Enter Full Screen`.
+- **Harness & Blueprint Memory:** Recorded `docs/failures/009-traffic-light-peeking-outside-rounded-sidebar.md`, enforced the unified toolbar check in `script/check_harness.py`, and packaged/tagged `v0.38.18` cleanly on `main`.
+
 ## 0.38.17 — Privacy-Clean Troubleshooting Playbooks & Live Read-Only Chat Probes
 
 - **Bundled Mac Troubleshooting Playbooks (`Resources/TroubleshootingPlaybooks.json`, `Housekeeper/HousekeeperPlaybooks.swift`, `Housekeeper/HousekeeperConversation.swift`):** Added 9 privacy-clean, generic macOS troubleshooting recipes (Universal Control & Thunderbolt vs. AWDL, CoreAudio crackle, Sleep Blockers & Thermal/Fans, RAM & Apple Silicon AI Unified Memory, TCC/Full Disk Access, Gatekeeper/Quarantine & App Leftovers, Wi-Fi Bands/AWDL/VPN/DNS, Media Playability & Homebrew PATH, and Local AI Weights & Caches). Matched playbooks are retrieved selectively per question within `contextLimit = 8_000` (never injected into general chat) and also power instant structured answers even when no local model is downloaded.
