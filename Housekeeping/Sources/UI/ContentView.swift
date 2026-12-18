@@ -25,6 +25,7 @@ struct ContentView: View {
     @AppStorage(CleanupModeSettings.hasChosenModeKey) private var hasChosenCleanupMode = false
     @AppStorage(CleanupModeSettings.quarantineModeKey) private var quarantineModeEnabled = false
     @AppStorage(PermissionsSetupDecision.hasCompletedSetupKey) private var hasCompletedPermissionsSetup = false
+    @AppStorage(TextZoom.defaultsKey) private var textZoomStep = 0
 
 
     /// The view a sheet shows, one screen per case. Each is given the
@@ -33,7 +34,7 @@ struct ContentView: View {
     /// not inherit it: the content falls back to `UIStyleKey.defaultValue`,
     /// which is Classic 9, so a Liquid Glass window opened a retro sheet.
     private func sheetBody(_ screen: AppState.Screen) -> some View {
-        let style = UIStyle.resolve(appState.currentTheme)
+        let style = UIStyle.resolve(appState.currentTheme, textScale: TextZoom.scale(for: textZoomStep))
         return Group {
             switch screen {
             case .cleanupConfirmation: CleanupView()
@@ -81,7 +82,7 @@ struct ContentView: View {
     }
 
     var body: some View {
-        let style = UIStyle.resolve(appState.currentTheme)
+        let style = UIStyle.resolve(appState.currentTheme, textScale: TextZoom.scale(for: textZoomStep))
 
         Group {
             if let workspace = appState.workspace {
@@ -509,6 +510,7 @@ struct HousekeepingSurface: ViewModifier {
     func body(content: Content) -> some View {
         content
             .dynamicTypeSize(dynamicTypeSize)
+            .environment(\.textZoomScale, TextZoom.scale(for: textZoomStep))
             .background {
                 if style.isRetro || !transparentMainWindow {
                     HousekeepingBackdrop(style: style)
@@ -572,6 +574,7 @@ private struct Screen: View {
 struct ScreenChrome<Content: View>: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.uiStyle) private var style
+    @AppStorage("housekeeper.sidebarHidden") private var sidebarHidden = false
     let title: String
     let subtitle: String?
     private let content: Content
@@ -598,7 +601,10 @@ struct ScreenChrome<Content: View>: View {
                 // over the desktop wallpaper with zero solid outer frame behind them.
                 LiquidGlassGroup(spacing: 14) {
                     HStack(spacing: 14) {
-                        JobBar()
+                        if !sidebarHidden {
+                            JobBar()
+                                .transition(.move(edge: .leading).combined(with: .opacity))
+                        }
 
                         VStack(spacing: 0) {
                             modernTopBar
@@ -632,6 +638,7 @@ struct ScreenChrome<Content: View>: View {
                         .shadow(color: .black.opacity(0.28), radius: 18, x: 0, y: 10)
                     }
                     .padding(6)
+                    .animation(.easeOut(duration: 0.2), value: sidebarHidden)
                 }
                 .ignoresSafeArea(.container, edges: .top)
             }
@@ -643,12 +650,28 @@ struct ScreenChrome<Content: View>: View {
             LiquidGlassGroup(spacing: 6) {
                 HStack(spacing: 2) {
                     Button {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            sidebarHidden.toggle()
+                        }
+                    } label: {
+                        Image(systemName: "sidebar.left")
+                            .zoomSystemFont(size: 12, weight: .semibold)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(sidebarHidden ? "Show Sidebar (⌥⌘S)" : "Hide Sidebar (⌥⌘S)")
+                    .accessibilityLabel(sidebarHidden ? "Show Sidebar" : "Hide Sidebar")
+
+                    Divider().frame(height: 14).padding(.horizontal, 2)
+
+                    Button {
                         withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
                             appState.goBackWorkspace()
                         }
                     } label: {
                         Image(systemName: "chevron.left")
-                            .font(.system(size: 12, weight: .semibold))
+                            .zoomSystemFont(size: 12, weight: .semibold)
                             .frame(width: 28, height: 28)
                             .contentShape(Circle())
                     }
@@ -663,7 +686,7 @@ struct ScreenChrome<Content: View>: View {
                         }
                     } label: {
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .semibold))
+                            .zoomSystemFont(size: 12, weight: .semibold)
                             .frame(width: 28, height: 28)
                             .contentShape(Circle())
                     }
@@ -681,9 +704,9 @@ struct ScreenChrome<Content: View>: View {
                         } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: "house")
-                                    .font(.system(size: 11, weight: .semibold))
+                                    .zoomSystemFont(size: 11, weight: .semibold)
                                 Text("Home")
-                                    .font(.system(size: 12, weight: .medium))
+                                    .zoomSystemFont(size: 12, weight: .medium)
                             }
                             .padding(.horizontal, 9)
                             .frame(height: 28)
@@ -699,12 +722,12 @@ struct ScreenChrome<Content: View>: View {
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(.custom("Avenir Next", size: 14).weight(.semibold))
+                    .zoomCustomFont("Avenir Next", size: 14, weight: .semibold)
                     .foregroundStyle(style.text)
                     .lineLimit(1)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.custom("Avenir Next", size: 11))
+                        .zoomCustomFont("Avenir Next", size: 11)
                         .foregroundStyle(style.secondaryText)
                         .lineLimit(1)
                 }
@@ -719,13 +742,13 @@ struct ScreenChrome<Content: View>: View {
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "magnifyingglass")
-                                .font(.system(size: 11.5, weight: .medium))
+                                .zoomSystemFont(size: 11.5, weight: .medium)
                                 .foregroundStyle(style.secondaryText)
                             Text("Find a tool…")
-                                .font(.system(size: 12))
+                                .zoomSystemFont(size: 12)
                                 .foregroundStyle(style.secondaryText)
                             Text("⌘/")
-                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                .zoomSystemFont(size: 10, weight: .semibold, design: .monospaced)
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
                                 .background(Color.primary.opacity(0.07), in: Capsule())
@@ -743,7 +766,7 @@ struct ScreenChrome<Content: View>: View {
                         NSApp.keyWindow?.toggleFullScreen(nil)
                     } label: {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .zoomSystemFont(size: 11.5, weight: .semibold)
                             .frame(width: 30, height: 30)
                             .contentShape(Circle())
                     }
@@ -879,12 +902,12 @@ private struct Job: Identifiable {
 /// answer to whatever question the screen behind it is asking.
 private struct JobBar: View {
     @AppStorage("housekeeper.guidedHome") private var guidedHome = true
-    @AppStorage("housekeeper.networkExpanded") private var showExtraTools = false
+    @AppStorage("housekeeper.networkExpanded.v2") private var showExtraTools = false
     @Environment(\.accessibilityReduceMotion) private var reduceSidebarMotion
     @EnvironmentObject private var appState: AppState
     @Environment(\.uiStyle) private var style
     @AppStorage(CleanupModeSettings.quarantineModeKey) private var quarantineModeEnabled = false
-    @AppStorage("housekeeper.sidebarMoreTools") private var showMoreSidebarTools = false
+    @AppStorage("housekeeper.sidebarMoreTools.v2") private var showMoreSidebarTools = false
     @State private var mascotHovered: Bool = false
     @Namespace private var sidebarSelectionNS
 
@@ -926,15 +949,6 @@ private struct JobBar: View {
         } else {
             modernSidebar
                 .frame(width: 236)
-                .onAppear {
-                    switch appState.workspace {
-                    case .setupCheck, .protectionList, .dnsSwitcher, .vpnTunnels, .appRepair, .reconcile, .mediaDock, .bookbind, .phone:
-                        showMoreSidebarTools = true
-                    case .cloudflareVPN, .speedTest, .routes, .localModels, .fanControl, .batteryHealth, .driveHealth, .backgroundActivity:
-                        showExtraTools = true
-                    default: break
-                    }
-                }
         }
     }
 
@@ -1014,7 +1028,7 @@ private struct JobBar: View {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 30, height: 30)
                 }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Housekeeper").font(.custom("Avenir Next", size: 15).weight(.semibold))
+                    Text("Housekeeper").zoomCustomFont("Avenir Next", size: 15, weight: .semibold)
                 }
                 Spacer(minLength: 0)
             }
@@ -1038,15 +1052,13 @@ private struct JobBar: View {
                 }
                 Divider()
                 Button("Make Text Bigger (⌘+)") {
-                    let cur = UserDefaults.standard.integer(forKey: "housekeeping.textZoomStep")
-                    UserDefaults.standard.set(min(4, cur + 1), forKey: "housekeeping.textZoomStep")
+                    TextZoom.step(by: 1)
                 }
                 Button("Make Text Smaller (⌘-)") {
-                    let cur = UserDefaults.standard.integer(forKey: "housekeeping.textZoomStep")
-                    UserDefaults.standard.set(max(-2, cur - 1), forKey: "housekeeping.textZoomStep")
+                    TextZoom.step(by: -1)
                 }
                 Button("Reset Text Size") {
-                    UserDefaults.standard.set(0, forKey: "housekeeping.textZoomStep")
+                    TextZoom.reset()
                 }
             }
             .help("Click or right-click the Housekeeper to talk, jump to any tool, or zoom text.")
@@ -1084,13 +1096,13 @@ private struct JobBar: View {
                         }
                     }
 
-                    if guidedHome {
-                        DisclosureGroup("Network and system", isExpanded: $showExtraTools) {
-                            extraTools
-                        }.font(.system(size: 15, weight: .medium)).padding(.horizontal, 8)
-                    } else {
+                    // Always a disclosure: opening a workspace must not quietly
+                    // expand twenty sidebar rows behind the reader's back.
+                    DisclosureGroup("Network and system", isExpanded: $showExtraTools) {
                         extraTools
                     }
+                    .zoomSystemFont(size: guidedHome ? 15 : 13, weight: .medium)
+                    .padding(.horizontal, 8)
 
                     // Collapsible More Tools
                     VStack(alignment: .leading, spacing: 3) {
@@ -1102,11 +1114,11 @@ private struct JobBar: View {
                         } label: {
                             HStack(spacing: 6) {
                                 Text("More Tools")
-                                    .font(.system(size: guidedHome ? 15 : 13, weight: .semibold))
+                                    .zoomSystemFont(size: guidedHome ? 15 : 13, weight: .semibold)
                                     .foregroundStyle(style.text)
                                 Spacer(minLength: 0)
                                 Image(systemName: isMoreExpanded ? "chevron.down" : "chevron.right")
-                                    .font(.system(size: 10, weight: .semibold))
+                                    .zoomSystemFont(size: 10, weight: .semibold)
                                     .foregroundStyle(.secondary.opacity(0.7))
                             }
                             .padding(.horizontal, 12)
@@ -1154,7 +1166,7 @@ private struct JobBar: View {
                 if #available(macOS 14.0, *) {
                     SettingsLink {
                         Label("Settings", systemImage: "gearshape")
-                            .font(.system(size: 13))
+                            .zoomSystemFont(size: 13)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 10).padding(.vertical, 6.5)
                             .contentShape(Capsule())
@@ -1174,7 +1186,7 @@ private struct JobBar: View {
                 Text("Made by Morad")
                 Spacer()
                 Text(AppState.currentVersion)
-            }.font(.system(size: 10)).foregroundStyle(.tertiary)
+            }.zoomSystemFont(size: 10).foregroundStyle(.tertiary)
                 .padding(.horizontal, 18).padding(.bottom, 12)
         }
         .background {
@@ -1238,7 +1250,7 @@ private struct JobBar: View {
     private func sidebarCategory<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title)
-                .font(.system(size: 11, weight: .semibold))
+                .zoomSystemFont(size: 11, weight: .semibold)
                 .foregroundStyle(.secondary.opacity(0.75))
                 .padding(.horizontal, 12)
                 .padding(.bottom, 2)
@@ -1248,7 +1260,7 @@ private struct JobBar: View {
 
     private func sidebarSection(_ title: String, ids: [String]) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            Text(title).zoomSystemFont(size: 11, weight: .semibold).foregroundStyle(.secondary)
                 .padding(.horizontal, 10).padding(.bottom, 2)
             ForEach(ids, id: \.self) { id in
                 if let job = allJobs.first(where: { $0.id == id }) { sidebarJob(job) }
@@ -1753,7 +1765,7 @@ struct CleanupReceiptBanner: View {
         HStack(spacing: 12) {
             Image(systemName: receipt.successCount > 0 ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                 .foregroundColor(receipt.successCount > 0 ? style.positive : style.caution)
-                .font(.system(size: 22))
+                .zoomSystemFont(size: 22)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(receipt.successCount > 0 ? "Quarantine Complete" : "No Items Moved")
@@ -1785,7 +1797,7 @@ struct CleanupReceiptBanner: View {
                 appState.lastCleanupReceipt = nil
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .bold))
+                    .zoomSystemFont(size: 11, weight: .bold)
                     .foregroundColor(style.secondaryText)
                     .padding(6)
             }
@@ -1942,7 +1954,7 @@ private struct SummaryScreen: View {
     private func biggestPanel(_ group: (kind: FindingKind, size: Int64, count: Int)) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: group.kind.iconName)
-                .font(.system(size: 15))
+                .zoomSystemFont(size: 15)
                 .foregroundStyle(style.accent)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Most of it is \(group.kind.plainName) — \(group.size.sizeDescription) across \(group.count) item\(group.count == 1 ? "" : "s").")
@@ -2315,7 +2327,7 @@ private struct WelcomeRing: View {
                 door.action()
             } label: {
                 Image(systemName: door.systemImage)
-                    .font(.system(size: discSize * 0.34, weight: .medium))
+                    .zoomSystemFont(size: discSize * 0.34, weight: .medium)
                     .foregroundColor(style.isRetro ? .white : tint)
                     .frame(width: discSize, height: discSize)
                     .background(
@@ -2426,7 +2438,7 @@ private struct ScanningScreen: View {
 
             VStack(spacing: 6) {
                 Text("Housekeeper is sweeping through your folders")
-                    .font(.system(size: 16, weight: .semibold))
+                    .zoomSystemFont(size: 16, weight: .semibold)
                     .foregroundStyle(style.text)
                 Text("Measuring sizes and dates safely. Nothing is changed or deleted.")
                     .font(style.bodyFont)
@@ -2720,7 +2732,7 @@ private struct ResultsScreen: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .semibold))
+                    .zoomSystemFont(size: 9, weight: .semibold)
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
                     .foregroundStyle(style.accent)
                 Text(title)
@@ -2776,7 +2788,7 @@ private struct ResultsScreen: View {
     private func guideRow(icon: String, colour: Color, title: String, text: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: icon)
-                .font(.system(size: 12, weight: .semibold))
+                .zoomSystemFont(size: 12, weight: .semibold)
                 .foregroundStyle(colour)
                 .frame(width: 16)
             VStack(alignment: .leading, spacing: 2) {
@@ -2791,7 +2803,7 @@ private struct ResultsScreen: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 12))
+                    .zoomSystemFont(size: 12)
                     .foregroundStyle(style.secondaryText)
                 TextField("Filter by name or path", text: $query)
                     .textFieldStyle(.plain)
@@ -2851,9 +2863,9 @@ private struct ResultsScreen: View {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "checkmark.seal.fill")
-                            .font(.system(size: 11))
+                            .zoomSystemFont(size: 11)
                         Text("Select Safe")
-                            .font(.system(size: 11, weight: .semibold))
+                            .zoomSystemFont(size: 11, weight: .semibold)
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
@@ -2868,9 +2880,9 @@ private struct ResultsScreen: View {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "checkmark.circle")
-                            .font(.system(size: 11))
+                            .zoomSystemFont(size: 11)
                         Text("Select Shown (\(visibleItems.count))")
-                            .font(.system(size: 11, weight: .medium))
+                            .zoomSystemFont(size: 11, weight: .medium)
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
@@ -2886,9 +2898,9 @@ private struct ResultsScreen: View {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "xmark.circle")
-                            .font(.system(size: 11))
+                            .zoomSystemFont(size: 11)
                         Text("Untick All")
-                            .font(.system(size: 11, weight: .medium))
+                            .zoomSystemFont(size: 11, weight: .medium)
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
@@ -2904,7 +2916,7 @@ private struct ResultsScreen: View {
                 let tickedCount = allItems.filter(\.isSelected).count
                 if tickedCount > 0 {
                     Text("\(tickedCount) ticked")
-                        .font(.system(size: 11, weight: .semibold))
+                        .zoomSystemFont(size: 11, weight: .semibold)
                         .foregroundStyle(style.accent)
                 }
             }
@@ -2955,7 +2967,7 @@ private struct ResultsScreen: View {
     private var nothingFound: some View {
         VStack(alignment: .leading, spacing: 12) {
             Image(systemName: "checkmark.seal")
-                .font(.system(size: 36, weight: .light))
+                .zoomSystemFont(size: 36, weight: .light)
                 .foregroundStyle(style.positive)
             Text("There is nothing here Housekeeping can offer to clean.")
                 .font(style.titleFont)
@@ -2989,7 +3001,7 @@ private struct GroupHeader: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 Image(systemName: kind.iconName)
-                    .font(.system(size: 12, weight: .semibold))
+                    .zoomSystemFont(size: 12, weight: .semibold)
                     .foregroundStyle(style.text)
                 Text(kind.displayName)
                     .font(style.labelFont)
@@ -3037,7 +3049,7 @@ private struct SizeHeader: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 Image(systemName: iconName)
-                    .font(.system(size: 12, weight: .semibold))
+                    .zoomSystemFont(size: 12, weight: .semibold)
                     .foregroundStyle(style.text)
                 Text(title)
                     .font(style.labelFont)
@@ -3230,7 +3242,7 @@ private struct FindingRow: View {
                 }
             } else {
                 Image(systemName: "lock.fill")
-                    .font(.system(size: 11))
+                    .zoomSystemFont(size: 11)
                     .foregroundStyle(style.secondaryText)
                     .frame(width: 22, height: 22)
                     .helpIfPresent("Housekeeping will not clean this. \(assessment.reason)")
@@ -3360,7 +3372,7 @@ private struct DetailPane: View {
 
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: verdict.icon)
-                            .font(.system(size: 14, weight: .semibold))
+                            .zoomSystemFont(size: 14, weight: .semibold)
                             .foregroundStyle(verdict.colour(in: style))
                         VStack(alignment: .leading, spacing: 3) {
                             Text(verdict.shortLabel)
@@ -3774,7 +3786,7 @@ private struct ErrorScreen: View {
         ScreenChrome(title: "Housekeeper", subtitle: "Problem") {
             VStack(alignment: .leading, spacing: 14) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 32))
+                    .zoomSystemFont(size: 32)
                     .foregroundStyle(style.caution)
                 Text("The scan could not finish")
                     .font(style.titleFont)
@@ -3894,11 +3906,11 @@ private struct QuickJumpPalette: View {
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 14, weight: .semibold))
+                        .zoomSystemFont(size: 14, weight: .semibold)
                         .foregroundStyle(style.accent)
                     TextField("Jump to any tool or action…", text: $query)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 15))
+                        .zoomSystemFont(size: 15)
                         .focused($fieldFocused)
                         .onSubmit {
                             if let first = filtered.first {
@@ -3910,7 +3922,7 @@ private struct QuickJumpPalette: View {
                         isPresented = false
                     } label: {
                         Text("Esc")
-                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .zoomSystemFont(size: 10, weight: .semibold, design: .monospaced)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 3)
                             .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
@@ -3925,7 +3937,7 @@ private struct QuickJumpPalette: View {
 
                 if filtered.isEmpty {
                     Text("No matching tools for \"\(query)\"")
-                        .font(.system(size: 13))
+                        .zoomSystemFont(size: 13)
                         .foregroundStyle(.secondary)
                         .padding(28)
                 } else {
@@ -3938,21 +3950,21 @@ private struct QuickJumpPalette: View {
                                 } label: {
                                     HStack(spacing: 12) {
                                         Image(systemName: item.icon)
-                                            .font(.system(size: 14, weight: .medium))
+                                            .zoomSystemFont(size: 14, weight: .medium)
                                             .foregroundStyle(style.accent)
                                             .frame(width: 26, height: 26)
                                             .background(style.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 7))
                                         VStack(alignment: .leading, spacing: 1) {
                                             Text(item.title)
-                                                .font(.system(size: 13, weight: .semibold))
+                                                .zoomSystemFont(size: 13, weight: .semibold)
                                                 .foregroundStyle(style.text)
                                             Text(item.subtitle)
-                                                .font(.system(size: 11.5))
+                                                .zoomSystemFont(size: 11.5)
                                                 .foregroundStyle(style.secondaryText)
                                         }
                                         Spacer()
                                         Image(systemName: "arrow.right.circle")
-                                            .font(.system(size: 12))
+                                            .zoomSystemFont(size: 12)
                                             .foregroundStyle(.tertiary)
                                     }
                                     .padding(.horizontal, 12)
@@ -4008,9 +4020,9 @@ private struct HousekeeperSetupSheet: View {
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Set Up Housekeeper Once")
-                        .font(.system(size: 21, weight: .semibold, design: .rounded))
+                        .zoomSystemFont(size: 21, weight: .semibold, design: .rounded)
                     Text("Check these permissions once so macOS stops asking you folder by folder or password by password.")
-                        .font(.system(size: 13))
+                        .zoomSystemFont(size: 13)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -4074,14 +4086,14 @@ private struct HousekeeperSetupSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 10) {
                 Image(systemName: hasFullDiskAccess ? "checkmark.shield.fill" : "externaldrive.badge.checkmark")
-                    .font(.system(size: 18, weight: .semibold))
+                    .zoomSystemFont(size: 18, weight: .semibold)
                     .foregroundStyle(hasFullDiskAccess ? style.positive : style.accent)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Full Disk Access")
-                        .font(.system(size: 14.5, weight: .semibold))
+                        .zoomSystemFont(size: 14.5, weight: .semibold)
                         .foregroundStyle(style.text)
                     Text("Lets Housekeeper scan Trash and app leftovers in one pass without separate Desktop, Documents, and Downloads popups.")
-                        .font(.system(size: 12.5))
+                        .zoomSystemFont(size: 12.5)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -4094,7 +4106,7 @@ private struct HousekeeperSetupSheet: View {
 
             if !hasFullDiskAccess {
                 Text("1. Click Open Full Disk Access below.\n2. Turn on the switch next to Housekeeper (or click + and pick Housekeeper in Applications).\n3. If macOS offers Quit & Reopen, click it — your setup resumes automatically.")
-                    .font(.system(size: 12))
+                    .zoomSystemFont(size: 12)
                     .foregroundStyle(style.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -4130,14 +4142,14 @@ private struct HousekeeperSetupSheet: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 10) {
                 Image(systemName: ready ? "checkmark.circle.fill" : "key.horizontal.fill")
-                    .font(.system(size: 18, weight: .semibold))
+                    .zoomSystemFont(size: 18, weight: .semibold)
                     .foregroundStyle(ready ? style.positive : style.secondaryText)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Optional administrator helper")
-                        .font(.system(size: 14.5, weight: .semibold))
+                        .zoomSystemFont(size: 14.5, weight: .semibold)
                         .foregroundStyle(style.text)
                     Text("Lets Route Sweep, DNS Switcher, and VPN Tunnels work without asking for your administrator password every time.")
-                        .font(.system(size: 12.5))
+                        .zoomSystemFont(size: 12.5)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -4178,7 +4190,7 @@ private struct HousekeeperSetupSheet: View {
 
             if let helperNotice {
                 Text(helperNotice)
-                    .font(.system(size: 12))
+                    .zoomSystemFont(size: 12)
                     .foregroundStyle(ready ? style.positive : style.negative)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -4192,14 +4204,14 @@ private struct HousekeeperSetupSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 10) {
                 Image(systemName: "person.badge.clock")
-                    .font(.system(size: 18, weight: .semibold))
+                    .zoomSystemFont(size: 18, weight: .semibold)
                     .foregroundStyle(style.caution)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Start at login")
-                        .font(.system(size: 14.5, weight: .semibold))
+                        .zoomSystemFont(size: 14.5, weight: .semibold)
                         .foregroundStyle(style.text)
                     Text("Allow Housekeeper in Login Items if you want it to start when you sign in.")
-                        .font(.system(size: 12.5))
+                        .zoomSystemFont(size: 12.5)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -4223,7 +4235,7 @@ private struct HousekeeperSetupSheet: View {
     private var cleanupModeSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("How should Housekeeper clean?")
-                .font(.system(size: 14, weight: .semibold))
+                .zoomSystemFont(size: 14, weight: .semibold)
                 .foregroundStyle(style.text)
                 .padding(.top, 4)
 
@@ -4252,9 +4264,9 @@ private struct HousekeeperSetupSheet: View {
     private func statusBadge(label: String, positive: Bool) -> some View {
         HStack(spacing: 5) {
             Image(systemName: positive ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                .font(.system(size: 11, weight: .semibold))
+                .zoomSystemFont(size: 11, weight: .semibold)
             Text(label)
-                .font(.system(size: 11.5, weight: .semibold))
+                .zoomSystemFont(size: 11.5, weight: .semibold)
         }
         .foregroundStyle(positive ? style.positive : style.caution)
         .padding(.horizontal, 10)
@@ -4272,7 +4284,7 @@ private struct HousekeeperSetupSheet: View {
         Button(action: action) {
             HStack(alignment: .top, spacing: 14) {
                 Image(systemName: icon)
-                    .font(.system(size: 17, weight: .semibold))
+                    .zoomSystemFont(size: 17, weight: .semibold)
                     .foregroundStyle(selected ? style.accent : .secondary)
                     .frame(width: 34, height: 34)
                     .background(
@@ -4282,10 +4294,10 @@ private struct HousekeeperSetupSheet: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
-                        .font(.system(size: 14, weight: .semibold))
+                        .zoomSystemFont(size: 14, weight: .semibold)
                         .foregroundStyle(style.text)
                     Text(subtitle)
-                        .font(.system(size: 12.5))
+                        .zoomSystemFont(size: 12.5)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .multilineTextAlignment(.leading)
@@ -4294,7 +4306,7 @@ private struct HousekeeperSetupSheet: View {
                 Spacer(minLength: 8)
 
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 18, weight: .medium))
+                    .zoomSystemFont(size: 18, weight: .medium)
                     .foregroundStyle(selected ? style.accent : Color.secondary.opacity(0.45))
             }
             .padding(16)

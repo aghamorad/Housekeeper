@@ -45,7 +45,7 @@ struct BookbindView: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: "book.closed.fill")
-                .font(.system(size: 20, weight: .medium))
+                .zoomSystemFont(size: 20, weight: .medium)
                 .foregroundColor(style.accentLifted)
                 .frame(width: 38, height: 38)
                 .background(
@@ -110,7 +110,7 @@ struct BookbindView: View {
     private func failure(_ text: String) -> some View {
         VStack(spacing: 16) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 30))
+                .zoomSystemFont(size: 30)
                 .foregroundColor(style.caution)
             Text(text)
                 .font(style.bodyFont)

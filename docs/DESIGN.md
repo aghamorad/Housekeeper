@@ -70,3 +70,10 @@ decoration. This is a utility used in a hurry, often while something is broken.
   must not appear in the Dock, Dock Recents, or Command-Tab. Launch it as
   `LSUIElement` and only switch to `.regular` when the user turns Show in Dock on;
   remove the app's own Dock `recent-apps` tile when it is off.
+
+- **2026-12-19 — calm by default, zoom everywhere.** The sidebar is hideable
+  (top-bar button + ⌥⌘S) and its secondary groups default collapsed; the
+  workspace never auto-expands sidebar groups. The dashboard's long utility
+  grid starts collapsed and does not repeat the window title. Every explicit
+  point-size font must use `zoomSystemFont` / `zoomCustomFont` so ⌘+ / ⌘-
+  visibly resizes the whole interface.

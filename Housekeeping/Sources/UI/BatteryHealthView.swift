@@ -44,13 +44,13 @@ struct BatteryHealthView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 10) {
                     Image(systemName: "battery.100.bolt")
-                        .font(.system(size: 24))
+                        .zoomSystemFont(size: 24)
                         .foregroundStyle(style.accent)
                     Text("Battery Health & Power")
-                        .font(.system(size: 22, weight: .bold))
+                        .zoomSystemFont(size: 22, weight: .bold)
                 }
                 Text("Live hardware telemetry, cycle count, degradation, and sleep inhibitor drain analysis.")
-                    .font(.system(size: 13))
+                    .zoomSystemFont(size: 13)
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -89,13 +89,13 @@ struct BatteryHealthView: View {
     private var noBatteryCard: some View {
         HStack(spacing: 16) {
             Image(systemName: "desktopcomputer")
-                .font(.system(size: 36))
+                .zoomSystemFont(size: 36)
                 .foregroundStyle(style.accent)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Desktop Mac — Continuous AC Power")
-                    .font(.system(size: 15, weight: .bold))
+                    .zoomSystemFont(size: 15, weight: .bold)
                 Text("This Mac does not have an internal battery. It operates on continuous AC mains power with no battery degradation.")
-                    .font(.system(size: 13))
+                    .zoomSystemFont(size: 13)
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -115,19 +115,19 @@ struct BatteryHealthView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Label("CURRENT CHARGE", systemImage: t.isCharging ? "bolt.fill" : (t.isPluggedIn ? "powerplug.fill" : "battery.75"))
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .zoomSystemFont(size: 11, weight: .bold, design: .monospaced)
                         .foregroundStyle(style.accent)
                     Spacer()
                     if t.isOptimizedHold {
                         Text("OPTIMIZED HOLD")
-                            .font(.system(size: 9, weight: .heavy))
+                            .zoomSystemFont(size: 9, weight: .heavy)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(Color.blue.opacity(0.15), in: Capsule())
                             .foregroundStyle(Color.blue)
                     } else if t.isCharging {
                         Text("CHARGING")
-                            .font(.system(size: 9, weight: .heavy))
+                            .zoomSystemFont(size: 9, weight: .heavy)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(Color.green.opacity(0.15), in: Capsule())
@@ -137,9 +137,9 @@ struct BatteryHealthView: View {
 
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("\(t.chargePercent)%")
-                        .font(.system(size: 40, weight: .bold, design: .rounded))
+                        .zoomSystemFont(size: 40, weight: .bold, design: .rounded)
                     Text(t.isPluggedIn ? (t.isCharging ? "charging on AC" : "on AC power (bypass)") : "discharging on battery")
-                        .font(.system(size: 12, weight: .medium))
+                        .zoomSystemFont(size: 12, weight: .medium)
                         .foregroundStyle(.secondary)
                 }
 
@@ -161,7 +161,7 @@ struct BatteryHealthView: View {
                     Spacer()
                     Text(t.amperageMa == 0 ? "0 mA (Bypass)" : "\(t.amperageMa) mA")
                 }
-                .font(.system(size: 11, design: .monospaced))
+                .zoomSystemFont(size: 11, design: .monospaced)
                 .foregroundStyle(.secondary)
             }
             .padding(18)
@@ -172,11 +172,11 @@ struct BatteryHealthView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Label("BATTERY HEALTH", systemImage: "heart.fill")
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .zoomSystemFont(size: 11, weight: .bold, design: .monospaced)
                         .foregroundStyle(t.condition.color)
                     Spacer()
                     Text(t.condition.title.uppercased())
-                        .font(.system(size: 9, weight: .heavy))
+                        .zoomSystemFont(size: 9, weight: .heavy)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(t.condition.color.opacity(0.15), in: Capsule())
@@ -185,10 +185,10 @@ struct BatteryHealthView: View {
 
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("\(t.healthPercent)%")
-                        .font(.system(size: 40, weight: .bold, design: .rounded))
+                        .zoomSystemFont(size: 40, weight: .bold, design: .rounded)
                         .foregroundStyle(t.condition.color)
                     Text("of original capacity")
-                        .font(.system(size: 12, weight: .medium))
+                        .zoomSystemFont(size: 12, weight: .medium)
                         .foregroundStyle(.secondary)
                 }
 
@@ -210,7 +210,7 @@ struct BatteryHealthView: View {
                     Spacer()
                     Text("Factory: \(t.designCapacityMah) mAh")
                 }
-                .font(.system(size: 11, design: .monospaced))
+                .zoomSystemFont(size: 11, design: .monospaced)
                 .foregroundStyle(.secondary)
             }
             .padding(18)
@@ -221,11 +221,11 @@ struct BatteryHealthView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Label("CYCLE LIFESPAN", systemImage: "repeat.circle.fill")
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .zoomSystemFont(size: 11, weight: .bold, design: .monospaced)
                         .foregroundStyle(style.accent)
                     Spacer()
                     Text("\(t.cyclesRemaining) CYCLES LEFT")
-                        .font(.system(size: 9, weight: .heavy))
+                        .zoomSystemFont(size: 9, weight: .heavy)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(style.accent.opacity(0.15), in: Capsule())
@@ -234,9 +234,9 @@ struct BatteryHealthView: View {
 
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("\(t.cycleCount)")
-                        .font(.system(size: 40, weight: .bold, design: .rounded))
+                        .zoomSystemFont(size: 40, weight: .bold, design: .rounded)
                     Text("/ \(t.designCycleCount) rated cycles")
-                        .font(.system(size: 12, weight: .medium))
+                        .zoomSystemFont(size: 12, weight: .medium)
                         .foregroundStyle(.secondary)
                 }
 
@@ -258,7 +258,7 @@ struct BatteryHealthView: View {
                     Spacer()
                     Text("Rated: \(t.designCycleCount) cycles")
                 }
-                .font(.system(size: 11, design: .monospaced))
+                .zoomSystemFont(size: 11, design: .monospaced)
                 .foregroundStyle(.secondary)
             }
             .padding(18)
@@ -274,7 +274,7 @@ struct BatteryHealthView: View {
 
         return VStack(alignment: .leading, spacing: 14) {
             Text("Hardware Registers & Power Delivery")
-                .font(.system(size: 15, weight: .bold))
+                .zoomSystemFont(size: 15, weight: .bold)
 
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 12)], spacing: 12) {
                 specTile(
@@ -324,17 +324,17 @@ struct BatteryHealthView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: icon)
-                    .font(.system(size: 13))
+                    .zoomSystemFont(size: 13)
                     .foregroundStyle(style.accent)
                 Text(title)
-                    .font(.system(size: 11, weight: .bold))
+                    .zoomSystemFont(size: 11, weight: .bold)
                     .foregroundStyle(.secondary)
             }
             Text(value)
-                .font(.system(size: 14, weight: .bold))
+                .zoomSystemFont(size: 14, weight: .bold)
                 .lineLimit(1)
             Text(subvalue)
-                .font(.system(size: 11))
+                .zoomSystemFont(size: 11)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
@@ -353,16 +353,16 @@ struct BatteryHealthView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
                         Text("Active Sleep Inhibitors")
-                            .font(.system(size: 15, weight: .bold))
+                            .zoomSystemFont(size: 15, weight: .bold)
                         Text("\(inhibitors.count)")
-                            .font(.system(size: 11, weight: .bold))
+                            .zoomSystemFont(size: 11, weight: .bold)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(inhibitors.isEmpty ? Color.green.opacity(0.15) : Color.orange.opacity(0.15), in: Capsule())
                             .foregroundStyle(inhibitors.isEmpty ? Color.green : Color.orange)
                     }
                     Text("Processes currently preventing your Mac from entering deep sleep when the display is off or lid is closed.")
-                        .font(.system(size: 12))
+                        .zoomSystemFont(size: 12)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -371,10 +371,10 @@ struct BatteryHealthView: View {
             if inhibitors.isEmpty {
                 HStack(spacing: 12) {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 20))
+                        .zoomSystemFont(size: 20)
                         .foregroundStyle(Color.green)
                     Text("No sleep inhibitors active. Your Mac will sleep peacefully when idle.")
-                        .font(.system(size: 13, weight: .medium))
+                        .zoomSystemFont(size: 13, weight: .medium)
                     Spacer()
                 }
                 .padding(14)
@@ -395,20 +395,20 @@ struct BatteryHealthView: View {
     private func inhibitorRow(_ item: SleepInhibitor) -> some View {
         HStack(alignment: .center, spacing: 14) {
             Image(systemName: item.isSystem ? "gearshape.2.fill" : "app.fill")
-                .font(.system(size: 18))
+                .zoomSystemFont(size: 18)
                 .foregroundStyle(item.isSystem ? Color.secondary : style.accent)
                 .frame(width: 24)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(item.name)
-                        .font(.system(size: 13, weight: .bold))
+                        .zoomSystemFont(size: 13, weight: .bold)
                     Text("PID \(item.pid)")
-                        .font(.system(size: 10, design: .monospaced))
+                        .zoomSystemFont(size: 10, design: .monospaced)
                         .foregroundStyle(.secondary)
                     if item.isSystem {
                         Text("SYSTEM")
-                            .font(.system(size: 8, weight: .heavy))
+                            .zoomSystemFont(size: 8, weight: .heavy)
                             .padding(.horizontal, 4)
                             .padding(.vertical, 1)
                             .background(Color.secondary.opacity(0.2), in: RoundedRectangle(cornerRadius: 4))
@@ -416,7 +416,7 @@ struct BatteryHealthView: View {
                     }
                 }
                 Text("\(item.humanAssertionType): \"\(item.details)\"")
-                    .font(.system(size: 11))
+                    .zoomSystemFont(size: 11)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -424,7 +424,7 @@ struct BatteryHealthView: View {
             Spacer()
 
             Text("Active \(item.timeActive)")
-                .font(.system(size: 11, design: .monospaced))
+                .zoomSystemFont(size: 11, design: .monospaced)
                 .foregroundStyle(.secondary)
 
             if !item.isSystem {
@@ -432,7 +432,7 @@ struct BatteryHealthView: View {
                     engine.terminateInhibitor(pid: item.pid)
                 } label: {
                     Text("Quit")
-                        .font(.system(size: 11, weight: .medium))
+                        .zoomSystemFont(size: 11, weight: .medium)
                         .foregroundStyle(Color.red)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
@@ -452,10 +452,10 @@ struct BatteryHealthView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
                 Image(systemName: "sparkles")
-                    .font(.system(size: 16))
+                    .zoomSystemFont(size: 16)
                     .foregroundStyle(style.accent)
                 Text("Housekeeper's Rules for Battery Longevity")
-                    .font(.system(size: 15, weight: .bold))
+                    .zoomSystemFont(size: 15, weight: .bold)
             }
 
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 12)], spacing: 12) {
@@ -490,15 +490,15 @@ struct BatteryHealthView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Text(number)
-                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .zoomSystemFont(size: 11, weight: .heavy, design: .rounded)
                     .foregroundStyle(style.accent)
                     .frame(width: 18, height: 18)
                     .background(style.accent.opacity(0.15), in: Circle())
                 Text(title)
-                    .font(.system(size: 12, weight: .bold))
+                    .zoomSystemFont(size: 12, weight: .bold)
             }
             Text(body)
-                .font(.system(size: 11))
+                .zoomSystemFont(size: 11)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

@@ -259,7 +259,7 @@ struct DiskBrowserView: View {
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: "folder.fill")
-                    .font(.system(size: 13))
+                    .zoomSystemFont(size: 13)
                     .foregroundStyle(node.isUnmeasured ? style.secondaryText : style.accent)
                     .frame(width: 18)
 
@@ -301,7 +301,7 @@ struct DiskBrowserView: View {
                     .frame(width: 44, alignment: .trailing)
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
+                    .zoomSystemFont(size: 11, weight: .semibold)
                     .foregroundStyle(style.secondaryText)
             }
             .padding(.horizontal, 16)
@@ -349,7 +349,7 @@ struct DiskBrowserView: View {
     private func hiddenRow(_ node: DiskNode) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "ellipsis")
-                .font(.system(size: 13))
+                .zoomSystemFont(size: 13)
                 .foregroundStyle(style.secondaryText)
                 .frame(width: 18)
             Text("\(node.hiddenChildCount.formatted()) smaller folders, each under \(node.size > 0 ? (node.hiddenSize / Int64(max(node.hiddenChildCount, 1))).humanReadable : "the reporting floor")")

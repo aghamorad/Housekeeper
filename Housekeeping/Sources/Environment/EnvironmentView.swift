@@ -302,7 +302,7 @@ struct EnvironmentView: View {
                             RetroDisclosureTriangle(isExpanded: isExpanded)
                         } else {
                             Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                                .font(.system(size: 9, weight: .semibold))
+                                .zoomSystemFont(size: 9, weight: .semibold)
                         }
                         Text(isExpanded ? "Hide the rows" : "\(entry.detail.count) row\(entry.detail.count == 1 ? "" : "s")")
                             .font(style.smallFont)
@@ -391,7 +391,7 @@ struct EnvironmentView: View {
                 )
             } else {
                 Image(systemName: "info.circle")
-                    .font(.system(size: 13))
+                    .zoomSystemFont(size: 13)
                     .foregroundColor(style.secondaryText)
                     .frame(width: 22, height: 22)
             }
@@ -469,7 +469,7 @@ struct EnvironmentView: View {
                     RetroDisclosureTriangle(isExpanded: isExpanded)
                 } else {
                     Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
+                        .zoomSystemFont(size: 9, weight: .semibold)
                 }
                 Text("What this was worked out from")
                     .font(style.smallFont)
@@ -631,7 +631,7 @@ struct EnvironmentView: View {
                 ForEach(appState.environmentOutcomes) { outcome in
                     HStack(alignment: .top, spacing: 6) {
                         Image(systemName: outcome.succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                            .font(.system(size: 11))
+                            .zoomSystemFont(size: 11)
                             .foregroundColor(outcome.succeeded ? style.positive : style.caution)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(outcome.name)

@@ -1,3 +1,10 @@
+## 0.38.21 — Calmer Layout (Hideable Sidebar, Collapsed Groups) & Working Text Zoom
+
+- **⌘= / ⌘+ / ⌘- / ⌘0 now really resize the interface.** Text zoom uses a `\.textZoomScale` environment value injected at the root; every explicit point-size font (`.zoomSystemFont` / `.zoomCustomFont`) and the theme fonts follow it. A local key monitor handles the keys even in menu-bar-only mode (where there is no key menu bar to dispatch shortcuts). Range: 86%–155%, clamped.
+- **Hideable sidebar:** a new sidebar button in the top bar (and View → Show/Hide Sidebar, `⌥⌘S`) collapses the whole navigation column, giving the workspace the full window width. Remembered between launches (`housekeeper.sidebarHidden`).
+- **Less clutter by default:** the sidebar's "Network and system" and "More Tools" groups are always disclosures and default collapsed (new `v2` preference keys); opening a workspace no longer auto-expands twenty rows. The dashboard's "All Utilities" grid starts collapsed (new `v2` key) and the duplicate big "Housekeeper" header inside the overview was replaced by one quiet line. The window's own top bar already shows the title.
+- **Regression guards:** `docs/failures/012-text-zoom-fixed-fonts.md`, TextZoom unit assertions (457 safety assertions), new `script/check_harness.py` checks (30/30).
+
 ## 0.38.20 — Truly Menu-Bar-Only (No Dock, Recents, or Command-Tab Leak)
 
 - **Housekeeper now launches as a background (`LSUIElement`) app** and only becomes a regular Dock app when **Show in Dock** is on. A menu-bar-only launch never bounces in the Dock, never appears in Command-Tab, and no longer lingers as a foreground app when launched from System Settings.

@@ -12,6 +12,7 @@ import AppKit
 struct HousekeepingApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @StateObject private var appState = AppState()
+    @AppStorage(TextZoom.defaultsKey) private var textZoomStep = 0
 
     var body: some Scene {
         // Named, because a `WindowGroup` can only be opened again from the code
@@ -61,20 +62,26 @@ struct HousekeepingApp: App {
 
                 Divider()
 
+                Button("Show/Hide Sidebar") {
+                    let key = "housekeeper.sidebarHidden"
+                    UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: key), forKey: key)
+                }
+                .keyboardShortcut("s", modifiers: [.command, .option])
+
+                Divider()
+
                 Button("Make Text Bigger") {
-                    let current = UserDefaults.standard.integer(forKey: "housekeeping.textZoomStep")
-                    UserDefaults.standard.set(min(4, current + 1), forKey: "housekeeping.textZoomStep")
+                    TextZoom.step(by: 1)
                 }
                 .keyboardShortcut("+", modifiers: .command)
 
                 Button("Make Text Smaller") {
-                    let current = UserDefaults.standard.integer(forKey: "housekeeping.textZoomStep")
-                    UserDefaults.standard.set(max(-2, current - 1), forKey: "housekeeping.textZoomStep")
+                    TextZoom.step(by: -1)
                 }
                 .keyboardShortcut("-", modifiers: .command)
 
                 Button("Reset Text Size") {
-                    UserDefaults.standard.set(0, forKey: "housekeeping.textZoomStep")
+                    TextZoom.reset()
                 }
                 .keyboardShortcut("0", modifiers: [.command, .option])
             }
@@ -346,7 +353,7 @@ struct HousekeepingApp: App {
             // Settings is a window of its own, opened by the system, so it is given
             // the same two things every other window here is given by hand: the
             // appearance, and the surface it is painted on.
-            let style = UIStyle.resolve(appState.currentTheme)
+            let style = UIStyle.resolve(appState.currentTheme, textScale: TextZoom.scale(for: textZoomStep))
             SettingsView()
                 .environmentObject(appState)
                 .environment(\.uiStyle, style)

@@ -145,7 +145,7 @@ struct ModelsView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .center, spacing: 10) {
                     Image(systemName: hasNativeAppleSiliconAI ? "checkmark.seal.fill" : (isIntel ? "cpu" : "cpu.fill"))
-                        .font(.system(size: 16, weight: .semibold))
+                        .zoomSystemFont(size: 16, weight: .semibold)
                         .foregroundColor(hasNativeAppleSiliconAI ? style.positive : style.accent)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(stack.tierTitle)
@@ -215,7 +215,7 @@ struct ModelsView: View {
                                 h.name,
                                 systemImage: h.hasComputerControl ? "checkmark.circle.fill" : "circle.dashed"
                             )
-                            .font(.system(size: 11, weight: .medium))
+                            .zoomSystemFont(size: 11, weight: .medium)
                             .foregroundColor(h.hasComputerControl ? style.positive : style.secondaryText)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
@@ -301,14 +301,14 @@ struct ModelsView: View {
     private func advisorRow(icon: String, label: String, headline: String, detail: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: icon)
-                .font(.system(size: 13, weight: .semibold))
+                .zoomSystemFont(size: 13, weight: .semibold)
                 .foregroundColor(style.accent)
                 .frame(width: 20)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(label)
-                        .font(.system(size: 11, weight: .bold))
+                        .zoomSystemFont(size: 11, weight: .bold)
                         .foregroundColor(style.secondaryText)
                     Text("·")
                         .foregroundColor(style.secondaryText)
@@ -317,7 +317,7 @@ struct ModelsView: View {
                         .foregroundColor(style.text)
                 }
                 Text(detail)
-                    .font(.system(size: 11.5))
+                    .zoomSystemFont(size: 11.5)
                     .foregroundColor(style.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -351,11 +351,11 @@ struct ModelsView: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: filter.systemImage)
-                            .font(.system(size: 11, weight: .semibold))
+                            .zoomSystemFont(size: 11, weight: .semibold)
                         Text(filter.rawValue)
                             .font(style.smallFont)
                         Text("\(count)")
-                            .font(.system(size: 10, weight: .bold, design: .rounded))
+                            .zoomSystemFont(size: 10, weight: .bold, design: .rounded)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
                             .background(selectedFilter == filter ? Color.white.opacity(0.2) : style.groupingBackground)
@@ -452,10 +452,10 @@ struct ModelsView: View {
     private func reading(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(title.uppercased())
-                .font(.system(size: 9, weight: .bold))
+                .zoomSystemFont(size: 9, weight: .bold)
                 .foregroundColor(style.secondaryText)
             Text(value)
-                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .zoomSystemFont(size: 15, weight: .semibold, design: .rounded)
                 .foregroundColor(style.text)
         }
     }
@@ -537,7 +537,7 @@ struct ModelsView: View {
 
                     if entry.loaded {
                         Text(entry.runtime == .mlx ? "ACTIVE DEFAULT" : "IN MEMORY")
-                            .font(.system(size: 9, weight: .bold))
+                            .zoomSystemFont(size: 9, weight: .bold)
                             .foregroundColor(style.positive)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
@@ -609,7 +609,7 @@ struct ModelsView: View {
     private func entryIntersectionsView(_ intersections: [String]) -> some View {
         HStack(alignment: .top, spacing: 6) {
             Text("Intersects:")
-                .font(.system(size: 10, weight: .bold))
+                .zoomSystemFont(size: 10, weight: .bold)
                 .foregroundColor(style.secondaryText)
                 .padding(.top, 1)
 
@@ -617,7 +617,7 @@ struct ModelsView: View {
                 HStack(spacing: 4) {
                     ForEach(intersections, id: \.self) { inter in
                         Text(inter)
-                            .font(.system(size: 10, weight: .medium))
+                            .zoomSystemFont(size: 10, weight: .medium)
                             .foregroundColor(style.text)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -639,9 +639,9 @@ struct ModelsView: View {
         case .necessary:
             HStack(spacing: 3) {
                 Image(systemName: "checkmark.shield.fill")
-                    .font(.system(size: 9, weight: .bold))
+                    .zoomSystemFont(size: 9, weight: .bold)
                 Text("NECESSARY")
-                    .font(.system(size: 9, weight: .bold))
+                    .zoomSystemFont(size: 9, weight: .bold)
             }
             .foregroundColor(style.positive)
             .padding(.horizontal, 5)
@@ -652,9 +652,9 @@ struct ModelsView: View {
         case .optional:
             HStack(spacing: 3) {
                 Image(systemName: "info.circle")
-                    .font(.system(size: 9))
+                    .zoomSystemFont(size: 9)
                 Text("OPTIONAL")
-                    .font(.system(size: 9, weight: .semibold))
+                    .zoomSystemFont(size: 9, weight: .semibold)
             }
             .foregroundColor(style.secondaryText)
             .padding(.horizontal, 5)
@@ -669,9 +669,9 @@ struct ModelsView: View {
         case .extra:
             HStack(spacing: 3) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 9, weight: .bold))
+                    .zoomSystemFont(size: 9, weight: .bold)
                 Text("EXTRA / ORPHANED")
-                    .font(.system(size: 9, weight: .bold))
+                    .zoomSystemFont(size: 9, weight: .bold)
             }
             .foregroundColor(style.caution)
             .padding(.horizontal, 5)

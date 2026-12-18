@@ -86,6 +86,40 @@ if "enum DockRecentsPolicy" not in dr or "filteredRecentApps" not in dr or "Dock
 else:
     ok("DockRecentsPolicy filter + regression test verified")
 
+# Text zoom & hideable sidebar (failure 012)
+tz = read("Housekeeping/Sources/Core/TextZoom.swift")
+fixed_font_hits = []
+for f in swift_files:
+    if f.name == "TextZoom.swift":
+        continue
+    for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+        if ".font(.system(size:" in line and "content.font" not in line:
+            fixed_font_hits.append(f"{f.relative_to(ROOT)}:{i}")
+if "enum TextZoom" not in tz or "func zoomSystemFont" not in tz or "\.textZoomScale" not in tz:
+    fail("TextZoom must expose the environment-driven zoom fonts")
+elif "TextZoom.scale(for: 0) == 1" not in st:
+    fail("SafetyTests must cover the text zoom scale")
+elif fixed_font_hits:
+    fail("Explicit fixed fonts bypass text zoom: " + ", ".join(fixed_font_hits[:5]))
+else:
+    ok("All explicit point-size fonts follow the app-wide text zoom")
+if "housekeeper.sidebarHidden" not in read("Housekeeping/Sources/UI/ContentView.swift"):
+    fail("ScreenChrome must support hiding the sidebar (housekeeper.sidebarHidden)")
+elif "keyboardShortcut(\"s\", modifiers: [.command, .option])" not in read("Housekeeping/Sources/HousekeepingApp.swift"):
+    fail("View menu must offer Show/Hide Sidebar with ⌥⌘S")
+elif "case 24, 69:" not in ad:
+    fail("Keyboard monitor must handle ⌘= / ⌘+ / ⌘-")
+elif "event.keyCode == 29 || event.keyCode == 82" not in ad or "case 29, 82:" in ad:
+    fail("Keyboard monitor must leave ⌘0 to Dashboard and only reset text size with ⌥⌘0")
+else:
+    ok("Hideable sidebar toggle + working ⌘+/- / ⌥⌘0 keyboard monitor verified (⌘0 stays Dashboard)")
+if "housekeeper.networkExpanded.v2" not in read("Housekeeping/Sources/UI/ContentView.swift"):
+    fail("Sidebar groups must default collapsed via v2 keys")
+elif "housekeeper.showAllToolsOnDeck.v2" not in read("Housekeeping/Sources/UI/OverviewView.swift"):
+    fail("Dashboard utility list must default collapsed via v2 key")
+else:
+    ok("Clutter defaults: sidebar groups and dashboard utility list collapsed")
+
 sce = read("Housekeeping/Sources/Cleanup/SafeCleanupEngine.swift")
 if 'static let quarantineFolderName = "Housekeeper Quarantine"' not in sce:
     fail('SafeCleanupEngine.quarantineFolderName must stay "Housekeeper Quarantine"')

@@ -283,7 +283,7 @@ struct ReconcileView: View {
         VStack(spacing: 10) {
             Spacer()
             Image(systemName: "externaldrive.badge.questionmark")
-                .font(.system(size: 34))
+                .zoomSystemFont(size: 34)
                 .foregroundStyle(style.caution)
             Text(report.headline)
                 .font(style.bodyFont)

@@ -62,7 +62,7 @@ struct CloudflareVPNView: View {
                                 .stroke(HousekeepingInk.redLifted.opacity(0.35), lineWidth: 1)
                         )
                     Image(systemName: "checkmark.shield.fill")
-                        .font(.system(size: 21, weight: .semibold))
+                        .zoomSystemFont(size: 21, weight: .semibold)
                         .foregroundStyle(HousekeepingInk.redLifted)
                         .scaleEffect((engine.isGeneratingWarp || engine.isScanningIPs) && !reduceMotion ? 1.08 : 1.0)
                         .animation(HousekeepingMotion.settle, value: engine.isGeneratingWarp || engine.isScanningIPs)
@@ -71,7 +71,7 @@ struct CloudflareVPNView: View {
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Cloudflare Clean VPN")
-                        .font(.system(size: 20, weight: .bold))
+                        .zoomSystemFont(size: 20, weight: .bold)
                     Text("One-click AmneziaWG WARP configs (no account needed) or live Clean Cloudflare IP scanning for VLESS & Fragment.")
                         .font(.callout)
                         .foregroundStyle(style.secondaryText)
@@ -114,7 +114,7 @@ struct CloudflareVPNView: View {
                 .scaleEffect(isBusy && !reduceMotion ? 1.25 : 1.0)
                 .animation(isBusy ? HousekeepingMotion.breathe : .default, value: isBusy)
             Text(label)
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .zoomSystemFont(size: 11, weight: .semibold, design: .monospaced)
                 .foregroundStyle(isBusy ? tint : style.text)
         }
         .padding(.horizontal, 10)
@@ -135,9 +135,9 @@ struct CloudflareVPNView: View {
                 } label: {
                     HStack(spacing: 7) {
                         Image(systemName: tab == .warp ? "bolt.shield.fill" : "network.badge.shield.half.filled")
-                            .font(.system(size: 12.5, weight: .semibold))
+                            .zoomSystemFont(size: 12.5, weight: .semibold)
                         Text(tab.rawValue)
-                            .font(.system(size: 13, weight: selected ? .semibold : .medium))
+                            .zoomSystemFont(size: 13, weight: selected ? .semibold : .medium)
                     }
                     .foregroundStyle(selected ? Color.white : style.text)
                     .frame(maxWidth: .infinity)
@@ -173,7 +173,7 @@ struct CloudflareVPNView: View {
         if let msg = engine.statusMessage {
             HStack(spacing: 10) {
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 15, weight: .semibold))
+                    .zoomSystemFont(size: 15, weight: .semibold)
                     .foregroundStyle(.green)
                 Text(msg)
                     .font(.callout)
@@ -196,7 +196,7 @@ struct CloudflareVPNView: View {
         if let err = engine.errorMessage {
             HStack(spacing: 10) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 15, weight: .semibold))
+                    .zoomSystemFont(size: 15, weight: .semibold)
                     .foregroundStyle(.orange)
                 Text(err)
                     .font(.callout)
@@ -225,7 +225,7 @@ struct CloudflareVPNView: View {
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("AmneziaWG WARP Generator")
-                            .font(.system(size: 16, weight: .bold))
+                            .zoomSystemFont(size: 16, weight: .bold)
                         Text("Recommended first. Builds fresh Curve25519 keys on your Mac, registers with Cloudflare WARP, and adds AmneziaWG cover packets. Needs no Cloudflare account and never triggers Worker abuse flags.")
                             .font(.callout)
                             .foregroundStyle(style.secondaryText)
@@ -335,13 +335,13 @@ struct CloudflareVPNView: View {
                             engine.warpRegisteredSuccessfully ? "Ready to Import in AmneziaVPN" : "Local Draft Config",
                             systemImage: engine.warpRegisteredSuccessfully ? "checkmark.seal.fill" : "doc.text"
                         )
-                        .font(.system(size: 14.5, weight: .bold))
+                        .zoomSystemFont(size: 14.5, weight: .bold)
                         .foregroundStyle(engine.warpRegisteredSuccessfully ? Color.green : style.text)
                         Spacer()
                     }
 
                     Text(engine.generatedWarpConfig)
-                        .font(.system(size: 11.5, design: .monospaced))
+                        .zoomSystemFont(size: 11.5, design: .monospaced)
                         .textSelection(.enabled)
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -387,7 +387,7 @@ struct CloudflareVPNView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("1. Cloudflare API Token")
-                            .font(.system(size: 15, weight: .bold))
+                            .zoomSystemFont(size: 15, weight: .bold)
                         Text("Optional if you already have a BPB or Pages hostname below. Stored only in macOS Keychain.")
                             .font(.caption)
                             .foregroundStyle(style.secondaryText)
@@ -522,7 +522,7 @@ struct CloudflareVPNView: View {
             // Card 2: Host, UUID & Fragment
             VStack(alignment: .leading, spacing: 12) {
                 Text("2. Worker / Pages Host & TLS Fragment")
-                    .font(.system(size: 15, weight: .bold))
+                    .zoomSystemFont(size: 15, weight: .bold)
 
                 Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
                     GridRow {
@@ -579,7 +579,7 @@ struct CloudflareVPNView: View {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("3. Scan Clean Cloudflare IPs")
-                            .font(.system(size: 15, weight: .bold))
+                            .zoomSystemFont(size: 15, weight: .bold)
                         Text("Turn your VPN OFF while scanning so Housekeeper tests real TLS handshakes directly on your ISP.")
                             .font(.callout)
                             .foregroundStyle(style.secondaryText)
@@ -838,7 +838,7 @@ struct CloudflareVPNView: View {
     private func stepRow(_ number: Int, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Text("\(number)")
-                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                .zoomSystemFont(size: 11, weight: .bold, design: .monospaced)
                 .frame(width: 20, height: 20)
                 .background(Circle().fill(HousekeepingInk.red.opacity(0.18)))
                 .foregroundStyle(HousekeepingInk.redLifted)

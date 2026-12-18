@@ -19,7 +19,7 @@ struct UninstallActivityView: View {
                             .frame(height: 156)
                             .accessibilityHidden(true)
                         Text(session.headline)
-                            .font(.system(size: 26, weight: .bold))
+                            .zoomSystemFont(size: 26, weight: .bold)
                             .multilineTextAlignment(.center)
                             .accessibilityAddTraits(.isHeader)
                         explanation
@@ -31,7 +31,7 @@ struct UninstallActivityView: View {
                             }
                             .padding(.vertical, 8)
                             Text("Space is freed when you permanently delete these items from Quarantine.")
-                                .font(.system(size: 13)).foregroundStyle(style.secondaryText)
+                                .zoomSystemFont(size: 13).foregroundStyle(style.secondaryText)
                                 .multilineTextAlignment(.center)
                         } else {
                             VStack(spacing: 9) {
@@ -43,7 +43,7 @@ struct UninstallActivityView: View {
                                     Spacer()
                                     Text("\(session.removedCount) moved")
                                 }
-                                .font(.system(size: 13, weight: .medium)).monospacedDigit()
+                                .zoomSystemFont(size: 13, weight: .medium).monospacedDigit()
                                 .foregroundStyle(style.secondaryText)
                             }.frame(maxWidth: 480)
                         }
@@ -54,11 +54,11 @@ struct UninstallActivityView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack {
                         Text(session.isFinished ? "Removal report" : "Apps & related files")
-                            .font(.system(size: 17, weight: .semibold))
+                            .zoomSystemFont(size: 17, weight: .semibold)
                         Spacer()
                         if session.failedCount > 0 {
                             Text("\(session.failedCount) left in place")
-                                .font(.system(size: 13, weight: .medium)).foregroundStyle(style.caution)
+                                .zoomSystemFont(size: 13, weight: .medium).foregroundStyle(style.caution)
                         }
                     }
                     LazyVStack(spacing: 10) {
@@ -76,7 +76,7 @@ struct UninstallActivityView: View {
                     }
                 } else {
                     Label("You can use other Housekeeping tools while removal continues.", systemImage: "info.circle")
-                        .font(.system(size: 13)).foregroundStyle(style.secondaryText)
+                        .zoomSystemFont(size: 13).foregroundStyle(style.secondaryText)
                 }
             }
             .padding(32)
@@ -109,44 +109,44 @@ struct UninstallActivityView: View {
         HStack(spacing: 8) {
             ZStack {
                 Circle().fill(complete || active ? style.accent : style.groupingBackground)
-                if complete { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(.white) }
-                else { Text("\(number)").font(.system(size: 13, weight: .bold)).foregroundStyle(active ? .white : style.secondaryText) }
+                if complete { Image(systemName: "checkmark").zoomSystemFont(size: 12, weight: .bold).foregroundStyle(.white) }
+                else { Text("\(number)").zoomSystemFont(size: 13, weight: .bold).foregroundStyle(active ? .white : style.secondaryText) }
             }.frame(width: 28, height: 28)
-            Text(title).font(.system(size: 14, weight: active ? .bold : .medium))
+            Text(title).zoomSystemFont(size: 14, weight: active ? .bold : .medium)
         }
     }
 
     @ViewBuilder private var explanation: some View {
         if let interruption = session.interruption {
-            Text(interruption).font(.system(size: 14)).foregroundStyle(style.negative).textSelection(.enabled)
+            Text(interruption).zoomSystemFont(size: 14).foregroundStyle(style.negative).textSelection(.enabled)
             Text("Some work may already have completed. Review Quarantine before trying again.")
-                .font(.system(size: 14)).foregroundStyle(style.secondaryText)
+                .zoomSystemFont(size: 14).foregroundStyle(style.secondaryText)
         } else if session.isFinished {
             Text(session.needsAttention
                  ? "Removed items are recoverable. Expand an app below to see which items were left in place and why."
                  : "The apps and their included related files are now in Quarantine. You can restore them together if you change your mind.")
-                .font(.system(size: 15)).multilineTextAlignment(.center)
+                .zoomSystemFont(size: 15).multilineTextAlignment(.center)
         } else if session.event.phase == .permission {
             Label("Approve the macOS administrator prompt to continue. Canceling leaves this app and its related files in place.", systemImage: "lock.shield")
-                .font(.system(size: 14)).multilineTextAlignment(.center)
+                .zoomSystemFont(size: 14).multilineTextAlignment(.center)
         } else if let path = session.event.path {
             VStack(spacing: 5) {
                 Text(session.event.phase == .recording ? "Recording the outcome" : "Moving to Quarantine")
-                    .font(.system(size: 14, weight: .medium))
+                    .zoomSystemFont(size: 14, weight: .medium)
                 Text(URL(fileURLWithPath: path).homeAbbreviatedPath)
-                    .font(.system(size: 12, design: .monospaced))
+                    .zoomSystemFont(size: 12, design: .monospaced)
                     .foregroundStyle(style.secondaryText).lineLimit(2).textSelection(.enabled)
             }
         } else {
             Text("Apps move first, followed by the related files you included. Recovery details are saved after every item.")
-                .font(.system(size: 14)).multilineTextAlignment(.center)
+                .zoomSystemFont(size: 14).multilineTextAlignment(.center)
         }
     }
 
     private func metric(_ title: String, value: String) -> some View {
         VStack(spacing: 4) {
-            Text(value).font(.system(size: 24, weight: .bold)).monospacedDigit()
-            Text(title).font(.system(size: 13)).foregroundStyle(style.secondaryText)
+            Text(value).zoomSystemFont(size: 24, weight: .bold).monospacedDigit()
+            Text(title).zoomSystemFont(size: 13).foregroundStyle(style.secondaryText)
         }
     }
 
@@ -169,9 +169,9 @@ struct UninstallActivityView: View {
                                 .opacity(session.outcomes[app.id] == true ? 0.55 : 1)
                         }
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(app.name).font(.system(size: 15, weight: .semibold))
+                            Text(app.name).zoomSystemFont(size: 15, weight: .semibold)
                             Text("\(completed) of \(paths.count) items checked · \(app.leftovers.count) related")
-                                .font(.system(size: 13)).foregroundStyle(style.secondaryText)
+                                .zoomSystemFont(size: 13).foregroundStyle(style.secondaryText)
                         }
                         Spacer()
                         if failed {
@@ -184,7 +184,7 @@ struct UninstallActivityView: View {
                         } else { Text(session.isFinished ? "Not finished" : "Waiting").foregroundStyle(style.secondaryText) }
                         Image(systemName: expanded ? "chevron.up" : "chevron.down")
                     }
-                    .font(.system(size: 13, weight: .medium))
+                    .zoomSystemFont(size: 13, weight: .medium)
                     .contentShape(Rectangle()).frame(minHeight: 48)
                 }
                 .buttonStyle(.plain)
@@ -209,15 +209,15 @@ struct UninstallActivityView: View {
                 .frame(width: 20).padding(.top, 2)
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
-                    Text(name).font(.system(size: 14, weight: .medium))
+                    Text(name).zoomSystemFont(size: 14, weight: .medium)
                     Spacer()
-                    Text(size.sizeDescription).font(.system(size: 13)).foregroundStyle(style.secondaryText)
+                    Text(size.sizeDescription).zoomSystemFont(size: 13).foregroundStyle(style.secondaryText)
                 }
                 Text(URL(fileURLWithPath: path).homeAbbreviatedPath)
-                    .font(.system(size: 12, design: .monospaced)).foregroundStyle(style.secondaryText)
+                    .zoomSystemFont(size: 12, design: .monospaced).foregroundStyle(style.secondaryText)
                     .textSelection(.enabled)
                 if let message = session.messages[path] {
-                    Text(message).font(.system(size: 13)).foregroundStyle(style.negative).textSelection(.enabled)
+                    Text(message).zoomSystemFont(size: 13).foregroundStyle(style.negative).textSelection(.enabled)
                 }
                 if session.isFinished && session.outcomes[path] == false {
                     Button("Show in Finder") { NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: "") }
@@ -262,7 +262,7 @@ private struct UninstallTransferView: View {
                         ForEach(0..<3) { index in
                             let position = (phase + Double(index) / 3).truncatingRemainder(dividingBy: 1)
                             Image(systemName: "doc.fill")
-                                .font(.system(size: 20)).foregroundStyle(style.accent)
+                                .zoomSystemFont(size: 20).foregroundStyle(style.accent)
                                 .offset(x: (position - 0.5) * 130, y: -8 * sin(position * .pi))
                                 .opacity(animated ? sin(position * .pi) : 0.5)
                         }
@@ -275,7 +275,7 @@ private struct UninstallTransferView: View {
                         .rotationEffect(.degrees(-90))
                     Image(systemName: session.isFinished ? (session.needsAttention ? "exclamationmark" : "checkmark")
                           : session.event.phase == .permission ? "lock.shield" : "archivebox")
-                        .font(.system(size: 38, weight: .medium))
+                        .zoomSystemFont(size: 38, weight: .medium)
                         .foregroundStyle(session.isFinished && session.needsAttention ? style.caution : style.accent)
                         .id(session.isFinished)
                         .transition(.scale.combined(with: .opacity))

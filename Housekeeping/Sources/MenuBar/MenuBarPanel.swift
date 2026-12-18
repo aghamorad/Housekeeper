@@ -214,21 +214,21 @@ struct MenuBarPanel: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("HOUSEKEEPER")
-                    .font(.system(size: 10.5, weight: .bold))
+                    .zoomSystemFont(size: 10.5, weight: .bold)
                     .tracking(1.1)
                     .foregroundStyle(HousekeepingInk.secondaryText)
 
                 if snapshot.isMeasuring {
                     Text("Measuring the house…")
-                        .font(.system(size: 14, weight: .semibold))
+                        .zoomSystemFont(size: 14, weight: .semibold)
                         .foregroundStyle(HousekeepingInk.text)
                 } else {
                     Text(verdictTitle)
-                        .font(.system(size: 15, weight: .bold))
+                        .zoomSystemFont(size: 15, weight: .bold)
                         .foregroundStyle(scoreColor)
 
                     Text(verdictSubtitle)
-                        .font(.system(size: 11))
+                        .zoomSystemFont(size: 11)
                         .foregroundStyle(HousekeepingInk.secondaryText)
                         .lineLimit(1)
                 }
@@ -298,11 +298,11 @@ struct MenuBarPanel: View {
                 .rotationEffect(.degrees(-90))
             if vitals.healthAlert != nil {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 15, weight: .bold))
+                    .zoomSystemFont(size: 15, weight: .bold)
                     .foregroundStyle(scoreColor)
             } else {
                 Text("\(snapshot.healthScore)")
-                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                    .zoomSystemFont(size: 13, weight: .bold, design: .monospaced)
                     .foregroundStyle(HousekeepingInk.text)
                     .monospacedDigit()
             }
@@ -317,11 +317,11 @@ struct MenuBarPanel: View {
         HStack(spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "laptopcomputer")
-                    .font(.system(size: 11))
+                    .zoomSystemFont(size: 11)
                     .foregroundStyle(HousekeepingInk.secondaryText)
 
                 Text(specsText)
-                    .font(.system(size: 11, weight: .medium))
+                    .zoomSystemFont(size: 11, weight: .medium)
                     .foregroundStyle(HousekeepingInk.secondaryText)
                     .lineLimit(1)
             }
@@ -341,9 +341,9 @@ struct MenuBarPanel: View {
                 }
                 HStack(spacing: 4) {
                     Image(systemName: "thermometer.medium")
-                        .font(.system(size: 10))
+                        .zoomSystemFont(size: 10)
                     Text(thermalSuffix.map { "\(Int(temp.rounded()))°C · \($0)" } ?? "\(Int(temp.rounded()))°C")
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .zoomSystemFont(size: 11, weight: .semibold, design: .rounded)
                         .monospacedDigit()
                 }
                 .foregroundStyle(pillColor)
@@ -409,9 +409,9 @@ struct MenuBarPanel: View {
             } label: {
                 HStack(spacing: 5) {
                     Text(showAdvancedSensors ? "Hide Network & Graphics" : "Network & Graphics")
-                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .zoomSystemFont(size: 10.5, weight: .semibold, design: .rounded)
                     Image(systemName: showAdvancedSensors ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 8.5, weight: .bold))
+                        .zoomSystemFont(size: 8.5, weight: .bold)
                 }
                 .foregroundStyle(HousekeepingInk.text.opacity(0.86))
                 .padding(.horizontal, 12)
@@ -455,7 +455,7 @@ struct MenuBarPanel: View {
             card()
                 .overlay(alignment: .topTrailing) {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 8.5, weight: .bold))
+                        .zoomSystemFont(size: 8.5, weight: .bold)
                         .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.55))
                         .padding(8)
                 }
@@ -487,7 +487,7 @@ struct MenuBarPanel: View {
                 reading(VitalsFormat.percent(snapshot.cpu))
                 Spacer(minLength: 2)
                 Text("\(snapshot.coreCount) cores")
-                    .font(.system(size: 10.5, design: .monospaced))
+                    .zoomSystemFont(size: 10.5, design: .monospaced)
                     .foregroundStyle(HousekeepingInk.secondaryText)
             }
             MeterBar(
@@ -503,7 +503,7 @@ struct MenuBarPanel: View {
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 reading(VitalsFormat.gigabytesNumber(snapshot.memoryUsed))
                 Text("of \(VitalsFormat.gigabytes(snapshot.memoryTotal))")
-                    .font(.system(size: 10, design: .monospaced))
+                    .zoomSystemFont(size: 10, design: .monospaced)
                     .foregroundStyle(HousekeepingInk.secondaryText)
                 Spacer(minLength: 2)
 
@@ -511,7 +511,7 @@ struct MenuBarPanel: View {
                     _ = vitals.freeRAM()
                 } label: {
                     Text("Free")
-                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                        .zoomSystemFont(size: 9.5, weight: .bold, design: .monospaced)
                         .foregroundStyle(HousekeepingInk.positive)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2.5)
@@ -561,7 +561,7 @@ struct MenuBarPanel: View {
                 Spacer(minLength: 2)
                 if let fan = snapshot.fanRPM, fan > 0 {
                     Text("\(Int(fan.rounded())) RPM")
-                        .font(.system(size: 10.5, design: .monospaced))
+                        .zoomSystemFont(size: 10.5, design: .monospaced)
                         .foregroundStyle(HousekeepingInk.secondaryText)
                 }
             }
@@ -579,7 +579,7 @@ struct MenuBarPanel: View {
                 reading(VitalsFormat.percent(snapshot.diskFraction))
                 Spacer(minLength: 2)
                 Text("\(VitalsFormat.gigabytes(snapshot.diskFree)) free")
-                    .font(.system(size: 10.5, design: .monospaced))
+                    .zoomSystemFont(size: 10.5, design: .monospaced)
                     .foregroundStyle(HousekeepingInk.secondaryText)
                     .lineLimit(1)
             }
@@ -603,7 +603,7 @@ struct MenuBarPanel: View {
                 Label(VitalsFormat.rate(snapshot.upPerSecond), systemImage: "arrow.up")
                 Spacer(minLength: 0)
             }
-            .font(.system(size: 10, weight: .medium, design: .monospaced))
+            .zoomSystemFont(size: 10, weight: .medium, design: .monospaced)
             .foregroundStyle(HousekeepingInk.text)
             .lineLimit(1)
 
@@ -629,7 +629,7 @@ struct MenuBarPanel: View {
                 reading("\(battery.percent)%")
                 Spacer(minLength: 2)
                 Text(batteryNote(battery))
-                    .font(.system(size: 10.5, design: .monospaced))
+                    .zoomSystemFont(size: 10.5, design: .monospaced)
                     .foregroundStyle(HousekeepingInk.secondaryText)
                     .lineLimit(1)
             }
@@ -666,9 +666,9 @@ struct MenuBarPanel: View {
                     } label: {
                         HStack(spacing: 3) {
                             Text(isTopConsumersExpanded ? "Less" : "All (\(processes.count))")
-                                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                .zoomSystemFont(size: 10, weight: .semibold, design: .rounded)
                             Image(systemName: isTopConsumersExpanded ? "chevron.up" : "chevron.down")
-                                .font(.system(size: 8, weight: .bold))
+                                .zoomSystemFont(size: 8, weight: .bold)
                         }
                         .foregroundStyle(HousekeepingInk.redLifted)
                         .padding(.horizontal, 9)
@@ -686,7 +686,7 @@ struct MenuBarPanel: View {
                             selectedConsumerTab = tab
                         } label: {
                             Text(tab.rawValue)
-                                .font(.system(size: 10.5, weight: selectedConsumerTab == tab ? .semibold : .medium, design: .rounded))
+                                .zoomSystemFont(size: 10.5, weight: selectedConsumerTab == tab ? .semibold : .medium, design: .rounded)
                                 .foregroundStyle(selectedConsumerTab == tab ? HousekeepingInk.text : HousekeepingInk.secondaryText.opacity(0.8))
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 3.5)
@@ -706,7 +706,7 @@ struct MenuBarPanel: View {
 
             if processes.isEmpty {
                 Text("watching…")
-                    .font(.system(size: 11, design: .monospaced))
+                    .zoomSystemFont(size: 11, design: .monospaced)
                     .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.6))
                     .padding(.vertical, 8)
             } else {
@@ -761,13 +761,13 @@ struct MenuBarPanel: View {
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(knowledge.displayName)
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .zoomSystemFont(size: 12.5, weight: .semibold)
                         .foregroundStyle(HousekeepingInk.text)
                         .lineLimit(1)
                         .truncationMode(.tail)
 
                     Text(process.memberCount > 1 ? "\(knowledge.category) · \(process.memberCount) processes" : knowledge.category)
-                        .font(.system(size: 10))
+                        .zoomSystemFont(size: 10)
                         .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.85))
                         .lineLimit(1)
                 }
@@ -780,7 +780,7 @@ struct MenuBarPanel: View {
             Spacer(minLength: 4)
 
             Text(value)
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .zoomSystemFont(size: 12, weight: .semibold, design: .rounded)
                 .foregroundStyle(HousekeepingInk.secondaryText)
                 .monospacedDigit()
 
@@ -789,7 +789,7 @@ struct MenuBarPanel: View {
                 performStop(.quit, process)
             } label: {
                 Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 14))
+                    .zoomSystemFont(size: 14)
                     .foregroundStyle(HousekeepingInk.negative.opacity(0.75))
                     .frame(width: 22, height: 22)
             }
@@ -801,7 +801,7 @@ struct MenuBarPanel: View {
                 show(process)
             } label: {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .bold))
+                    .zoomSystemFont(size: 9, weight: .bold)
                     .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.4))
             }
             .buttonStyle(.plain)
@@ -879,9 +879,9 @@ struct MenuBarPanel: View {
             Button(action: leaveDetail) {
                 HStack(spacing: 3) {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 10, weight: .bold))
+                        .zoomSystemFont(size: 10, weight: .bold)
                     Text("Back")
-                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                        .zoomSystemFont(size: 11.5, weight: .semibold, design: .monospaced)
                 }
                 .foregroundStyle(HousekeepingInk.redLifted)
                 .contentShape(Rectangle())
@@ -892,7 +892,7 @@ struct MenuBarPanel: View {
             Spacer(minLength: 6)
 
             Text(title.uppercased())
-                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                .zoomSystemFont(size: 10.5, weight: .bold, design: .monospaced)
                 .tracking(1.2)
                 .foregroundStyle(HousekeepingInk.secondaryText)
                 .lineLimit(1)
@@ -904,7 +904,7 @@ struct MenuBarPanel: View {
 
     private func bodyText(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 11.5))
+            .zoomSystemFont(size: 11.5)
             .foregroundStyle(HousekeepingInk.secondaryText)
             .lineSpacing(2.5)
             .fixedSize(horizontal: false, vertical: true)
@@ -934,7 +934,7 @@ struct MenuBarPanel: View {
                     reading(VitalsFormat.percent(snapshot.cpu))
                     Spacer(minLength: 2)
                     Text("\(snapshot.coreCount) cores · \(VitalsFormat.share(snapshot.cpu * Double(snapshot.coreCount))) of chip")
-                        .font(.system(size: 10.5, design: .monospaced))
+                        .zoomSystemFont(size: 10.5, design: .monospaced)
                         .foregroundStyle(HousekeepingInk.secondaryText)
                 }
                 Sparkline(values: snapshot.cpuHistory, color: HousekeepingInk.redLifted)
@@ -944,11 +944,11 @@ struct MenuBarPanel: View {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     reading(VitalsFormat.gigabytesNumber(snapshot.memoryUsed))
                     Text("of \(VitalsFormat.gigabytes(snapshot.memoryTotal)) in use")
-                        .font(.system(size: 10.5, design: .monospaced))
+                        .zoomSystemFont(size: 10.5, design: .monospaced)
                         .foregroundStyle(HousekeepingInk.secondaryText)
                     Spacer(minLength: 2)
                     Text(snapshot.memoryBreakdown.pressure.label)
-                        .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                        .zoomSystemFont(size: 9.5, weight: .bold, design: .rounded)
                         .foregroundStyle(pressureColor(snapshot.memoryBreakdown.pressure))
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
@@ -962,7 +962,7 @@ struct MenuBarPanel: View {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     reading(VitalsFormat.percent(snapshot.diskFraction))
                     Text("\(VitalsFormat.gigabytes(snapshot.diskFree)) free of \(VitalsFormat.gigabytes(snapshot.diskTotal))")
-                        .font(.system(size: 10.5, design: .monospaced))
+                        .zoomSystemFont(size: 10.5, design: .monospaced)
                         .foregroundStyle(HousekeepingInk.secondaryText)
                     Spacer(minLength: 2)
                 }
@@ -974,7 +974,7 @@ struct MenuBarPanel: View {
                     Label(VitalsFormat.rate(snapshot.upPerSecond), systemImage: "arrow.up")
                     Spacer(minLength: 0)
                 }
-                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                .zoomSystemFont(size: 12, weight: .semibold, design: .monospaced)
                 .foregroundStyle(HousekeepingInk.text)
                 Sparkline(values: snapshot.networkHistory, color: HousekeepingInk.positive)
                     .frame(height: 32)
@@ -986,7 +986,7 @@ struct MenuBarPanel: View {
                         Spacer(minLength: 2)
                     } else {
                         Text("Not reported")
-                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                            .zoomSystemFont(size: 12, weight: .semibold, design: .monospaced)
                             .foregroundStyle(HousekeepingInk.secondaryText)
                         Spacer(minLength: 2)
                     }
@@ -998,7 +998,7 @@ struct MenuBarPanel: View {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         reading("\(battery.percent)%")
                         Text(batteryNote(battery))
-                            .font(.system(size: 10.5, design: .monospaced))
+                            .zoomSystemFont(size: 10.5, design: .monospaced)
                             .foregroundStyle(HousekeepingInk.secondaryText)
                         Spacer(minLength: 2)
                     }
@@ -1008,7 +1008,7 @@ struct MenuBarPanel: View {
                     )
                 } else {
                     Text("This Mac did not report a battery.")
-                        .font(.system(size: 10.5, design: .monospaced))
+                        .zoomSystemFont(size: 10.5, design: .monospaced)
                         .foregroundStyle(HousekeepingInk.secondaryText)
                 }
             }
@@ -1019,16 +1019,16 @@ struct MenuBarPanel: View {
     private func sleepBlockerBanner(_ blocker: SleepBlocker) -> some View {
         HStack(spacing: 7) {
             Image(systemName: "moon.zzz.fill")
-                .font(.system(size: 11))
+                .zoomSystemFont(size: 11)
                 .foregroundStyle(HousekeepingInk.caution)
             Text("Keeping Mac awake: \(blocker.processName)")
-                .font(.system(size: 11, weight: .medium, design: .rounded))
+                .zoomSystemFont(size: 11, weight: .medium, design: .rounded)
                 .foregroundStyle(HousekeepingInk.text)
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 4)
             Text("Active")
-                .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                .zoomSystemFont(size: 9.5, weight: .semibold, design: .rounded)
                 .foregroundStyle(HousekeepingInk.caution)
         }
         .padding(.horizontal, 12)
@@ -1058,15 +1058,15 @@ struct MenuBarPanel: View {
                 .fill(color)
                 .frame(width: 6, height: 6)
             Text(title)
-                .font(.system(size: 10.5, weight: .semibold))
+                .zoomSystemFont(size: 10.5, weight: .semibold)
                 .foregroundStyle(HousekeepingInk.text)
             Text(note)
-                .font(.system(size: 9.5))
+                .zoomSystemFont(size: 9.5)
                 .foregroundStyle(HousekeepingInk.secondaryText)
                 .lineLimit(1)
             Spacer(minLength: 4)
             Text(VitalsFormat.gigabytes(bytes))
-                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                .zoomSystemFont(size: 10.5, weight: .semibold, design: .monospaced)
                 .monospacedDigit()
                 .foregroundStyle(HousekeepingInk.text)
         }
@@ -1107,9 +1107,9 @@ struct MenuBarPanel: View {
                                 } label: {
                                     HStack(spacing: 4) {
                                         Text(isProcessorExpanded ? "Compact" : "Expand All (\(snapshot.processes.count))")
-                                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                            .zoomSystemFont(size: 10, weight: .bold, design: .monospaced)
                                         Image(systemName: isProcessorExpanded ? "chevron.up" : "chevron.down")
-                                            .font(.system(size: 8.5, weight: .bold))
+                                            .zoomSystemFont(size: 8.5, weight: .bold)
                                     }
                                     .foregroundStyle(HousekeepingInk.redLifted)
                                     .padding(.horizontal, 7)
@@ -1152,7 +1152,7 @@ struct MenuBarPanel: View {
 
                 if snapshot.memoryTotal > 0 {
                     Text("Your apps: \(VitalsFormat.gigabytes(snapshot.measuredAppsMemoryTotal)) · macOS, kernel & root GPU: \(VitalsFormat.gigabytes(snapshot.otherSystemMemory))")
-                        .font(.system(size: 10, design: .monospaced))
+                        .zoomSystemFont(size: 10, design: .monospaced)
                         .foregroundStyle(HousekeepingInk.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1170,9 +1170,9 @@ struct MenuBarPanel: View {
                                 } label: {
                                     HStack(spacing: 4) {
                                         Text(isMemoryExpanded ? "Compact" : "Expand All (\(snapshot.memoryHogs.count))")
-                                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                            .zoomSystemFont(size: 10, weight: .bold, design: .monospaced)
                                         Image(systemName: isMemoryExpanded ? "chevron.up" : "chevron.down")
-                                            .font(.system(size: 8.5, weight: .bold))
+                                            .zoomSystemFont(size: 8.5, weight: .bold)
                                     }
                                     .foregroundStyle(HousekeepingInk.redLifted)
                                     .padding(.horizontal, 7)
@@ -1236,7 +1236,7 @@ struct MenuBarPanel: View {
             VStack(alignment: .leading, spacing: 10) {
                 if let ejectNote = vitals.ejectMessage {
                     Text(ejectNote)
-                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                        .zoomSystemFont(size: 10.5, weight: .medium, design: .rounded)
                         .foregroundStyle(HousekeepingInk.text)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
@@ -1250,15 +1250,15 @@ struct MenuBarPanel: View {
                         ForEach(snapshot.externalVolumes) { volume in
                             HStack(spacing: 8) {
                                 Image(systemName: "externaldrive.fill")
-                                    .font(.system(size: 12))
+                                    .zoomSystemFont(size: 12)
                                     .foregroundStyle(HousekeepingInk.secondaryText)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(volume.name)
-                                        .font(.system(size: 12, weight: .semibold))
+                                        .zoomSystemFont(size: 12, weight: .semibold)
                                         .foregroundStyle(HousekeepingInk.text)
                                         .lineLimit(1)
                                     Text("\(VitalsFormat.gigabytes(volume.freeBytes)) free of \(VitalsFormat.gigabytes(volume.totalBytes))")
-                                        .font(.system(size: 10, design: .monospaced))
+                                        .zoomSystemFont(size: 10, design: .monospaced)
                                         .foregroundStyle(HousekeepingInk.secondaryText)
                                 }
                                 Spacer(minLength: 4)
@@ -1267,9 +1267,9 @@ struct MenuBarPanel: View {
                                 } label: {
                                     HStack(spacing: 3) {
                                         Image(systemName: "eject.fill")
-                                            .font(.system(size: 8.5))
+                                            .zoomSystemFont(size: 8.5)
                                         Text("Eject")
-                                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                            .zoomSystemFont(size: 10, weight: .semibold, design: .rounded)
                                     }
                                     .foregroundStyle(HousekeepingInk.text)
                                     .padding(.horizontal, 9)
@@ -1291,22 +1291,22 @@ struct MenuBarPanel: View {
                         ForEach(driveHealth.drives) { drive in
                             HStack(spacing: 8) {
                                 Image(systemName: drive.isInternal ? "internaldrive.fill" : "externaldrive.fill")
-                                    .font(.system(size: 11.5))
+                                    .zoomSystemFont(size: 11.5)
                                     .foregroundStyle(drive.overallStatus == .verified ? HousekeepingInk.positive : HousekeepingInk.caution)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(drive.displayName)
-                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .zoomSystemFont(size: 11.5, weight: .semibold)
                                         .foregroundStyle(HousekeepingInk.text)
                                         .lineLimit(1)
                                     Text(drive.plainSummary)
-                                        .font(.system(size: 10))
+                                        .zoomSystemFont(size: 10)
                                         .foregroundStyle(HousekeepingInk.secondaryText)
                                         .lineLimit(2)
                                 }
                                 Spacer(minLength: 4)
                                 if let temp = drive.smart?.temperatureCelsius {
                                     Text("\(temp)°C")
-                                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                        .zoomSystemFont(size: 10.5, weight: .semibold, design: .rounded)
                                         .monospacedDigit()
                                         .foregroundStyle(HousekeepingInk.text)
                                         .padding(.horizontal, 7)
@@ -1353,13 +1353,13 @@ struct MenuBarPanel: View {
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(knowledge.displayName)
-                        .font(.system(size: 12, weight: .semibold))
+                        .zoomSystemFont(size: 12, weight: .semibold)
                         .foregroundStyle(HousekeepingInk.text)
                         .lineLimit(1)
                         .truncationMode(.tail)
 
                     Text(process.memberCount > 1 ? "\(knowledge.category) · \(process.memberCount) processes" : knowledge.category)
-                        .font(.system(size: 9.5))
+                        .zoomSystemFont(size: 9.5)
                         .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.85))
                         .lineLimit(1)
                 }
@@ -1371,7 +1371,7 @@ struct MenuBarPanel: View {
             Spacer(minLength: 4)
 
             Text(value)
-                .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                .zoomSystemFont(size: 11.5, weight: .bold, design: .monospaced)
                 .foregroundStyle(HousekeepingInk.secondaryText)
                 .monospacedDigit()
 
@@ -1379,7 +1379,7 @@ struct MenuBarPanel: View {
                 performStop(.quit, process)
             } label: {
                 Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 13.5))
+                    .zoomSystemFont(size: 13.5)
                     .foregroundStyle(HousekeepingInk.negative.opacity(0.8))
                     .frame(width: 20, height: 20)
             }
@@ -1391,7 +1391,7 @@ struct MenuBarPanel: View {
                 show(process)
             } label: {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 8.5, weight: .bold))
+                    .zoomSystemFont(size: 8.5, weight: .bold)
                     .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.45))
             }
             .buttonStyle(.plain)
@@ -1467,13 +1467,13 @@ struct MenuBarPanel: View {
                 HStack(spacing: 8) {
                     ProcessIconView(pid: process.id, name: process.name, size: 22)
                     Text(knowledge.displayName)
-                        .font(.system(size: 15, weight: .semibold))
+                        .zoomSystemFont(size: 15, weight: .semibold)
                         .foregroundStyle(HousekeepingInk.text)
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Spacer(minLength: 4)
                     Text(knowledge.category)
-                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                        .zoomSystemFont(size: 9.5, weight: .medium, design: .monospaced)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2.5)
                         .background(
@@ -1484,22 +1484,22 @@ struct MenuBarPanel: View {
 
                 if knowledge.displayName != process.name {
                     Text(process.name)
-                        .font(.system(size: 10.5, design: .monospaced))
+                        .zoomSystemFont(size: 10.5, design: .monospaced)
                         .foregroundStyle(HousekeepingInk.secondaryText)
                 }
 
                 HStack(spacing: 12) {
                     reading(VitalsFormat.share(process.cpu))
                     Text("of one core")
-                        .font(.system(size: 10.5, design: .monospaced))
+                        .zoomSystemFont(size: 10.5, design: .monospaced)
                         .foregroundStyle(HousekeepingInk.secondaryText)
                     Spacer(minLength: 2)
                     Text(VitalsFormat.megabytes(process.memory))
-                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                        .zoomSystemFont(size: 13, weight: .semibold, design: .monospaced)
                         .foregroundStyle(HousekeepingInk.text)
                         .monospacedDigit()
                     Text("held")
-                        .font(.system(size: 10.5, design: .monospaced))
+                        .zoomSystemFont(size: 10.5, design: .monospaced)
                         .foregroundStyle(HousekeepingInk.secondaryText)
                 }
             }
@@ -1510,17 +1510,17 @@ struct MenuBarPanel: View {
                 if let parent = knowledge.parentApp {
                     HStack(spacing: 5) {
                         Image(systemName: "link")
-                            .font(.system(size: 9.5, weight: .bold))
+                            .zoomSystemFont(size: 9.5, weight: .bold)
                             .foregroundStyle(HousekeepingInk.redLifted)
                         Text("Connected to:")
-                            .font(.system(size: 9.5, weight: .medium))
+                            .zoomSystemFont(size: 9.5, weight: .medium)
                             .foregroundStyle(HousekeepingInk.secondaryText)
                         Text(parent)
-                            .font(.system(size: 9.5, weight: .semibold))
+                            .zoomSystemFont(size: 9.5, weight: .semibold)
                             .foregroundStyle(HousekeepingInk.text)
                         if let ppid = knowledge.parentPid {
                             Text("(PID \(ppid))")
-                                .font(.system(size: 8.5, design: .monospaced))
+                                .zoomSystemFont(size: 8.5, design: .monospaced)
                                 .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.8))
                         }
                     }
@@ -1529,13 +1529,13 @@ struct MenuBarPanel: View {
                 if let work = knowledge.workingOn {
                     HStack(spacing: 5) {
                         Image(systemName: "hammer.fill")
-                            .font(.system(size: 9))
+                            .zoomSystemFont(size: 9)
                             .foregroundStyle(HousekeepingInk.redLifted)
                         Text("Active workload:")
-                            .font(.system(size: 9.5, weight: .medium))
+                            .zoomSystemFont(size: 9.5, weight: .medium)
                             .foregroundStyle(HousekeepingInk.secondaryText)
                         Text(work)
-                            .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                            .zoomSystemFont(size: 9, weight: .semibold, design: .monospaced)
                             .foregroundStyle(HousekeepingInk.text)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -1543,7 +1543,7 @@ struct MenuBarPanel: View {
                 }
 
                 Text(knowledge.summary)
-                    .font(.system(size: 9.5))
+                    .zoomSystemFont(size: 9.5)
                     .foregroundStyle(HousekeepingInk.text.opacity(0.9))
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -1553,7 +1553,7 @@ struct MenuBarPanel: View {
                         .frame(width: 6, height: 6)
                         .padding(.top, 4)
                     Text(knowledge.safetyAdvice)
-                        .font(.system(size: 9))
+                        .zoomSystemFont(size: 9)
                         .foregroundStyle(HousekeepingInk.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1576,7 +1576,7 @@ struct MenuBarPanel: View {
 
             if let stopNote {
                 Text(stopNote)
-                    .font(.system(size: 10, design: .monospaced))
+                    .zoomSystemFont(size: 10, design: .monospaced)
                     .foregroundStyle(stopNoteIsProblem ? HousekeepingInk.negative : HousekeepingInk.positive)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 16)
@@ -1589,7 +1589,7 @@ struct MenuBarPanel: View {
                     HStack(spacing: 8) {
                         if knowledge.safetyLevel == .systemProtected {
                             Text("System Protected Process")
-                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                .zoomSystemFont(size: 10.5, weight: .semibold, design: .monospaced)
                                 .foregroundStyle(HousekeepingInk.caution)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 6)
@@ -1626,14 +1626,14 @@ struct MenuBarPanel: View {
             Text(kind == .quit
                  ? "Ask \(process.name) to quit?"
                  : "Force \(process.name) to quit?")
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .zoomSystemFont(size: 10, weight: .semibold, design: .monospaced)
                 .foregroundStyle(HousekeepingInk.text)
                 .lineLimit(2)
 
             Text(kind == .quit
                  ? "It will be asked to save and close. A process that cannot close on its own may stay open."
                  : "It will not be asked to save. Anything unsaved in it is lost.")
-                .font(.system(size: 9.5))
+                .zoomSystemFont(size: 9.5)
                 .foregroundStyle(HousekeepingInk.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -1683,12 +1683,12 @@ struct MenuBarPanel: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text("\(candidate.name) was blocked by macOS")
-                            .font(.custom("Avenir Next", size: 13).weight(.semibold))
+                            .zoomCustomFont("Avenir Next", size: 13, weight: .semibold)
                             .foregroundStyle(HousekeepingInk.text)
                             .lineLimit(1)
                     }
                     Text("macOS holds newly downloaded apps in \(candidate.folderLabel). Click Approve & Open to clear only its download flag and launch it—your Gatekeeper settings stay protected.")
-                        .font(.system(size: 11))
+                        .zoomSystemFont(size: 11)
                         .foregroundStyle(HousekeepingInk.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1699,7 +1699,7 @@ struct MenuBarPanel: View {
                     blockedWatcher.dismissPending()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .bold))
+                        .zoomSystemFont(size: 10, weight: .bold)
                         .foregroundStyle(HousekeepingInk.secondaryText)
                         .padding(5)
                 }
@@ -1710,7 +1710,7 @@ struct MenuBarPanel: View {
 
             if let msg = blockedWatcher.actionMessage {
                 Text(msg)
-                    .font(.system(size: 10.5))
+                    .zoomSystemFont(size: 10.5)
                     .foregroundStyle(HousekeepingInk.caution)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -1759,9 +1759,9 @@ struct MenuBarPanel: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: icon)
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .zoomSystemFont(size: 11.5, weight: .semibold)
                 Text(title)
-                    .font(.custom("Avenir Next", size: 12).weight(.semibold))
+                    .zoomCustomFont("Avenir Next", size: 12, weight: .semibold)
                     .lineLimit(1)
             }
             .foregroundStyle(primary ? Color.white : HousekeepingInk.text)
@@ -1808,10 +1808,10 @@ struct MenuBarPanel: View {
             if let note = vitals.ramPurgeMessage {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 11))
+                        .zoomSystemFont(size: 11)
                         .foregroundStyle(HousekeepingInk.positive)
                     Text(note)
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .zoomSystemFont(size: 10, weight: .bold, design: .monospaced)
                         .foregroundStyle(HousekeepingInk.text)
                 }
                 .padding(.vertical, 4)
@@ -1840,7 +1840,7 @@ struct MenuBarPanel: View {
                 ))
                 .toggleStyle(.switch)
                 .controlSize(.mini)
-                .font(.system(size: 11, weight: .medium, design: .rounded))
+                .zoomSystemFont(size: 11, weight: .medium, design: .rounded)
                 .foregroundStyle(HousekeepingInk.text.opacity(0.85))
                 .focusable(false)
 
@@ -1851,9 +1851,9 @@ struct MenuBarPanel: View {
                 } label: {
                     HStack(spacing: 3) {
                         Image(systemName: "arrow.triangle.2.circlepath")
-                            .font(.system(size: 9.5))
+                            .zoomSystemFont(size: 9.5)
                         Text("Updates")
-                            .font(.system(size: 11, weight: .medium, design: .rounded))
+                            .zoomSystemFont(size: 11, weight: .medium, design: .rounded)
                     }
                     .foregroundStyle(HousekeepingInk.text.opacity(0.88))
                 }
@@ -1866,7 +1866,7 @@ struct MenuBarPanel: View {
 
                 Button("Quit") { onQuit() }
                     .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .zoomSystemFont(size: 11, weight: .semibold, design: .rounded)
                     .foregroundStyle(HousekeepingInk.redLifted)
                     .focusable(false)
                     .help("Quit Housekeeping. The octopus leaves the menu bar.")
@@ -1890,11 +1890,11 @@ struct MenuBarPanel: View {
             if loginItem.needsApproval {
                 HStack(spacing: 4) {
                     Text("macOS is waiting for you to allow it.")
-                        .font(.system(size: 10.5, design: .rounded))
+                        .zoomSystemFont(size: 10.5, design: .rounded)
                         .foregroundStyle(HousekeepingInk.caution)
                     Button("Allow…") { loginItem.openSystemSettings() }
                         .buttonStyle(.plain)
-                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .zoomSystemFont(size: 10.5, weight: .semibold, design: .rounded)
                         .foregroundStyle(HousekeepingInk.redLifted)
                         .focusable(false)
                     Spacer(minLength: 0)
@@ -1907,7 +1907,7 @@ struct MenuBarPanel: View {
 
             if let problem = loginItem.problem {
                 Text(problem)
-                    .font(.system(size: 10.5, design: .rounded))
+                    .zoomSystemFont(size: 10.5, design: .rounded)
                     .foregroundStyle(HousekeepingInk.negative)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1931,14 +1931,14 @@ struct MenuBarPanel: View {
 
     private func sectionLabel(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 11, weight: .semibold, design: .rounded))
+            .zoomSystemFont(size: 11, weight: .semibold, design: .rounded)
             .tracking(0.6)
             .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.9))
     }
 
     private func reading(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 22, weight: .bold, design: .rounded))
+            .zoomSystemFont(size: 22, weight: .bold, design: .rounded)
             .foregroundStyle(HousekeepingInk.text)
             .monospacedDigit()
             .lineLimit(1)
@@ -1974,7 +1974,7 @@ struct VitalsCard<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                .zoomSystemFont(size: 10.5, weight: .semibold, design: .rounded)
                 .tracking(0.6)
                 .foregroundStyle(HousekeepingInk.secondaryText)
             content
@@ -2020,13 +2020,13 @@ struct DoorButton: View {
         } label: {
             VStack(spacing: 5) {
                 Image(systemName: icon)
-                    .font(.system(size: 15, weight: .semibold))
+                    .zoomSystemFont(size: 15, weight: .semibold)
                     .symbolRenderingMode(.monochrome)
                     .frame(width: 22, height: 18, alignment: .center)
                     .foregroundStyle(isHovered ? HousekeepingInk.redLifted : HousekeepingInk.text)
                     .scaleEffect(isHovered && !reduceMotion ? 1.10 : 1.0)
                 Text(title)
-                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                    .zoomSystemFont(size: 10.5, weight: .medium, design: .rounded)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                     .foregroundStyle(HousekeepingInk.text)
@@ -2269,7 +2269,7 @@ struct ProcessIconView: View {
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
                     .fill(HousekeepingInk.surfaceRaised)
                 Image(systemName: knowledge.icon.isEmpty ? (isCPU ? "cpu" : "memorychip") : knowledge.icon)
-                    .font(.system(size: size * 0.58, weight: .semibold))
+                    .zoomSystemFont(size: size * 0.58, weight: .semibold)
                     .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.85))
             }
             .frame(width: size, height: size)

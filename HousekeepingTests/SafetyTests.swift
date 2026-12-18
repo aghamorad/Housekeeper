@@ -1760,6 +1760,24 @@ struct SafetyTests {
         try expect(keptID == "com.other.app",
                    "Dock Recents cleanup must keep every other app's tile")
 
+        // Regression guard: ⌘+ / ⌘- used to change a value that no font read.
+        // The zoom steps now have a real scale, clamped at both ends.
+        try expect(TextZoom.scale(for: 0) == 1, "Text zoom at step 0 must be 1.0")
+        try expect(TextZoom.scale(for: 4) > TextZoom.scale(for: 0),
+                   "Bigger text step must produce a larger scale")
+        try expect(TextZoom.scale(for: -2) < TextZoom.scale(for: 0),
+                   "Smaller text step must produce a smaller scale")
+        let zoomSuite = "com.housekeeping.tests.zoom.\(UUID().uuidString)"
+        let zoomDefaults = UserDefaults(suiteName: zoomSuite)!
+        defer { zoomDefaults.removePersistentDomain(forName: zoomSuite) }
+        try expect(TextZoom.step(by: 9, defaults: zoomDefaults) == TextZoom.maximumStep,
+                   "Text zoom must clamp at its maximum step")
+        try expect(TextZoom.step(by: -99, defaults: zoomDefaults) == TextZoom.minimumStep,
+                   "Text zoom must clamp at its minimum step")
+        TextZoom.reset(defaults: zoomDefaults)
+        try expect(zoomDefaults.integer(forKey: TextZoom.defaultsKey) == 0,
+                   "Text zoom reset must return to step 0")
+
         // Regression guards: login/background startup detection & non-trapping SelfUpdate release fallback (failure 006).
         try expect(
             LaunchBehaviorPolicy.parseParentASN(fromLsappinfoOutput: "    parentASN=\"loginwindow\" ASN:0x0-0x2002: ") == "loginwindow",

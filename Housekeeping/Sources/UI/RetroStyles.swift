@@ -231,12 +231,12 @@ struct RetroCheckbox: View {
                 if isChecked {
                     RoundedRectangle(cornerRadius: 1, style: .circular)
                         .fill(RetroColors.darkText).frame(width: 18, height: 18)
-                    Text("✓").font(.system(size: 13, weight: .bold)).foregroundColor(.white)
+                    Text("✓").zoomSystemFont(size: 13, weight: .bold).foregroundColor(.white)
                 } else if isMixed {
                     RoundedRectangle(cornerRadius: 1, style: .circular)
                         .fill(Color.white).frame(width: 18, height: 18)
                         .border(RetroColors.darkText, width: 2)
-                    Text("–").font(.system(size: 13, weight: .bold)).foregroundColor(RetroColors.darkText)
+                    Text("–").zoomSystemFont(size: 13, weight: .bold).foregroundColor(RetroColors.darkText)
                 } else {
                     RoundedRectangle(cornerRadius: 1, style: .circular)
                         .fill(Color.white).frame(width: 18, height: 18)
@@ -312,7 +312,8 @@ struct UIStyle {
     let labelFont: Font
     let pathFont: Font
 
-    static func resolve(_ theme: AppState.Theme) -> UIStyle {
+    static func resolve(_ theme: AppState.Theme, textScale: CGFloat = 1) -> UIStyle {
+        let s = max(0.5, textScale)
         switch theme {
         case .classic9:
             return UIStyle(
@@ -330,11 +331,11 @@ struct UIStyle {
                 positive: Color(red: 22/255, green: 108/255, blue: 54/255),
                 caution: RetroColors.warningText,
                 negative: RetroColors.criticalText,
-                titleFont: Font.system(size: 22, weight: .bold),
-                bodyFont: RetroTypography.bodyFont,
-                smallFont: RetroTypography.smallFont,
-                labelFont: RetroTypography.smallFont.bold(),
-                pathFont: Font.system(size: 11, weight: .regular, design: .monospaced)
+                titleFont: Font.system(size: 22 * s, weight: .bold),
+                bodyFont: Font.system(size: 13 * s),
+                smallFont: Font.system(size: 12 * s),
+                labelFont: Font.system(size: 12 * s).bold(),
+                pathFont: Font.system(size: 11 * s, weight: .regular, design: .monospaced)
             )
         case .liquidGlass:
             return UIStyle(
@@ -352,11 +353,11 @@ struct UIStyle {
                 positive: .green,
                 caution: .orange,
                 negative: .red,
-                titleFont: .custom("Avenir Next", size: 28).weight(.semibold),
-                bodyFont: .custom("Avenir Next", size: 14),
-                smallFont: .custom("Avenir Next", size: 12),
-                labelFont: .custom("Avenir Next", size: 13.5).weight(.semibold),
-                pathFont: .system(size: 11, design: .monospaced)
+                titleFont: .custom("Avenir Next", size: 28 * s).weight(.semibold),
+                bodyFont: .custom("Avenir Next", size: 14 * s),
+                smallFont: .custom("Avenir Next", size: 12 * s),
+                labelFont: .custom("Avenir Next", size: 13.5 * s).weight(.semibold),
+                pathFont: .system(size: 11 * s, design: .monospaced)
             )
         }
     }
@@ -484,7 +485,7 @@ struct ThemeCheckbox: View {
                 Button(action: action) {
                     Image(systemName: isChecked ? "checkmark.square.fill"
                                           : (isMixed ? "minus.square.fill" : "square"))
-                        .font(.system(size: 16, weight: .medium))
+                        .zoomSystemFont(size: 16, weight: .medium)
                         .foregroundStyle(isChecked ? style.accent : (isMixed ? style.accent : style.secondaryText))
                 }
                 .buttonStyle(.plain)

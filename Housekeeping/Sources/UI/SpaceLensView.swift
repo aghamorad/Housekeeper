@@ -266,13 +266,13 @@ struct SpaceLensView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 10) {
                     Image(systemName: "internaldrive.fill")
-                        .font(.system(size: 24))
+                        .zoomSystemFont(size: 24)
                         .foregroundStyle(style.accent)
                     Text("Space Lens & Storage")
-                        .font(style.isRetro ? style.titleFont : .system(size: 28, weight: .bold))
+                        .font(style.isRetro ? style.titleFont : TextZoom.systemFont(size: 28, weight: .bold))
                 }
                 Text("See what is using your Mac's storage — apps, folders, and large files — and clear space safely.")
-                    .font(.system(size: 14))
+                    .zoomSystemFont(size: 14)
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -295,13 +295,13 @@ struct SpaceLensView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
             Text(message)
-                .font(.system(size: 13))
+                .zoomSystemFont(size: 13)
             Spacer()
             Button("Dismiss") {
                 analyzer.trashError = nil
             }
             .buttonStyle(.plain)
-            .font(.system(size: 12, weight: .semibold))
+            .zoomSystemFont(size: 12, weight: .semibold)
             .foregroundStyle(style.accent)
         }
         .padding(12)
@@ -316,14 +316,14 @@ struct SpaceLensView: View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(analyzer.volumeName)
-                        .font(.system(size: 16, weight: .bold))
+                        .zoomSystemFont(size: 16, weight: .bold)
                     Text("\(humanSize(analyzer.usedDiskBytes)) used of \(humanSize(analyzer.totalDiskBytes))")
-                        .font(.system(size: 13))
+                        .zoomSystemFont(size: 13)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
                 Text("\(humanSize(analyzer.freeDiskBytes)) Free")
-                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .zoomSystemFont(size: 20, weight: .bold, design: .rounded)
                     .foregroundStyle(.green)
             }
 
@@ -344,11 +344,11 @@ struct SpaceLensView: View {
 
             HStack {
                 Label("Used (\(Int(analyzer.usedFraction * 100))%)", systemImage: "circle.fill")
-                    .font(.system(size: 11, weight: .semibold))
+                    .zoomSystemFont(size: 11, weight: .semibold)
                     .foregroundStyle(style.accent)
                 Spacer()
                 Label("Available (\(Int((1 - analyzer.usedFraction) * 100))%)", systemImage: "circle.fill")
-                    .font(.system(size: 11, weight: .semibold))
+                    .zoomSystemFont(size: 11, weight: .semibold)
                     .foregroundStyle(.green)
             }
         }
@@ -369,9 +369,9 @@ struct SpaceLensView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: tab.icon)
-                            .font(.system(size: 13))
+                            .zoomSystemFont(size: 13)
                         Text(tab.rawValue)
-                            .font(.system(size: 13, weight: isSelected ? .bold : .medium))
+                            .zoomSystemFont(size: 13, weight: isSelected ? .bold : .medium)
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
@@ -389,17 +389,17 @@ struct SpaceLensView: View {
     private func searchBar(placeholder: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 12))
+                .zoomSystemFont(size: 12)
                 .foregroundStyle(.secondary)
             TextField(placeholder, text: $searchFilter)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
+                .zoomSystemFont(size: 13)
             if !searchFilter.isEmpty {
                 Button {
                     searchFilter = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 12))
+                        .zoomSystemFont(size: 12)
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
@@ -418,7 +418,7 @@ struct SpaceLensView: View {
         VStack(alignment: .leading, spacing: 20) {
             HStack {
                 Text("Storage by Category")
-                    .font(.system(size: 16, weight: .semibold))
+                    .zoomSystemFont(size: 16, weight: .semibold)
                 Spacer()
                 Menu {
                     Picker("Arrange by", selection: $categorySort) {
@@ -431,9 +431,9 @@ struct SpaceLensView: View {
                         Image(systemName: categorySort.systemImage)
                             .foregroundStyle(style.accent)
                         Text(categorySort.rawValue)
-                            .font(.system(size: 11, weight: .medium))
+                            .zoomSystemFont(size: 11, weight: .medium)
                         Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 8))
+                            .zoomSystemFont(size: 8)
                             .foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 8)
@@ -483,13 +483,13 @@ struct SpaceLensView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(title)
-                    .font(.system(size: 14, weight: .bold))
+                    .zoomSystemFont(size: 14, weight: .bold)
                 Spacer()
                 Button(subtitle) {
                     onSeeAll()
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 12, weight: .semibold))
+                .zoomSystemFont(size: 12, weight: .semibold)
                 .foregroundStyle(style.accent)
             }
 
@@ -497,13 +497,13 @@ struct SpaceLensView: View {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text("Scanning…")
-                        .font(.system(size: 12))
+                        .zoomSystemFont(size: 12)
                         .foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 12)
             } else if items.isEmpty {
                 Text("Nothing large found.")
-                    .font(.system(size: 12))
+                    .zoomSystemFont(size: 12)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 12)
             } else {
@@ -524,7 +524,7 @@ struct SpaceLensView: View {
                                     .resizable()
                                     .frame(width: 20, height: 20)
                                 Text(item.name)
-                                    .font(.system(size: 12, weight: .medium))
+                                    .zoomSystemFont(size: 12, weight: .medium)
                                     .foregroundStyle(style.text)
                                     .lineLimit(1)
                                 Spacer()
@@ -532,12 +532,12 @@ struct SpaceLensView: View {
                                     ProgressView().controlSize(.mini)
                                 } else {
                                     Text(item.humanSize)
-                                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                        .zoomSystemFont(size: 12, weight: .semibold, design: .rounded)
                                         .monospacedDigit()
                                         .foregroundStyle(.secondary)
                                 }
                                 Image(systemName: "chevron.right")
-                                    .font(.system(size: 9, weight: .semibold))
+                                    .zoomSystemFont(size: 9, weight: .semibold)
                                     .foregroundStyle(.tertiary)
                             }
                             .padding(.horizontal, 6)
@@ -565,23 +565,23 @@ struct SpaceLensView: View {
                         .fill(catColor(cat.colorName).opacity(0.15))
                         .frame(width: 44, height: 44)
                     Image(systemName: cat.icon)
-                        .font(.system(size: 18))
+                        .zoomSystemFont(size: 18)
                         .foregroundStyle(catColor(cat.colorName))
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(cat.name)
-                        .font(.system(size: 14, weight: .bold))
+                        .zoomSystemFont(size: 14, weight: .bold)
                     if cat.isCalculating && cat.size == 0 {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.mini)
                             Text("Measuring…")
-                                .font(.system(size: 12))
+                                .zoomSystemFont(size: 12)
                                 .foregroundStyle(.secondary)
                         }
                     } else {
                         Text(cat.humanSize)
-                            .font(.system(size: 16, weight: .semibold, design: .rounded))
+                            .zoomSystemFont(size: 16, weight: .semibold, design: .rounded)
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
@@ -590,7 +590,7 @@ struct SpaceLensView: View {
                 Spacer()
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .bold))
+                    .zoomSystemFont(size: 12, weight: .bold)
                     .foregroundStyle(.tertiary)
                     .padding(8)
             }
@@ -661,9 +661,9 @@ struct SpaceLensView: View {
                 Image(systemName: selection.wrappedValue.systemImage)
                     .foregroundStyle(style.accent)
                 Text(selection.wrappedValue.rawValue)
-                    .font(.system(size: 11, weight: .medium))
+                    .zoomSystemFont(size: 11, weight: .medium)
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 8))
+                    .zoomSystemFont(size: 8)
                     .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 8)
@@ -685,9 +685,9 @@ struct SpaceLensView: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Installed Applications")
-                        .font(.system(size: 16, weight: .semibold))
+                        .zoomSystemFont(size: 16, weight: .semibold)
                     Text("\(apps.count) apps · \(humanSize(totalAppsBytes)) total")
-                        .font(.system(size: 12))
+                        .zoomSystemFont(size: 12)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -696,7 +696,7 @@ struct SpaceLensView: View {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.mini)
                         Text("Measuring apps…")
-                            .font(.system(size: 11))
+                            .zoomSystemFont(size: 11)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -734,9 +734,9 @@ struct SpaceLensView: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Large & Forgotten Files")
-                        .font(.system(size: 16, weight: .semibold))
+                        .zoomSystemFont(size: 16, weight: .semibold)
                     Text("Top files over 100 MB in your user folders (\(files.count) shown).")
-                        .font(.system(size: 12))
+                        .zoomSystemFont(size: 12)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -822,14 +822,14 @@ struct SpaceLensView: View {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.mini)
                             Text("Searching subfolders…")
-                                .font(.system(size: 11))
+                                .zoomSystemFont(size: 11)
                                 .foregroundStyle(.secondary)
                         }
                     } else if let prog = analyzer.folderMeasureProgress {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.mini)
                             Text(prog)
-                                .font(.system(size: 11))
+                                .zoomSystemFont(size: 11)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -856,7 +856,7 @@ struct SpaceLensView: View {
                         ForEach(Array(analyzer.breadcrumbs.enumerated()), id: \.element.id) { idx, crumb in
                             if idx > 0 {
                                 Image(systemName: "chevron.right")
-                                    .font(.system(size: 9, weight: .semibold))
+                                    .zoomSystemFont(size: 9, weight: .semibold)
                                     .foregroundStyle(.tertiary)
                             }
                             let isCurrent = crumb.path == analyzer.currentFolderPath
@@ -864,7 +864,7 @@ struct SpaceLensView: View {
                                 analyzer.navigateTo(path: crumb.path)
                             } label: {
                                 Text(crumb.title)
-                                    .font(.system(size: 11.5, weight: isCurrent ? .semibold : .medium))
+                                    .zoomSystemFont(size: 11.5, weight: isCurrent ? .semibold : .medium)
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 3)
                                     .background(isCurrent ? style.accent.opacity(0.14) : Color.primary.opacity(0.05), in: Capsule())
@@ -879,7 +879,7 @@ struct SpaceLensView: View {
                     HStack(spacing: 8) {
                         TextField("Enter folder path (e.g. ~/Downloads or /Volumes/HDD-C3PO)…", text: $customPathInput)
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 12, design: .monospaced))
+                            .zoomSystemFont(size: 12, design: .monospaced)
                             .onSubmit { jumpToTypedPath() }
                         ThemeButton(title: "Open", isPrimary: true) {
                             jumpToTypedPath()
@@ -906,7 +906,7 @@ struct SpaceLensView: View {
 
                     Toggle("Include Subfolders", isOn: $searchSubfolders)
                         .toggleStyle(.checkbox)
-                        .font(.system(size: 11.5, weight: .medium))
+                        .zoomSystemFont(size: 11.5, weight: .medium)
                         .help("Search recursively inside all subfolders under the current path.")
 
                     Toggle("Hidden", isOn: Binding(
@@ -918,7 +918,7 @@ struct SpaceLensView: View {
                         }
                     ))
                     .toggleStyle(.checkbox)
-                    .font(.system(size: 11.5))
+                    .zoomSystemFont(size: 11.5)
 
                     Spacer()
 
@@ -931,11 +931,11 @@ struct SpaceLensView: View {
 
             if showingSubfolderMatches {
                 Text("\(items.count) match\(items.count == 1 ? "" : "es") inside \(analyzer.currentFolderPath)")
-                    .font(.system(size: 12, weight: .medium))
+                    .zoomSystemFont(size: 12, weight: .medium)
                     .foregroundStyle(.secondary)
             } else if analyzer.currentFolderTotalBytes > 0 {
                 Text("Measured total in this folder: \(humanSize(analyzer.currentFolderTotalBytes)) (\(items.count) items)")
-                    .font(.system(size: 12))
+                    .zoomSystemFont(size: 12)
                     .foregroundStyle(.secondary)
             }
 
@@ -966,7 +966,7 @@ struct SpaceLensView: View {
             analyzer.navigateTo(path: path)
         } label: {
             Text(title)
-                .font(.system(size: 11, weight: .medium))
+                .zoomSystemFont(size: 11, weight: .medium)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
                 .background(analyzer.currentFolderPath == path ? style.accent.opacity(0.12) : Color.secondary.opacity(0.1), in: Capsule())
@@ -978,10 +978,10 @@ struct SpaceLensView: View {
     private func emptyStateCard(icon: String, iconColor: Color = .secondary, text: String) -> some View {
         VStack(spacing: 8) {
             Image(systemName: icon)
-                .font(.system(size: 28))
+                .zoomSystemFont(size: 28)
                 .foregroundStyle(iconColor)
             Text(text)
-                .font(.system(size: 13, weight: .medium))
+                .zoomSystemFont(size: 13, weight: .medium)
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
@@ -1003,11 +1003,11 @@ struct SpaceLensView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(item.name)
-                        .font(.system(size: 13, weight: .medium))
+                        .zoomSystemFont(size: 13, weight: .medium)
                         .lineLimit(1)
                     if let ver = item.appVersion, !ver.isEmpty {
                         Text("v\(ver)")
-                            .font(.system(size: 10, weight: .medium))
+                            .zoomSystemFont(size: 10, weight: .medium)
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
@@ -1017,18 +1017,18 @@ struct SpaceLensView: View {
 
                 HStack(spacing: 6) {
                     Text(item.kind)
-                        .font(.system(size: 10))
+                        .zoomSystemFont(size: 10)
                         .foregroundStyle(.secondary)
                     if showParentPath, !item.parentDisplayPath.isEmpty {
                         Text("· \(item.parentDisplayPath)")
-                            .font(.system(size: 10, design: .monospaced))
+                            .zoomSystemFont(size: 10, design: .monospaced)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
                     if let mod = item.modifiedDate {
                         Text("· \(mod.formatted(date: .abbreviated, time: .omitted))")
-                            .font(.system(size: 10))
+                            .zoomSystemFont(size: 10)
                             .foregroundStyle(.tertiary)
                     }
                 }
@@ -1054,13 +1054,13 @@ struct SpaceLensView: View {
                 HStack(spacing: 5) {
                     ProgressView().controlSize(.mini)
                     Text("Measuring…")
-                        .font(.system(size: 11))
+                        .zoomSystemFont(size: 11)
                         .foregroundStyle(.secondary)
                 }
                 .frame(minWidth: 85, alignment: .trailing)
             } else {
                 Text(item.humanSize)
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .zoomSystemFont(size: 13, weight: .semibold, design: .rounded)
                     .monospacedDigit()
                     .foregroundStyle(item.size > 0 ? .primary : .tertiary)
                     .frame(minWidth: 85, alignment: .trailing)
@@ -1071,7 +1071,7 @@ struct SpaceLensView: View {
                     NSWorkspace.shared.activateFileViewerSelecting([item.url])
                 } label: {
                     Image(systemName: "folder")
-                        .font(.system(size: 12))
+                        .zoomSystemFont(size: 12)
                         .foregroundStyle(.secondary)
                         .padding(6)
                 }
@@ -1083,7 +1083,7 @@ struct SpaceLensView: View {
                         itemPendingTrash = item
                     } label: {
                         Image(systemName: "trash")
-                            .font(.system(size: 12))
+                            .zoomSystemFont(size: 12)
                             .foregroundStyle(.red.opacity(0.8))
                             .padding(6)
                     }
@@ -1098,7 +1098,7 @@ struct SpaceLensView: View {
                         analyzer.navigateInto(item)
                     } label: {
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 11, weight: .bold))
+                            .zoomSystemFont(size: 11, weight: .bold)
                             .foregroundStyle(style.accent)
                             .padding(6)
                     }

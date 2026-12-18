@@ -11,9 +11,9 @@ struct BackgroundItemsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("What starts in the background?").font(.system(size: 22, weight: .bold))
+            Text("What starts in the background?").zoomSystemFont(size: 22, weight: .bold)
             Text("Review startup configurations, broken links, scheduled updaters and optional integrations. A background helper being present does not prove it is using power or causing a network conflict.")
-                .font(.system(size: 15)).foregroundStyle(.secondary)
+                .zoomSystemFont(size: 15).foregroundStyle(.secondary)
             HStack {
                 Button(busy ? "Reading…" : "Scan startup items") { refresh() }.disabled(busy)
                 Button("Open Login Items") {
@@ -21,8 +21,8 @@ struct BackgroundItemsView: View {
                 }
             }.buttonStyle(.bordered).controlSize(.large)
             Text("Use Background Permissions to see app-managed login items and their permission state. This tab reviews startup files. A schedule is not evidence of continuous CPU or memory use. Turning off a VPN helper may prevent it connecting until you re-enable it.")
-                .font(.system(size: 14)).foregroundStyle(.secondary)
-            if let notice { Text(notice).font(.system(size: 15)).textSelection(.enabled) }
+                .zoomSystemFont(size: 14).foregroundStyle(.secondary)
+            if let notice { Text(notice).zoomSystemFont(size: 15).textSelection(.enabled) }
             ForEach(notices, id: \.self) { Text($0).foregroundStyle(.orange) }
             if loaded && items.isEmpty { Text("No startup files were found in the locations that could be read.") }
             LazyVStack(alignment: .leading, spacing: 14) {
@@ -55,11 +55,11 @@ struct BackgroundItemsView: View {
     private func auditRow(_ item: BackgroundAuditItem) -> some View {
                     VStack(alignment: .leading, spacing: 10) {
                         Label(item.label, systemImage: item.canTrash ? "exclamationmark.circle" : "info.circle")
-                            .font(.system(size: 16, weight: .semibold))
-                        Text(item.finding).font(.system(size: 15))
-                        Text(item.url.path).font(.system(size: 13, design: .monospaced)).textSelection(.enabled)
+                            .zoomSystemFont(size: 16, weight: .semibold)
+                        Text(item.finding).zoomSystemFont(size: 15)
+                        Text(item.url.path).zoomSystemFont(size: 13, design: .monospaced).textSelection(.enabled)
                         if !item.target.isEmpty {
-                            Text("Runs: \(item.target)").font(.system(size: 13)).foregroundStyle(.secondary).textSelection(.enabled)
+                            Text("Runs: \(item.target)").zoomSystemFont(size: 13).foregroundStyle(.secondary).textSelection(.enabled)
                         }
                         HStack {
                             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }

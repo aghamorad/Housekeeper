@@ -39,7 +39,7 @@ struct DownloadView: View {
                         .pickerStyle(.segmented)
                         .labelsHidden()
                         Text(model.detectedSourceText)
-                            .font(.system(size: 10, weight: .medium, design: .monospaced))
+                            .zoomSystemFont(size: 10, weight: .medium, design: .monospaced)
                             .foregroundStyle(detectionColor)
                             .frame(minWidth: 220, alignment: .trailing)
                     }
@@ -53,7 +53,7 @@ struct DownloadView: View {
 
                 RetroPanel(title: "Exact command preview") {
                     Text(model.commandPreview)
-                        .font(.system(size: 11, design: .monospaced))
+                        .zoomSystemFont(size: 11, design: .monospaced)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(8)
@@ -192,7 +192,7 @@ struct DownloadView: View {
                 HStack {
                     StatusLight(color: model.appleCookiesPath.isEmpty ? skin.amber : skin.green)
                     Text(model.appleCookiesPath.isEmpty ? "Cookie file not selected" : "Cookie-file path selected")
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .zoomSystemFont(size: 10, weight: .semibold, design: .monospaced)
                     Button("Cookie help") { model.section = .cookies }
                         .buttonStyle(MediaDockButtonStyle())
                 }
@@ -204,7 +204,7 @@ struct DownloadView: View {
         RetroPanel(title: "Destination") {
             HStack(spacing: 8) {
                 Text(model.outputFolder(for: source))
-                    .font(.system(size: 11, design: .monospaced))
+                    .zoomSystemFont(size: 11, design: .monospaced)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .padding(8)
@@ -259,7 +259,7 @@ struct SetupView: View {
                                 .font(skin.font(11))
                                 .fixedSize(horizontal: false, vertical: true)
                             Text("Homebrew folder for this Mac: \(HardwareProfile.preferredHomebrewPrefix)/bin")
-                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                .zoomSystemFont(size: 10, weight: .semibold, design: .monospaced)
                                 .foregroundStyle(skin.ink.opacity(0.75))
                         }
                         Spacer()
@@ -339,7 +339,7 @@ private struct DependencyRow: View {
                         .font(skin.font(13, weight: .bold))
                     if let status, status.isInstalled {
                         Text(status.manager.rawValue.uppercased())
-                            .font(.system(size: 8, weight: .bold, design: .monospaced))
+                            .zoomSystemFont(size: 8, weight: .bold, design: .monospaced)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 2)
                             .overlay(Rectangle().stroke(skin.midEdge, lineWidth: 1))
@@ -352,10 +352,10 @@ private struct DependencyRow: View {
             .frame(width: 330, alignment: .leading)
             VStack(alignment: .leading, spacing: 3) {
                 Text(statusText)
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .zoomSystemFont(size: 10, weight: .semibold, design: .monospaced)
                     .lineLimit(1)
                 Text(status?.path ?? "Not on the MediaDock search path")
-                    .font(.system(size: 9, design: .monospaced))
+                    .zoomSystemFont(size: 9, design: .monospaced)
                     .foregroundStyle(skin.ink.opacity(0.58))
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -367,15 +367,15 @@ private struct DependencyRow: View {
                     .disabled(model.runner.isRunning || model.isScanning || installBlocked)
             } else if status?.manager == .bundled {
                 Text("BUNDLED")
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .zoomSystemFont(size: 9, weight: .bold, design: .monospaced)
                     .foregroundStyle(skin.green)
             } else if status?.manager == .external {
                 Text("UPDATE MANUALLY")
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .zoomSystemFont(size: 9, weight: .bold, design: .monospaced)
                     .foregroundStyle(skin.amber)
             } else {
                 Text("MANAGED")
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .zoomSystemFont(size: 9, weight: .bold, design: .monospaced)
                     .foregroundStyle(skin.green)
             }
         }
@@ -423,7 +423,7 @@ struct CookiesView: View {
                     HStack(spacing: 8) {
                         StatusLight(color: model.appleCookiesPath.isEmpty ? skin.amber : skin.green)
                         Text(model.appleCookiesPath.isEmpty ? "No file selected" : model.appleCookiesPath)
-                            .font(.system(size: 10, design: .monospaced))
+                            .zoomSystemFont(size: 10, design: .monospaced)
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -479,7 +479,7 @@ private struct StepLine: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Text("\(number)")
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                .zoomSystemFont(size: 10, weight: .bold, design: .monospaced)
                 .frame(width: 20, height: 20)
                 .overlay(Rectangle().stroke(skin.darkEdge, lineWidth: 1))
             Text(text).font(skin.font(11)).fixedSize(horizontal: false, vertical: true)
@@ -494,7 +494,7 @@ private struct PrivacyRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Text(item.uppercased())
-                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                .zoomSystemFont(size: 9, weight: .bold, design: .monospaced)
                 .frame(width: 78, alignment: .trailing)
             Text(detail).font(skin.font(11)).fixedSize(horizontal: false, vertical: true)
         }
@@ -551,7 +551,7 @@ struct TroubleshootingView: View {
                     Text("This report contains tool versions and executable paths, but no cookie contents or pasted URL.")
                         .font(skin.font(11))
                     Text(model.diagnosticSummary())
-                        .font(.system(size: 10, design: .monospaced))
+                        .zoomSystemFont(size: 10, design: .monospaced)
                         .textSelection(.enabled)
                         .padding(8)
                         .frame(maxWidth: .infinity, alignment: .leading)

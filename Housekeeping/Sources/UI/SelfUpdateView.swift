@@ -105,7 +105,7 @@ struct SelfUpdateView: View {
                 appState.showSelfUpdate = false
             } label: {
                 Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 18, weight: .semibold))
+                    .zoomSystemFont(size: 18, weight: .semibold)
                     .foregroundStyle(style.secondaryText)
                     .frame(width: 28, height: 28)
             }
@@ -521,19 +521,19 @@ struct SelfUpdateView: View {
         switch state {
         case .pending:
             Image(systemName: "circle")
-                .font(.system(size: 11))
+                .zoomSystemFont(size: 11)
                 .foregroundStyle(style.secondaryText.opacity(0.5))
         case .running:
             Image(systemName: "circle.dotted")
-                .font(.system(size: 12, weight: .semibold))
+                .zoomSystemFont(size: 12, weight: .semibold)
                 .foregroundStyle(style.accent)
         case .done:
             Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 12, weight: .semibold))
+                .zoomSystemFont(size: 12, weight: .semibold)
                 .foregroundStyle(style.positive)
         case .failed:
             Image(systemName: "exclamationmark.circle.fill")
-                .font(.system(size: 12, weight: .semibold))
+                .zoomSystemFont(size: 12, weight: .semibold)
                 .foregroundStyle(style.negative)
         }
     }

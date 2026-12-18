@@ -584,16 +584,16 @@ struct UninstallerModernView: View {
         HStack(alignment: .center, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Uninstall Apps")
-                    .font(style.isRetro ? style.titleFont : .system(size: 26, weight: .semibold, design: .rounded))
+                    .font(style.isRetro ? style.titleFont : TextZoom.systemFont(size: 26, weight: .semibold, design: .rounded))
                 Text(model.usesQuarantine
                      ? "Review the app and selected related files before moving them to Quarantine."
                      : "Review the app and selected related files before moving them to Trash.")
-                    .font(.system(size: 13))
+                    .zoomSystemFont(size: 13)
                     .foregroundStyle(.secondary)
             }
             Spacer()
             Text("\(model.filteredApps.count) apps")
-                .font(.system(size: 12, weight: .medium))
+                .zoomSystemFont(size: 12, weight: .medium)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
             ThemeButton(
@@ -614,11 +614,11 @@ struct UninstallerModernView: View {
             HStack(spacing: 10) {
                 HStack(spacing: 7) {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 12))
+                        .zoomSystemFont(size: 12)
                         .foregroundStyle(.secondary)
                     TextField("Search apps…", text: $model.searchQuery)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 13))
+                        .zoomSystemFont(size: 13)
                     if !model.searchQuery.isEmpty {
                         Button {
                             model.searchQuery = ""
@@ -653,10 +653,10 @@ struct UninstallerModernView: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "arrow.up.arrow.down")
-                            .font(.system(size: 11, weight: .semibold))
+                            .zoomSystemFont(size: 11, weight: .semibold)
                             .foregroundStyle(style.accent)
                         Text(model.sortOption.rawValue)
-                            .font(.system(size: 12, weight: .medium))
+                            .zoomSystemFont(size: 12, weight: .medium)
                     }
                     .padding(.horizontal, 11)
                     .padding(.vertical, 7)
@@ -670,7 +670,7 @@ struct UninstallerModernView: View {
                 Toggle("Include leftovers", isOn: $model.includeLeftoversByDefault)
                     .toggleStyle(.switch)
                     .controlSize(.small)
-                    .font(.system(size: 12, weight: .medium))
+                    .zoomSystemFont(size: 12, weight: .medium)
                     .help("Remove matched ~/Library caches and support files together with the app.")
             }
 
@@ -678,7 +678,7 @@ struct UninstallerModernView: View {
             if !model.selectedAppURLs.isEmpty {
                 HStack(spacing: 12) {
                     Text("\(model.selectedAppURLs.count) selected · \(ByteCountFormatter.string(fromByteCount: model.selectedTotalSize, countStyle: .file))")
-                        .font(.system(size: 13, weight: .semibold))
+                        .zoomSystemFont(size: 13, weight: .semibold)
                         .foregroundStyle(style.text)
                         .monospacedDigit()
                     Spacer()
@@ -686,7 +686,7 @@ struct UninstallerModernView: View {
                         model.deselectAll()
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .medium))
+                    .zoomSystemFont(size: 12, weight: .medium)
                     .foregroundStyle(.secondary)
 
                     ThemeButton(
@@ -734,16 +734,16 @@ struct UninstallerModernView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 7) {
                         Text(app.name)
-                            .font(.system(size: 14, weight: .semibold))
+                            .zoomSystemFont(size: 14, weight: .semibold)
                             .lineLimit(1)
                         if let v = app.version {
                             Text("v\(v)")
-                                .font(.system(size: 11))
+                                .zoomSystemFont(size: 11)
                                 .foregroundStyle(.secondary)
                         }
                         if app.isRunning {
                             Text("Open")
-                                .font(.system(size: 10, weight: .semibold))
+                                .zoomSystemFont(size: 10, weight: .semibold)
                                 .foregroundStyle(style.caution)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 1.5)
@@ -759,9 +759,9 @@ struct UninstallerModernView: View {
                         } label: {
                             HStack(spacing: 4) {
                                 Text("\(app.leftovers.count) leftover\(app.leftovers.count == 1 ? "" : "s") · \(ByteCountFormatter.string(fromByteCount: app.leftoverSize, countStyle: .file))")
-                                    .font(.system(size: 11.5, weight: .medium))
+                                    .zoomSystemFont(size: 11.5, weight: .medium)
                                 Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                                    .font(.system(size: 8.5, weight: .bold))
+                                    .zoomSystemFont(size: 8.5, weight: .bold)
                             }
                             .foregroundStyle(style.accent)
                         }
@@ -769,7 +769,7 @@ struct UninstallerModernView: View {
                         .help("Show or hide matched ~/Library files for \(app.name)")
                     } else {
                         Text("No leftover files")
-                            .font(.system(size: 11.5))
+                            .zoomSystemFont(size: 11.5)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -777,7 +777,7 @@ struct UninstallerModernView: View {
                 Spacer(minLength: 8)
 
                 Text(ByteCountFormatter.string(fromByteCount: app.totalSize, countStyle: .file))
-                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                    .zoomSystemFont(size: 13.5, weight: .semibold, design: .rounded)
                     .monospacedDigit()
                     .foregroundStyle(style.text)
                     .frame(minWidth: 68, alignment: .trailing)
@@ -871,26 +871,26 @@ struct UninstallerModernView: View {
                     Image(systemName: "folder.badge.gearshape")
                         .foregroundStyle(style.accent)
                     Text("Found Related Files (\(app.leftovers.count))")
-                        .font(.system(size: 12, weight: .bold))
+                        .zoomSystemFont(size: 12, weight: .bold)
                 }
 
                 Spacer()
 
                 HStack(spacing: 12) {
                     Text("Bundle: \(ByteCountFormatter.string(fromByteCount: app.size, countStyle: .file))")
-                        .font(.system(size: 11, design: .monospaced))
+                        .zoomSystemFont(size: 11, design: .monospaced)
                         .foregroundStyle(.secondary)
                     Text("•")
                         .foregroundStyle(.tertiary)
                     Text("Leftovers: \(ByteCountFormatter.string(fromByteCount: app.leftoverSize, countStyle: .file))")
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .zoomSystemFont(size: 11, weight: .semibold, design: .monospaced)
                         .foregroundStyle(style.accent)
                 }
             }
             .padding(.horizontal, 16)
             .padding(.top, 10)
             Text("These are shown for inspection, not automatically selected for removal.")
-                .font(.system(size: 11))
+                .zoomSystemFont(size: 11)
                 .foregroundStyle(style.secondaryText)
                 .padding(.horizontal, 16)
 
@@ -904,11 +904,11 @@ struct UninstallerModernView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
                             Text("Application Binary")
-                                .font(.system(size: 12, weight: .semibold))
+                                .zoomSystemFont(size: 12, weight: .semibold)
                             badgeTag(label: "Main App Bundle", icon: "app.badge", color: .blue)
                         }
                         Text(abbreviatedPath(app.url))
-                            .font(.system(size: 10, design: .monospaced))
+                            .zoomSystemFont(size: 10, design: .monospaced)
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
                     }
@@ -916,7 +916,7 @@ struct UninstallerModernView: View {
                     Spacer()
 
                     Text(ByteCountFormatter.string(fromByteCount: app.size, countStyle: .file))
-                        .font(.system(size: 12, design: .monospaced))
+                        .zoomSystemFont(size: 12, design: .monospaced)
                         .foregroundStyle(.secondary)
 
                     Button {
@@ -926,7 +926,7 @@ struct UninstallerModernView: View {
                             Image(systemName: "arrow.up.right.square")
                             Text("Reveal")
                         }
-                        .font(.system(size: 10, weight: .medium))
+                        .zoomSystemFont(size: 10, weight: .medium)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
                         .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
@@ -949,11 +949,11 @@ struct UninstallerModernView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
                                 Text(leftover.name)
-                                    .font(.system(size: 12, weight: .medium))
+                                    .zoomSystemFont(size: 12, weight: .medium)
                                 badgeTag(label: badge.label, icon: badge.icon, color: badge.color)
                             }
                             Text(abbreviatedPath(leftover.url))
-                                .font(.system(size: 10, design: .monospaced))
+                                .zoomSystemFont(size: 10, design: .monospaced)
                                 .foregroundStyle(.secondary)
                                 .textSelection(.enabled)
                         }
@@ -961,7 +961,7 @@ struct UninstallerModernView: View {
                         Spacer()
 
                         Text(ByteCountFormatter.string(fromByteCount: leftover.size, countStyle: .file))
-                            .font(.system(size: 12, design: .monospaced))
+                            .zoomSystemFont(size: 12, design: .monospaced)
                             .foregroundStyle(.secondary)
 
                         Button {
@@ -971,7 +971,7 @@ struct UninstallerModernView: View {
                                 Image(systemName: "arrow.up.right.square")
                                 Text("Reveal")
                             }
-                            .font(.system(size: 10, weight: .medium))
+                            .zoomSystemFont(size: 10, weight: .medium)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 3)
                             .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
@@ -1021,9 +1021,9 @@ struct UninstallerModernView: View {
     private func badgeTag(label: String, icon: String, color: Color) -> some View {
         HStack(spacing: 3) {
             Image(systemName: icon)
-                .font(.system(size: 8))
+                .zoomSystemFont(size: 8)
             Text(label)
-                .font(.system(size: 9, weight: .medium))
+                .zoomSystemFont(size: 9, weight: .medium)
         }
         .padding(.horizontal, 5)
         .padding(.vertical, 2)
@@ -1077,10 +1077,10 @@ struct UninstallerModernView: View {
     private var emptyView: some View {
         VStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 32))
+                .zoomSystemFont(size: 32)
                 .foregroundStyle(.secondary)
             Text("No applications found matching \"\(model.searchQuery)\"")
-                .font(.system(size: 14, weight: .medium))
+                .zoomSystemFont(size: 14, weight: .medium)
         }
         .frame(maxWidth: .infinity)
         .padding(48)
@@ -1094,15 +1094,15 @@ struct UninstallerModernView: View {
         return VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 12) {
                 Image(systemName: model.usesQuarantine ? "archivebox.fill" : "trash.fill")
-                    .font(.system(size: 24))
+                    .zoomSystemFont(size: 24)
                     .foregroundStyle(model.usesQuarantine ? style.accent : style.negative)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(model.usesQuarantine ? "Move Apps to Quarantine" : "Uninstall Apps to Trash")
-                        .font(.system(size: 18, weight: .bold))
+                        .zoomSystemFont(size: 18, weight: .bold)
                     Text(model.usesQuarantine
                          ? "Selected apps and ticked leftovers move into ~/Housekeeper Quarantine where you can restore them anytime."
                          : "Selected apps and ticked leftovers go straight to macOS Trash. Untick any leftover you want to keep.")
-                        .font(.system(size: 13))
+                        .zoomSystemFont(size: 13)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -1113,7 +1113,7 @@ struct UninstallerModernView: View {
                 Spacer()
                 Text(size.sizeDescription).monospacedDigit()
             }
-            .font(.system(size: 14, weight: .semibold))
+            .zoomSystemFont(size: 14, weight: .semibold)
             .padding(14).background(style.rowSelection, in: RoundedRectangle(cornerRadius: 10))
 
             Divider()
@@ -1126,17 +1126,17 @@ struct UninstallerModernView: View {
                                 .resizable()
                                 .frame(width: 36, height: 36)
                             Text(app.name)
-                                .font(.system(size: 15, weight: .bold))
+                                .zoomSystemFont(size: 15, weight: .bold)
                             Spacer()
                             Text((app.size + model.includedLeftovers(app).reduce(0) { $0 + $1.size }).sizeDescription)
-                                .font(.system(size: 13, weight: .medium))
+                                .zoomSystemFont(size: 13, weight: .medium)
                                 .foregroundStyle(.secondary)
                         }
                         Text(app.url.homeAbbreviatedPath).font(style.pathFont).textSelection(.enabled)
                         if !app.leftovers.isEmpty {
                             HStack {
                                 Text("\(model.includedLeftovers(app).count) of \(app.leftovers.count) related files included")
-                                    .font(.system(size: 13)).foregroundStyle(style.secondaryText)
+                                    .zoomSystemFont(size: 13).foregroundStyle(style.secondaryText)
                                 Spacer()
                                 Button("Include All (review first)") { model.setRelatedFiles(app, included: true) }
                                     .frame(minHeight: 44)
@@ -1152,11 +1152,11 @@ struct UninstallerModernView: View {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text("\(item.name) · \(item.size.sizeDescription)").font(style.bodyFont)
                                     Text(categoryBadge(for: item.url).label)
-                                        .font(.system(size: 12, weight: .medium)).foregroundStyle(style.accent)
-                                    Text(item.url.homeAbbreviatedPath).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                                        .zoomSystemFont(size: 12, weight: .medium).foregroundStyle(style.accent)
+                                    Text(item.url.homeAbbreviatedPath).zoomSystemFont(size: 12, design: .monospaced).textSelection(.enabled)
                                     if ProtectionList().isProtected(item.url) {
                                         Label("Kept: on the Leave Alone list", systemImage: "hand.raised")
-                                            .font(.system(size: 12)).foregroundStyle(style.caution)
+                                            .zoomSystemFont(size: 12).foregroundStyle(style.caution)
                                     }
                                 }
                             }

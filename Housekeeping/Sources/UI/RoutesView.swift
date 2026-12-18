@@ -338,7 +338,7 @@ struct RoutesView: View {
                         Image(systemName: "square.and.arrow.down")
                         if !compact { Text("Save As…") }
                     }
-                    .font(.system(size: 11, weight: .semibold))
+                    .zoomSystemFont(size: 11, weight: .semibold)
                     .padding(.horizontal, compact ? 10 : 9)
                     .padding(.vertical, 4)
                     .frame(minHeight: compact ? 30 : 26)
@@ -372,7 +372,7 @@ struct RoutesView: View {
     private func bannerBar(_ text: String, tint: Color) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "info.circle.fill")
-                .font(.system(size: 11))
+                .zoomSystemFont(size: 11)
                 .foregroundColor(tint)
             Text(text)
                 .font(style.smallFont)
@@ -384,7 +384,7 @@ struct RoutesView: View {
                 model.engine.errorMessage = nil
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .semibold))
+                    .zoomSystemFont(size: 9, weight: .semibold)
                     .foregroundColor(style.secondaryText)
             }
             .buttonStyle(.plain)
@@ -420,28 +420,28 @@ struct RoutesView: View {
             VStack(alignment: .leading, spacing: 8) {
                 if model.providerKind == .surfshark {
                     Text("Surfshark direct mode: Surfshark's Mac app does not provide a command-line switcher, so Housekeeper tests each Surfshark server directly (DNS, protocol port reachability, latency & packet loss) in ~2 seconds per server.")
-                        .font(.system(size: 12))
+                        .zoomSystemFont(size: 12)
                         .foregroundStyle(style.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("Your active VPN stays connected: Surfshark route sweeps never toggle or disconnect your current tunnel and stop instantaneously.")
-                        .font(.system(size: 12))
+                        .zoomSystemFont(size: 12)
                         .foregroundStyle(style.positive)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("How to use: Pick Super Quick or Quick and a few countries, press Find My Best Route, then choose the fastest green city inside the Surfshark app.")
-                        .font(.system(size: 12))
+                        .zoomSystemFont(size: 12)
                         .foregroundStyle(style.text)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text("What Route Sweep does: it connects to each selected VPN server and protocol (WireGuard, OpenVPN, etc.) one by one and checks whether real internet traffic actually gets through.")
-                        .font(.system(size: 12))
+                        .zoomSystemFont(size: 12)
                         .foregroundStyle(style.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("What is going to happen: your internet will disconnect and reconnect several times while it runs. That is normal. When it finishes — or if you press Stop — Housekeeper closes the test tunnel cleanly so you are never stuck offline.")
-                        .font(.system(size: 12))
+                        .zoomSystemFont(size: 12)
                         .foregroundStyle(style.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("How to start: 1) Make sure Windscribe or ExpressVPN is signed in. 2) Pick Super Quick or Quick and 2–3 countries. 3) Press Start, then connect to the fastest green route in your VPN app.")
-                        .font(.system(size: 12))
+                        .zoomSystemFont(size: 12)
                         .foregroundStyle(style.text)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -458,7 +458,7 @@ struct RoutesView: View {
             .padding(.top, 6)
         } label: {
             Label("How Route Sweep Works (Plain Guide)", systemImage: "questionmark.circle.fill")
-                .font(.system(size: 12.5, weight: .semibold))
+                .zoomSystemFont(size: 12.5, weight: .semibold)
                 .foregroundStyle(style.accent)
         }
         .padding(14)
@@ -469,9 +469,9 @@ struct RoutesView: View {
         GroupBox("ExpressVPN connection") {
             VStack(alignment: .leading, spacing: 10) {
                 Text(ExpressVPNMCPSettings.endpoint() == nil ? "Using ExpressVPN’s CLI" : "Using ExpressVPN’s local MCP")
-                    .font(.system(size: 15, weight: .semibold))
+                    .zoomSystemFont(size: 15, weight: .semibold)
                 Text("Copy the MCP address from ExpressVPN’s Add-ons or Settings, then paste it here. It is saved privately in macOS Keychain.")
-                    .font(.system(size: 14)).foregroundStyle(.secondary)
+                    .zoomSystemFont(size: 14).foregroundStyle(.secondary)
                 SecureField("Local MCP address", text: $mcpAddress)
                     .textFieldStyle(.roundedBorder)
                 HStack {
@@ -505,9 +505,9 @@ struct RoutesView: View {
                         } catch { mcpNotice = error.localizedDescription }
                     }
                 }.buttonStyle(.bordered).controlSize(.large)
-                if let mcpNotice { Text(mcpNotice).font(.system(size: 14)).textSelection(.enabled) }
+                if let mcpNotice { Text(mcpNotice).zoomSystemFont(size: 14).textSelection(.enabled) }
                 Text("Checking only reads readiness. Starting a route test will switch VPN connections, as explained before each run.")
-                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                    .zoomSystemFont(size: 13).foregroundStyle(.secondary)
             }.padding(6)
         }.disabled(model.engine.isRunning || checkingMCP)
     }
@@ -582,18 +582,18 @@ struct RoutesView: View {
                                 .fill(dotColor)
                                 .frame(width: 7, height: 7)
                             Text(kind.displayName)
-                                .font(.system(size: 11.5, weight: isSelected ? .bold : .semibold))
+                                .zoomSystemFont(size: 11.5, weight: isSelected ? .bold : .semibold)
                                 .foregroundColor(style.text)
                                 .lineLimit(1)
                         }
                         HStack(spacing: 4) {
                             Text(subtitle)
-                                .font(.system(size: 10, weight: .medium))
+                                .zoomSystemFont(size: 10, weight: .medium)
                                 .foregroundColor(isSelected ? style.accent : style.secondaryText)
                                 .lineLimit(1)
                             if let ver = st?.appVersion, !ver.isEmpty {
                                 Text("v\(ver)")
-                                    .font(.system(size: 9.5, design: .monospaced))
+                                    .zoomSystemFont(size: 9.5, design: .monospaced)
                                     .foregroundColor(style.secondaryText.opacity(0.85))
                                     .lineLimit(1)
                             }
@@ -624,27 +624,27 @@ struct RoutesView: View {
             if !model.providerManagesSystemTunnel {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.shield.fill")
-                        .font(.system(size: 11))
+                        .zoomSystemFont(size: 11)
                         .foregroundColor(style.positive)
                     Text("\(active.kind.displayName) is connected — Surfshark direct check leaves it untouched.")
-                        .font(.system(size: 10.5))
+                        .zoomSystemFont(size: 10.5)
                         .foregroundColor(style.positive)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.shield.fill")
-                        .font(.system(size: 11))
+                        .zoomSystemFont(size: 11)
                         .foregroundColor(style.caution)
                     Text("\(active.kind.displayName) is currently connected. Live tunnel sweeps on \(model.providerKind.displayName) temporarily switch your VPN; we will ask before starting.")
-                        .font(.system(size: 10.5))
+                        .zoomSystemFont(size: 10.5)
                         .foregroundColor(style.caution)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
         } else if let advisory = model.status.advisory {
             Text(advisory)
-                .font(.system(size: 10.5))
+                .zoomSystemFont(size: 10.5)
                 .foregroundColor(style.caution)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -683,11 +683,11 @@ struct RoutesView: View {
                             toggleSimpleCountry(name)
                         } label: {
                             HStack(spacing: 4) {
-                                if let flag { Text(flag).font(.system(size: 11)) }
+                                if let flag { Text(flag).zoomSystemFont(size: 11) }
                                 Text(name)
-                                    .font(.system(size: 11, weight: .semibold))
+                                    .zoomSystemFont(size: 11, weight: .semibold)
                                 Image(systemName: "xmark")
-                                    .font(.system(size: 8.5, weight: .bold))
+                                    .zoomSystemFont(size: 8.5, weight: .bold)
                                     .foregroundStyle(.secondary)
                             }
                             .padding(.horizontal, 8)
@@ -724,7 +724,7 @@ struct RoutesView: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: showAllSimpleCountries ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 10, weight: .semibold))
+                            .zoomSystemFont(size: 10, weight: .semibold)
                         Text(showAllSimpleCountries ? "Hide full country list" : "Browse all \(countryChipItems.count) countries…")
                             .font(style.smallFont)
                     }
@@ -746,14 +746,14 @@ struct RoutesView: View {
                     } label: {
                         HStack(spacing: 8) {
                             Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
-                                .font(.system(size: 13))
+                                .zoomSystemFont(size: 13)
                                 .foregroundColor(isSelected ? style.accent : style.secondaryText)
                             Text(depth.title)
-                                .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                                .zoomSystemFont(size: 12.5, weight: isSelected ? .semibold : .medium)
                                 .foregroundColor(style.text)
                             Spacer()
                             Text(depth.shortHint)
-                                .font(.system(size: 11))
+                                .zoomSystemFont(size: 11)
                                 .foregroundColor(isSelected ? style.accent : style.secondaryText)
                         }
                         .padding(.horizontal, 12)
@@ -794,7 +794,7 @@ struct RoutesView: View {
             }
             if model.estimatedSeconds > 1200 && !model.targets.isEmpty {
                 Text("Long sweep (\(estimate(model.estimatedSeconds))). Switch to Super Quick / Quick or pick fewer locations for faster results.")
-                    .font(.system(size: 11))
+                    .zoomSystemFont(size: 11)
                     .foregroundColor(style.caution)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -905,7 +905,7 @@ struct RoutesView: View {
                                 model.selectedRegion = region
                             } label: {
                                 Text(region.rawValue)
-                                    .font(.system(size: 11, weight: active ? .semibold : .medium))
+                                    .zoomSystemFont(size: 11, weight: active ? .semibold : .medium)
                                     .padding(.horizontal, 9)
                                     .padding(.vertical, 4)
                                     .background(active ? style.accent.opacity(0.16) : style.groupingBackground, in: Capsule())
@@ -956,13 +956,13 @@ struct RoutesView: View {
                         }
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .medium))
+                    .zoomSystemFont(size: 11, weight: .medium)
                     .foregroundColor(style.accent)
 
                     Spacer()
 
                     Text(model.selectedKeys.count == 1 ? "1 picked" : "\(model.selectedKeys.count) picked")
-                        .font(.system(size: 11, weight: .medium))
+                        .zoomSystemFont(size: 11, weight: .medium)
                         .foregroundColor(style.secondaryText)
                 }
             }
@@ -1000,7 +1000,7 @@ struct RoutesView: View {
                     toggleCountrySelection(section)
                 } label: {
                     Image(systemName: allSelected ? "checkmark.square.fill" : (selectedInCountry > 0 ? "minus.square.fill" : "square"))
-                        .font(.system(size: 13))
+                        .zoomSystemFont(size: 13)
                         .foregroundColor(selectedInCountry > 0 ? style.accent : style.secondaryText)
                 }
                 .buttonStyle(.plain)
@@ -1015,7 +1015,7 @@ struct RoutesView: View {
                 } label: {
                     HStack(spacing: 6) {
                         if let flag = section.flag {
-                            Text(flag).font(.system(size: 13))
+                            Text(flag).zoomSystemFont(size: 13)
                         }
                         Text(section.country)
                             .font(style.labelFont)
@@ -1029,7 +1029,7 @@ struct RoutesView: View {
                             .padding(.vertical, 1)
                             .background(Capsule().fill((selectedInCountry > 0 ? style.accent : style.secondaryText).opacity(0.12)))
                         Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 10, weight: .semibold))
+                            .zoomSystemFont(size: 10, weight: .semibold)
                             .foregroundColor(style.secondaryText)
                     }
                     .contentShape(Rectangle())
@@ -1089,14 +1089,14 @@ struct RoutesView: View {
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: allSelected ? "checkmark.square.fill" : (selectedInCity > 0 ? "minus.square.fill" : "square"))
-                                .font(.system(size: 11.5))
+                                .zoomSystemFont(size: 11.5)
                                 .foregroundColor(selectedInCity > 0 ? style.accent : style.secondaryText)
                             Text(cityGroup.city)
-                                .font(.system(size: 11.5, weight: .semibold))
+                                .zoomSystemFont(size: 11.5, weight: .semibold)
                                 .foregroundColor(style.text)
                             Spacer()
                             Text("\(cityGroup.rows.count) datacenters")
-                                .font(.system(size: 10))
+                                .zoomSystemFont(size: 10)
                                 .foregroundColor(style.secondaryText)
                         }
                         .contentShape(Rectangle())
@@ -1322,7 +1322,7 @@ struct RoutesView: View {
 
                 HStack(spacing: 8) {
                     if let flag = best.target.location.flag {
-                        Text(flag).font(.system(size: 18))
+                        Text(flag).zoomSystemFont(size: 18)
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(routeHeadline(best))
@@ -1641,7 +1641,7 @@ struct RoutesView: View {
     private var searchField: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 11))
+                .zoomSystemFont(size: 11)
                 .foregroundColor(style.secondaryText)
             TextField("Search cities and countries", text: $model.searchText)
                 .textFieldStyle(.plain)
@@ -1651,7 +1651,7 @@ struct RoutesView: View {
                     model.searchText = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 11))
+                        .zoomSystemFont(size: 11)
                         .foregroundColor(style.secondaryText)
                 }
                 .buttonStyle(.plain)
@@ -1713,7 +1713,7 @@ struct RoutesView: View {
     private var simpleCountrySearchField: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 11))
+                .zoomSystemFont(size: 11)
                 .foregroundColor(style.secondaryText)
             TextField("Filter countries…", text: $simpleCountryFilter)
                 .textFieldStyle(.plain)
@@ -1723,7 +1723,7 @@ struct RoutesView: View {
                     simpleCountryFilter = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 11))
+                        .zoomSystemFont(size: 11)
                         .foregroundColor(style.secondaryText)
                 }
                 .buttonStyle(.plain)
@@ -2031,7 +2031,7 @@ private struct StepBadge: View {
     var body: some View {
         HStack(spacing: 7) {
             Text("\(number)")
-                .font(.system(size: 10, weight: .bold))
+                .zoomSystemFont(size: 10, weight: .bold)
                 .frame(width: 16, height: 16)
                 .background(Circle().fill(style.accent.opacity(0.16)))
                 .foregroundColor(style.accent)
@@ -2160,12 +2160,12 @@ private struct LocationRowView: View {
         Button(action: onToggle) {
             HStack(spacing: 8) {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 14, weight: .medium))
+                    .zoomSystemFont(size: 14, weight: .medium)
                     .foregroundColor(isSelected ? style.accent : style.secondaryText)
                 if let flag = row.flag { Text(flag) }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(row.representative.city.isEmpty ? row.representative.country : row.representative.city)
-                        .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                        .zoomSystemFont(size: 12.5, weight: isSelected ? .semibold : .regular)
                         .foregroundColor(style.text)
                         .lineLimit(1)
                     Text(subtitle)
@@ -2210,7 +2210,7 @@ private struct VerdictPill: View {
 
     var body: some View {
         Text(verdict.title)
-            .font(.system(size: 10, weight: .semibold))
+            .zoomSystemFont(size: 10, weight: .semibold)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
             .background(Capsule().fill(colour.opacity(0.16)))
@@ -2252,7 +2252,7 @@ private struct ExplainRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: icon)
-                .font(.system(size: 12))
+                .zoomSystemFont(size: 12)
                 .foregroundColor(style.accent)
                 .frame(width: 16)
             Text(text)

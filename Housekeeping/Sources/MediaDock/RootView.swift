@@ -78,7 +78,7 @@ struct RootView: View {
     private var modernHeader: some View {
         HStack(alignment: .center, spacing: 14) {
             Image(systemName: "play.rectangle.fill")
-                .font(.system(size: 20, weight: .semibold))
+                .zoomSystemFont(size: 20, weight: .semibold)
                 .foregroundStyle(HousekeepingInk.redLifted)
                 .frame(width: 38, height: 38)
                 .background(
@@ -88,9 +88,9 @@ struct RootView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("Media Studio")
-                    .font(.system(size: 18, weight: .bold))
+                    .zoomSystemFont(size: 18, weight: .bold)
                 Text("Download videos, music, and streams with inspectable commands.")
-                    .font(.system(size: 11))
+                    .zoomSystemFont(size: 11)
                     .foregroundStyle(.secondary)
             }
 
@@ -108,7 +108,7 @@ struct RootView: View {
             HStack(spacing: 6) {
                 StatusLight(color: model.runner.isRunning ? skin.cyan : skin.green)
                 Text(model.runner.isRunning ? "WORKING" : "READY")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .zoomSystemFont(size: 10, weight: .bold, design: .monospaced)
                     .foregroundStyle(model.runner.isRunning ? skin.cyan : skin.green)
             }
             .padding(.horizontal, 8)
@@ -133,14 +133,14 @@ private struct Sidebar: View {
                 Group {
                     if skin.isRetro {
                         Image(systemName: "play.rectangle.fill")
-                            .font(.system(size: 32, weight: .bold))
+                            .zoomSystemFont(size: 32, weight: .bold)
                             .foregroundStyle(skin.ink)
                             .frame(width: 64, height: 64)
                             .background(skin.paper)
                             .overlay(Rectangle().stroke(skin.darkEdge, lineWidth: 1))
                     } else {
                         Image(systemName: "play.rectangle.fill")
-                            .font(.system(size: 26, weight: .semibold))
+                            .zoomSystemFont(size: 26, weight: .semibold)
                             .foregroundStyle(HousekeepingInk.redLifted)
                             .frame(width: 56, height: 56)
                             .background(
@@ -188,7 +188,7 @@ private struct Sidebar: View {
                 HStack(spacing: 7) {
                     StatusLight(color: model.runner.isRunning ? skin.cyan : skin.green)
                     Text(model.runner.isRunning ? "WORKING" : "READY")
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .zoomSystemFont(size: 9, weight: .bold, design: .monospaced)
                 }
                 Text("Commands stay visible.\nNothing installs silently.")
                     .font(skin.font(10))
@@ -213,7 +213,7 @@ private struct TitleBar: View {
             Button(action: onBack) {
                 HStack(spacing: 5) {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 10, weight: .bold))
+                        .zoomSystemFont(size: 10, weight: .bold)
                     Text("Housekeeping")
                         .font(skin.font(11, weight: .semibold))
                 }
@@ -241,7 +241,7 @@ private struct TitleBar: View {
             if model.isScanning {
                 ProgressView().controlSize(.small)
                 Text("CHECKING TOOLS")
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .zoomSystemFont(size: 9, weight: .bold, design: .monospaced)
             }
         }
         .padding(.horizontal, 16)
@@ -268,7 +268,7 @@ private struct ActivityConsole: View {
             HStack(spacing: 10) {
                 StatusLight(color: lightColor)
                 Text(model.runner.currentItem)
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .zoomSystemFont(size: 10, weight: .semibold, design: .monospaced)
                     .lineLimit(1)
                 Spacer()
                 if model.runner.isRunning {
@@ -330,7 +330,7 @@ private struct LogScroller: View {
                             .id(entry.id)
                     }
                 }
-                .font(.system(size: 10.5, design: .monospaced))
+                .zoomSystemFont(size: 10.5, design: .monospaced)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(10)
             }
@@ -367,7 +367,7 @@ private struct CommandReviewSheet: View {
                     ForEach(model.pendingCommands) { command in
                         RetroPanel(title: command.name) {
                             Text(command.displayCommand)
-                                .font(.system(size: 11, design: .monospaced))
+                                .zoomSystemFont(size: 11, design: .monospaced)
                                 .textSelection(.enabled)
                                 .padding(8)
                                 .frame(maxWidth: .infinity, alignment: .leading)

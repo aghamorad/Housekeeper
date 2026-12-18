@@ -447,14 +447,14 @@ struct HousekeeperScanningBanner: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(title)
-                        .font(style.isRetro ? style.titleFont : .system(size: 16, weight: .bold))
+                        .font(style.isRetro ? style.titleFont : TextZoom.systemFont(size: 16, weight: .bold))
                         .foregroundStyle(style.text)
 
                     Spacer()
 
                     if let stepCount {
                         Text(stepCount)
-                            .font(.system(size: 12, weight: .semibold))
+                            .zoomSystemFont(size: 12, weight: .semibold)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                             .background(style.accent.opacity(0.12), in: Capsule())
@@ -494,7 +494,7 @@ struct HousekeeperScanningBanner: View {
 
                 HStack(spacing: 8) {
                     Label("Checking only. No files are being removed.", systemImage: "checkmark.shield.fill")
-                        .font(.system(size: 11, weight: .medium))
+                        .zoomSystemFont(size: 11, weight: .medium)
                         .foregroundStyle(style.accent)
 
                     Spacer()
@@ -505,7 +505,7 @@ struct HousekeeperScanningBanner: View {
                                 Image(systemName: "stop.circle.fill")
                                 Text("Stop")
                             }
-                            .font(.system(size: 11, weight: .semibold))
+                            .zoomSystemFont(size: 11, weight: .semibold)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4)
                             .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))

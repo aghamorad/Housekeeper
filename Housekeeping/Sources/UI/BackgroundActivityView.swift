@@ -65,9 +65,9 @@ struct BackgroundActivityView: View {
                             .frame(width: 52, height: 52)
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Background Activity").font(.system(size: 28, weight: .bold))
+                        Text("Background Activity").zoomSystemFont(size: 28, weight: .bold)
                         Text("Find the apps, widgets and helpers using your Mac. Decide what you still need by checking their purpose and current use.")
-                            .font(.system(size: 15)).foregroundStyle(.secondary)
+                            .zoomSystemFont(size: 15).foregroundStyle(.secondary)
                     }
                 }
                 HStack(spacing: 10) {
@@ -100,12 +100,12 @@ struct BackgroundActivityView: View {
                 }
                 if loaded {
                     Text("Reading taken \(snapshot.captured.formatted(date: .omitted, time: .standard)). Refresh to see changes.")
-                        .font(.system(size: 14)).foregroundStyle(.secondary)
+                        .zoomSystemFont(size: 14).foregroundStyle(.secondary)
                 }
                 if let stopNotice {
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: "info.circle.fill").foregroundStyle(.orange)
-                        Text(stopNotice).font(.system(size: 14))
+                        Text(stopNotice).zoomSystemFont(size: 14)
                         Spacer()
                         Button {
                             self.stopNotice = nil
@@ -148,14 +148,14 @@ struct BackgroundActivityView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("\(VitalsFormat.gigabytes(mb.usedBytes)) of \(VitalsFormat.gigabytes(mb.totalBytes)) in use")
-                            .font(.system(size: 18, weight: .bold))
+                            .zoomSystemFont(size: 18, weight: .bold)
                             .monospacedDigit()
                         Text("Pressure: \(mb.pressure.label) · Swap: \(VitalsFormat.gigabytes(mb.swapUsedBytes))")
-                            .font(.system(size: 13, weight: .semibold))
+                            .zoomSystemFont(size: 13, weight: .semibold)
                             .foregroundStyle(mb.pressure == .normal ? .green : (mb.pressure == .warn ? .orange : .red))
                         Spacer()
                         Text("Matches Activity Monitor")
-                            .font(.system(size: 12))
+                            .zoomSystemFont(size: 12)
                             .foregroundStyle(.secondary)
                     }
                     HStack(spacing: 18) {
@@ -165,7 +165,7 @@ struct BackgroundActivityView: View {
                         memoryStatPill("Cached Files", value: VitalsFormat.gigabytes(mb.cachedFilesBytes), detail: "auto-freed, not in use")
                     }
                     Text("Shown below (\(apps.count) groups): \(bytes(shownBytes)) · Other apps, macOS kernel & system GPU: \(bytes(otherBytes))")
-                        .font(.system(size: 13, design: .monospaced))
+                        .zoomSystemFont(size: 13, design: .monospaced)
                         .foregroundStyle(.secondary)
                 }
                 .padding(14)
@@ -177,11 +177,11 @@ struct BackgroundActivityView: View {
                 Picker("Sort", selection: $sort) { ForEach(Order.allCases) { Text($0.rawValue).tag($0) } }
             }.controlSize(.large)
             Text("Each app shows its real Apple Silicon memory footprint (RAM plus Metal GPU memory such as local AI models in oMLX), including helpers grouped under their app. Cached Files are disk files macOS keeps handy and frees automatically — they are never counted in \"in use\".")
-                .font(.system(size: 14)).foregroundStyle(.secondary)
+                .zoomSystemFont(size: 14).foregroundStyle(.secondary)
             Text("Background Helpers means there is no ordinary app window registered for that group. Tools, services and menu bar apps can still be useful. A widget may appear under its owning app.")
-                .font(.system(size: 14)).foregroundStyle(.secondary)
+                .zoomSystemFont(size: 14).foregroundStyle(.secondary)
             Text("\(apps.count) groups in this view · \(bytes(shownBytes)) footprint RAM")
-                .font(.system(size: 16, weight: .semibold))
+                .zoomSystemFont(size: 16, weight: .semibold)
             if loaded && apps.isEmpty { Text("No matching processes in this reading.") }
             LazyVStack(alignment: .leading, spacing: 14) {
                 ForEach(apps) { app in appRow(app) }
@@ -197,13 +197,13 @@ struct BackgroundActivityView: View {
     private func memoryStatPill(_ title: String, value: String, detail: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.system(size: 12, weight: .semibold))
+                .zoomSystemFont(size: 12, weight: .semibold)
                 .foregroundStyle(.secondary)
             Text(value)
-                .font(.system(size: 16, weight: .bold, design: .monospaced))
+                .zoomSystemFont(size: 16, weight: .bold, design: .monospaced)
                 .monospacedDigit()
             Text(detail)
-                .font(.system(size: 11))
+                .zoomSystemFont(size: 11)
                 .foregroundStyle(.secondary)
         }
     }
@@ -214,9 +214,9 @@ struct BackgroundActivityView: View {
     private var selectionBar: some View {
         HStack(spacing: 12) {
             Text("\(selectedPaths.count) selected")
-                .font(.system(size: 15, weight: .semibold))
+                .zoomSystemFont(size: 15, weight: .semibold)
             Text("Shift-click for a range, Command-click to add or remove one.")
-                .font(.system(size: 13))
+                .zoomSystemFont(size: 13)
                 .foregroundStyle(.secondary)
             Spacer()
             Button("Clear") {
@@ -270,30 +270,30 @@ struct BackgroundActivityView: View {
             HStack(spacing: 12) {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: app.path)).resizable().frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(app.name).font(.system(size: 18, weight: .semibold))
+                    Text(app.name).zoomSystemFont(size: 18, weight: .semibold)
                     Text(!app.path.hasPrefix("/") ? "Ownership unknown" : app.isSystem ? "macOS component" : app.isOpen ? "App open" : app.isWidget ? "Widget extension" : "Background helper or tool")
-                        .font(.system(size: 14)).foregroundStyle(.secondary)
+                        .zoomSystemFont(size: 14).foregroundStyle(.secondary)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 4) {
                     Text("\(bytes(app.memoryBytes)) RAM · \(app.cpu, specifier: "%.1f")% processor")
                     Text(app.diskBytes.map { bytes($0) + " on disk" } ?? "Disk footprint not measured")
                         .foregroundStyle(.secondary)
-                }.font(.system(size: 15))
+                }.zoomSystemFont(size: 15)
             }
-            Text(app.advice).font(.system(size: 15))
-            Text(app.path).font(.system(size: 13, design: .monospaced)).foregroundStyle(.secondary).textSelection(.enabled)
+            Text(app.advice).zoomSystemFont(size: 15)
+            Text(app.path).zoomSystemFont(size: 13, design: .monospaced).foregroundStyle(.secondary).textSelection(.enabled)
             DisclosureGroup("See \(app.processes.count) processes") {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(app.processes.sorted { $0.residentBytes > $1.residentBytes }, id: \.pid) { process in
                         VStack(alignment: .leading, spacing: 3) {
                             Text("\(URL(fileURLWithPath: process.path).lastPathComponent) · \(bytes(process.residentBytes)) RAM · \(process.cpu, specifier: "%.1f")% processor")
-                                .font(.system(size: 14, weight: .medium))
-                            Text("Process \(process.pid) · \(process.path)").font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                                .zoomSystemFont(size: 14, weight: .medium)
+                            Text("Process \(process.pid) · \(process.path)").zoomSystemFont(size: 12, design: .monospaced).textSelection(.enabled)
                         }
                     }
                 }.padding(.top, 10)
-            }.font(.system(size: 15))
+            }.zoomSystemFont(size: 15)
             if app.path.hasPrefix("/") {
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)]) }
                     .buttonStyle(.bordered).controlSize(.large)
@@ -328,20 +328,20 @@ struct BackgroundActivityView: View {
     private var registrationBody: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Permission is separate from activity. An allowed item may be idle; a disallowed item can still run while its app is open. macOS manages these permissions in Login Items. App extensions listed here may instead be controlled by their own app or widget settings.")
-                .font(.system(size: 15)).foregroundStyle(.secondary)
-            Text("\(registrations.count) registrations in this view").font(.system(size: 16, weight: .semibold))
+                .zoomSystemFont(size: 15).foregroundStyle(.secondary)
+            Text("\(registrations.count) registrations in this view").zoomSystemFont(size: 16, weight: .semibold)
             if loaded && registrations.isEmpty { Text("No matching registrations were available.") }
             LazyVStack(alignment: .leading, spacing: 14) {
                 ForEach(registrations) { item in
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(item.name).font(.system(size: 18, weight: .semibold))
-                        Text(item.permissionLabel).font(.system(size: 15, weight: .medium))
+                        Text(item.name).zoomSystemFont(size: 18, weight: .semibold)
+                        Text(item.permissionLabel).zoomSystemFont(size: 15, weight: .medium)
                         Text(item.kind).foregroundStyle(.secondary)
-                        Text(registrationUse(item)).font(.system(size: 15))
+                        Text(registrationUse(item)).zoomSystemFont(size: 15)
                         if let owner = item.owner { Text("Owning app: " + owner).textSelection(.enabled) }
-                        if let path = item.path { Text(path).font(.system(size: 13, design: .monospaced)).textSelection(.enabled) }
-                        if let executable = item.executable { Text("Executable: " + executable).font(.system(size: 13)).textSelection(.enabled) }
-                        Text(item.identifier).font(.system(size: 13)).foregroundStyle(.secondary).textSelection(.enabled)
+                        if let path = item.path { Text(path).zoomSystemFont(size: 13, design: .monospaced).textSelection(.enabled) }
+                        if let executable = item.executable { Text("Executable: " + executable).zoomSystemFont(size: 13).textSelection(.enabled) }
+                        Text(item.identifier).zoomSystemFont(size: 13).foregroundStyle(.secondary).textSelection(.enabled)
                         if let path = item.owner ?? item.path {
                             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
                                 .buttonStyle(.bordered).controlSize(.large)

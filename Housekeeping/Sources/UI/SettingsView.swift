@@ -358,9 +358,9 @@ struct SettingsView: View {
                         .frame(width: 52, height: 52)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Housekeeper")
-                            .font(.system(size: 16, weight: .bold))
+                            .zoomSystemFont(size: 16, weight: .bold)
                         Text("Made by Morad · Benign Monster Works")
-                            .font(.system(size: 12))
+                            .zoomSystemFont(size: 12)
                             .foregroundStyle(.secondary)
                     }
                 }

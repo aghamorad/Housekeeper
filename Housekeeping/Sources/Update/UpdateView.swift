@@ -142,13 +142,13 @@ struct UpdateView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 10) {
                     Image(systemName: "arrow.triangle.2.circlepath")
-                        .font(.system(size: 24))
+                        .zoomSystemFont(size: 24)
                         .foregroundStyle(style.accent)
                     Text("App & Package Updates")
-                        .font(style.isRetro ? style.titleFont : .system(size: 28, weight: .bold))
+                        .font(style.isRetro ? style.titleFont : TextZoom.systemFont(size: 28, weight: .bold))
                 }
                 Text("Check Mac apps, App Store purchases and Homebrew packages.")
-                    .font(.system(size: 14))
+                    .zoomSystemFont(size: 14)
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -170,13 +170,13 @@ struct UpdateView: View {
         if !AppUpdateEngine.hasFullDiskAccess {
             HStack(spacing: 14) {
                 Image(systemName: "lock.shield.fill")
-                    .font(.system(size: 22))
+                    .zoomSystemFont(size: 22)
                     .foregroundStyle(.orange)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Full Disk Access Recommended")
-                        .font(.system(size: 13, weight: .bold))
+                        .zoomSystemFont(size: 13, weight: .bold)
                     Text("Granting Full Disk Access allows Housekeeping to update protected tools, run privileged casks, and inspect caches smoothly.")
-                        .font(.system(size: 11))
+                        .zoomSystemFont(size: 11)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -199,7 +199,7 @@ struct UpdateView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(noteworthyCount > 0 ? "Updates available (\(noteworthyCount))" :
                 (totalCount == 0 ? "No update results yet" : "No available updates found in the checked items"))
-                .font(.system(size: 20, weight: .semibold))
+                .zoomSystemFont(size: 20, weight: .semibold)
             if noteworthyCount > 0 {
                 Text("Choose Update beside one app, or select several and use Update Selected below.")
             } else if totalCount == 0 {
@@ -234,9 +234,9 @@ struct UpdateView: View {
                         Image(systemName: sortOption.systemImage)
                             .foregroundStyle(style.accent)
                         Text(sortOption.rawValue)
-                            .font(.system(size: 12, weight: .medium))
+                            .zoomSystemFont(size: 12, weight: .medium)
                         Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 9))
+                            .zoomSystemFont(size: 9)
                             .foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 10)
@@ -305,13 +305,13 @@ struct UpdateView: View {
                 .accessibilityLabel("Select " + row.name)
             } else {
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 16))
+                    .zoomSystemFont(size: 16)
                     .foregroundStyle(.green)
                     .frame(width: 20)
             }
 
             Image(systemName: channelIcon(row.channel))
-                .font(.system(size: 18))
+                .zoomSystemFont(size: 18)
                 .foregroundStyle(style.accent)
                 .frame(width: 32, height: 32)
                 .background(style.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
@@ -319,9 +319,9 @@ struct UpdateView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     Text(row.name)
-                        .font(.system(size: 14, weight: .bold))
+                        .zoomSystemFont(size: 14, weight: .bold)
                     Text(row.channel.title)
-                        .font(.system(size: 10, weight: .bold))
+                        .zoomSystemFont(size: 10, weight: .bold)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(channelBadgeColor(row.channel).opacity(0.12), in: Capsule())
@@ -331,15 +331,15 @@ struct UpdateView: View {
                 HStack(spacing: 8) {
                     if !row.installedVersion.isEmpty {
                         Text("Current: v\(row.installedVersion)")
-                            .font(.system(size: 11))
+                            .zoomSystemFont(size: 11)
                             .foregroundStyle(.secondary)
                     }
                     if case .available(let newVer, _) = row.check {
                         Image(systemName: "arrow.right")
-                            .font(.system(size: 10))
+                            .zoomSystemFont(size: 10)
                             .foregroundStyle(style.accent)
                         Text("New: v\(newVer)")
-                            .font(.system(size: 11, weight: .bold))
+                            .zoomSystemFont(size: 11, weight: .bold)
                             .foregroundStyle(.green)
                     }
                 }
@@ -352,7 +352,7 @@ struct UpdateView: View {
                     NSWorkspace.shared.open(site)
                 } label: {
                     Image(systemName: "safari")
-                        .font(.system(size: 14))
+                        .zoomSystemFont(size: 14)
                         .foregroundStyle(style.accent)
                         .padding(6)
                         .background(style.accent.opacity(0.08), in: Circle())
@@ -488,11 +488,11 @@ struct UpdateView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Update Results")
-                    .font(.system(size: 13, weight: .bold))
+                    .zoomSystemFont(size: 13, weight: .bold)
                 Spacer()
                 if let summary = appState.updateSummaryLine {
                     Text(summary)
-                        .font(.system(size: 12, weight: .semibold))
+                        .zoomSystemFont(size: 12, weight: .semibold)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -503,9 +503,9 @@ struct UpdateView: View {
                         .padding(.top, 1)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(outcome.name)
-                            .font(.system(size: 12.5, weight: .bold))
+                            .zoomSystemFont(size: 12.5, weight: .bold)
                         Text(outcome.message)
-                            .font(.system(size: 12))
+                            .zoomSystemFont(size: 12)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled)
@@ -542,7 +542,7 @@ struct UpdateView: View {
         HStack {
             if selectedCount > 0 {
                 Text("\(selectedCount) item\(selectedCount == 1 ? "" : "s") selected")
-                    .font(.system(size: 13, weight: .medium))
+                    .zoomSystemFont(size: 13, weight: .medium)
                     .foregroundStyle(.secondary)
             }
             Spacer()

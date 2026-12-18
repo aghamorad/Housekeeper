@@ -63,7 +63,7 @@ struct DNSConfigView: View {
                     .fill(style.accent.opacity(0.16))
                     .frame(width: 42, height: 42)
                 Image(systemName: "globe.badge.chevron.backward")
-                    .font(.system(size: 20, weight: .medium))
+                    .zoomSystemFont(size: 20, weight: .medium)
                     .foregroundStyle(style.accentLifted)
             }
 
@@ -98,9 +98,9 @@ struct DNSConfigView: View {
         HStack(spacing: 12) {
             Image(systemName: text.contains("✓") ? "checkmark.circle.fill" : "info.circle.fill")
                 .foregroundStyle(text.contains("✓") ? .green : style.accent)
-                .font(.system(size: 16))
+                .zoomSystemFont(size: 16)
             Text(text)
-                .font(.system(size: 13, weight: .medium))
+                .zoomSystemFont(size: 13, weight: .medium)
                 .foregroundStyle(style.text)
             Spacer()
         }
@@ -122,7 +122,7 @@ struct DNSConfigView: View {
                         .frame(width: 10, height: 10)
                         .overlay(Circle().stroke(Color.green.opacity(0.4), lineWidth: 3))
                     Text("ACTIVE SYSTEM DNS RESOLVER")
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .zoomSystemFont(size: 11, weight: .bold, design: .monospaced)
                         .tracking(1.4)
                         .foregroundStyle(style.secondaryText)
                 }
@@ -135,7 +135,7 @@ struct DNSConfigView: View {
                         Image(systemName: "arrow.counterclockwise")
                         Text("Reset to Automatic (DHCP)")
                     }
-                    .font(.system(size: 12, weight: .medium))
+                    .zoomSystemFont(size: 12, weight: .medium)
                     .foregroundStyle(style.accent)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
@@ -147,17 +147,17 @@ struct DNSConfigView: View {
             HStack(spacing: 24) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(currentPresetName)
-                        .font(.system(size: 22, weight: .bold))
+                        .zoomSystemFont(size: 22, weight: .bold)
                         .foregroundStyle(style.text)
 
                     HStack(spacing: 8) {
                         if engine.activeSystemDNS.isEmpty {
                             Text("Using router default DNS via DHCP")
-                                .font(.system(size: 12))
+                                .zoomSystemFont(size: 12)
                                 .foregroundStyle(style.secondaryText)
                         } else {
                             Text("Active IP: \(engine.activeSystemDNS.joined(separator: " · "))")
-                                .font(.system(size: 12, design: .monospaced))
+                                .zoomSystemFont(size: 12, design: .monospaced)
                                 .foregroundStyle(style.secondaryText)
                         }
                     }
@@ -168,10 +168,10 @@ struct DNSConfigView: View {
                 if let iface = engine.interfaces.first(where: { $0.id == engine.effectiveTargetInterfaceName }) {
                     VStack(alignment: .trailing, spacing: 3) {
                         Text("Target Network Service")
-                            .font(.system(size: 11))
+                            .zoomSystemFont(size: 11)
                             .foregroundStyle(style.secondaryText)
                         Text(iface.displayTitle)
-                            .font(.system(size: 13, weight: .semibold))
+                            .zoomSystemFont(size: 13, weight: .semibold)
                             .foregroundStyle(style.accentLifted)
                     }
                 }
@@ -204,10 +204,10 @@ struct DNSConfigView: View {
     private var interfaceSelectorCard: some View {
         HStack(spacing: 12) {
             Image(systemName: "network")
-                .font(.system(size: 15))
+                .zoomSystemFont(size: 15)
                 .foregroundStyle(style.accent)
             Text("Apply DNS To:")
-                .font(.system(size: 13, weight: .medium))
+                .zoomSystemFont(size: 13, weight: .medium)
                 .foregroundStyle(style.secondaryText)
 
             Picker("", selection: $engine.selectedInterfaceID) {
@@ -225,7 +225,7 @@ struct DNSConfigView: View {
             Spacer()
 
             Text("\(engine.interfaces.count) network services detected")
-                .font(.system(size: 12))
+                .zoomSystemFont(size: 12)
                 .foregroundStyle(style.secondaryText)
         }
         .padding(.horizontal, 16)
@@ -245,9 +245,9 @@ struct DNSConfigView: View {
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: cat.icon)
-                                .font(.system(size: 12))
+                                .zoomSystemFont(size: 12)
                             Text(cat.rawValue)
-                                .font(.system(size: 13, weight: selectedCategory == cat ? .semibold : .regular))
+                                .zoomSystemFont(size: 13, weight: selectedCategory == cat ? .semibold : .regular)
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 7)
@@ -302,19 +302,19 @@ struct DNSConfigView: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(preset.name)
-                        .font(.system(size: 15, weight: .semibold))
+                        .zoomSystemFont(size: 15, weight: .semibold)
                         .foregroundStyle(style.text)
 
                     HStack(spacing: 6) {
                         Text(preset.tag)
-                            .font(.system(size: 9, weight: .bold))
+                            .zoomSystemFont(size: 9, weight: .bold)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(tagColor(preset.tag).opacity(0.18), in: RoundedRectangle(cornerRadius: 4))
                             .foregroundStyle(tagColor(preset.tag))
 
                         Text(preset.category.rawValue)
-                            .font(.system(size: 10))
+                            .zoomSystemFont(size: 10)
                             .foregroundStyle(style.secondaryText)
                     }
                 }
@@ -326,7 +326,7 @@ struct DNSConfigView: View {
                         Image(systemName: "checkmark.circle.fill")
                         Text("Active")
                     }
-                    .font(.system(size: 11, weight: .bold))
+                    .zoomSystemFont(size: 11, weight: .bold)
                     .foregroundStyle(.green)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
@@ -337,22 +337,22 @@ struct DNSConfigView: View {
             VStack(alignment: .leading, spacing: 2) {
                 if preset.isDHCP {
                     Text("Configured by DHCP router")
-                        .font(.system(size: 12, design: .monospaced))
+                        .zoomSystemFont(size: 12, design: .monospaced)
                         .foregroundStyle(style.secondaryText)
                 } else {
                     Text("Primary: \(preset.primaryIP)")
-                        .font(.system(size: 12, weight: .medium, design: .monospaced))
+                        .zoomSystemFont(size: 12, weight: .medium, design: .monospaced)
                         .foregroundStyle(style.text)
                     if !preset.secondaryIP.isEmpty {
                         Text("Secondary: \(preset.secondaryIP)")
-                            .font(.system(size: 11, design: .monospaced))
+                            .zoomSystemFont(size: 11, design: .monospaced)
                             .foregroundStyle(style.secondaryText)
                     }
                 }
             }
 
             Text(preset.description)
-                .font(.system(size: 12))
+                .zoomSystemFont(size: 12)
                 .foregroundStyle(style.secondaryText)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -364,13 +364,13 @@ struct DNSConfigView: View {
                 // Latency Indicator
                 if preset.isDHCP {
                     Text("Local gateway")
-                        .font(.system(size: 11))
+                        .zoomSystemFont(size: 11)
                         .foregroundStyle(style.secondaryText)
                 } else if isPinging {
                     HStack(spacing: 5) {
                         ProgressView().controlSize(.mini)
                         Text("Pinging…")
-                            .font(.system(size: 11))
+                            .zoomSystemFont(size: 11)
                             .foregroundStyle(style.secondaryText)
                     }
                 } else if let ms = latency {
@@ -379,14 +379,14 @@ struct DNSConfigView: View {
                             Circle().fill(ms < 100 ? Color.green : (ms < 250 ? Color.orange : Color.red))
                                 .frame(width: 7, height: 7)
                             Text("\(Int(ms)) ms")
-                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                .zoomSystemFont(size: 11, weight: .medium, design: .monospaced)
                                 .foregroundStyle(ms < 100 ? Color.green : (ms < 250 ? Color.orange : Color.red))
                         }
                     } else {
                         HStack(spacing: 4) {
                             Circle().fill(Color.red).frame(width: 7, height: 7)
                             Text("Timeout")
-                                .font(.system(size: 11, weight: .medium))
+                                .zoomSystemFont(size: 11, weight: .medium)
                                 .foregroundStyle(.red)
                         }
                     }
@@ -398,7 +398,7 @@ struct DNSConfigView: View {
                             Image(systemName: "timer")
                             Text("Ping")
                         }
-                        .font(.system(size: 11))
+                        .zoomSystemFont(size: 11)
                         .foregroundStyle(style.accent)
                     }
                     .buttonStyle(.plain)
@@ -409,7 +409,7 @@ struct DNSConfigView: View {
                 // Apply button
                 if isActive {
                     Text("In Use")
-                        .font(.system(size: 12, weight: .semibold))
+                        .zoomSystemFont(size: 12, weight: .semibold)
                         .foregroundStyle(.green)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 6)
@@ -422,7 +422,7 @@ struct DNSConfigView: View {
                             Text(preset.isDHCP ? "Reset to DHCP" : "Switch DNS")
                             Image(systemName: "arrow.right")
                         }
-                        .font(.system(size: 12, weight: .semibold))
+                        .zoomSystemFont(size: 12, weight: .semibold)
                         .foregroundStyle(Color.white)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 6)
@@ -437,7 +437,7 @@ struct DNSConfigView: View {
                         engine.removeCustomPreset(id: preset.id)
                     } label: {
                         Image(systemName: "trash")
-                            .font(.system(size: 12))
+                            .zoomSystemFont(size: 12)
                             .foregroundStyle(.red.opacity(0.8))
                             .padding(6)
                     }
@@ -466,37 +466,37 @@ struct DNSConfigView: View {
     private var customDNSCreationCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             Label("Add Custom DNS Preset", systemImage: "plus.circle.fill")
-                .font(.system(size: 14, weight: .semibold))
+                .zoomSystemFont(size: 14, weight: .semibold)
                 .foregroundStyle(style.text)
 
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Preset Name").font(.system(size: 11)).foregroundStyle(style.secondaryText)
+                    Text("Preset Name").zoomSystemFont(size: 11).foregroundStyle(style.secondaryText)
                     TextField("e.g. Work DNS, Local Pi-hole", text: $customName)
                         .textFieldStyle(.roundedBorder)
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Primary DNS IP").font(.system(size: 11)).foregroundStyle(style.secondaryText)
+                    Text("Primary DNS IP").zoomSystemFont(size: 11).foregroundStyle(style.secondaryText)
                     TextField("1.1.1.1 or 192.168.1.5", text: $customPrimary)
                         .textFieldStyle(.roundedBorder)
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Secondary DNS IP (Optional)").font(.system(size: 11)).foregroundStyle(style.secondaryText)
+                    Text("Secondary DNS IP (Optional)").zoomSystemFont(size: 11).foregroundStyle(style.secondaryText)
                     TextField("1.0.0.1", text: $customSecondary)
                         .textFieldStyle(.roundedBorder)
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Tag").font(.system(size: 11)).foregroundStyle(style.secondaryText)
+                    Text("Tag").zoomSystemFont(size: 11).foregroundStyle(style.secondaryText)
                     TextField("CUSTOM", text: $customTag)
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 80)
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Action").font(.system(size: 11)).foregroundStyle(.clear)
+                    Text("Action").zoomSystemFont(size: 11).foregroundStyle(.clear)
                     Button {
                         engine.addCustomPreset(
                             name: customName,
@@ -512,7 +512,7 @@ struct DNSConfigView: View {
                             Image(systemName: "plus")
                             Text("Add Preset")
                         }
-                        .font(.system(size: 12, weight: .semibold))
+                        .zoomSystemFont(size: 12, weight: .semibold)
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 6)
@@ -534,11 +534,11 @@ struct DNSConfigView: View {
     private var educationalNotes: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("How DNS Switching Works on macOS")
-                .font(.system(size: 13, weight: .semibold))
+                .zoomSystemFont(size: 13, weight: .semibold)
                 .foregroundStyle(style.secondaryText)
 
             Text("• **Instant Application**: Changes take effect immediately via `/usr/sbin/networksetup -setdnsservers` without requiring system reboot.\n• **Sanction & 403 Bypass**: Presets like Shecan, 403.online, and Electro resolve international CDN IP addresses directly, unlocking developer platforms (Docker Hub, Gradle, PyPI, OpenAI, Anthropic, Adobe, Oracle, Canva) restricted by geo-blocking.\n• **Zero Background Daemons**: Housekeeper modifies macOS native network service properties directly and does not run persistent background proxy daemons or battery-draining VPN taps.\n• **Cache Flushing**: Whenever DNS is switched, Housekeeper automatically flushes the Darwin directory services cache (`dscacheutil -flushcache`) and sends a `-HUP` signal to `mDNSResponder` so open browser tabs resolve the new addresses instantly.")
-                .font(.system(size: 12))
+                .zoomSystemFont(size: 12)
                 .foregroundStyle(style.secondaryText)
                 .lineSpacing(4)
         }

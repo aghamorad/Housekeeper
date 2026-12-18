@@ -6,6 +6,8 @@ import Cocoa
 
 class AppDelegate: NSObject, NSApplicationDelegate {
 
+    private var keyMonitor: Any?
+
     func applicationWillFinishLaunching(_ notification: Notification) {
         if LaunchBehavior.shouldStartInMenuBarOnly(notification: nil) {
             WindowOpener.shared.beginSilentLaunchSuppression()
@@ -36,12 +38,51 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // and puts the Dock icon inside a white squircle-jail box.
         StatusItemController.shared.install()
         DockVisibility.applySavedPreference()
+        installKeyboardShortcuts()
         // SwiftUI may finish building its WindowGroup scene after this
         // delegate callback; re-assert the saved policy once the scene is up
         // so a menu-bar-only app never lingers as a regular Dock app.
         DispatchQueue.main.async { DockVisibility.applySavedPreference() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             DockVisibility.applySavedPreference()
+        }
+    }
+
+    /// ⌘= / ⌘+ / ⌘- / ⌘0 for app-wide text zoom, and ⌥⌘S to hide or show
+    /// the sidebar. A local event monitor works even when Housekeeper is
+    /// menu-bar-only and has no active menu-bar shortcuts.
+    private func installKeyboardShortcuts() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            guard flags.contains(.command), !flags.contains(.control) else { return event }
+
+            if flags.contains(.option) {
+                // ⌥⌘S — hide / show the sidebar.
+                if event.keyCode == 1, !flags.contains(.shift) {
+                    let key = "housekeeper.sidebarHidden"
+                    let defaults = UserDefaults.standard
+                    defaults.set(!defaults.bool(forKey: key), forKey: key)
+                    return nil
+                }
+                // ⌥⌘0 — reset text size (⌘0 stays Dashboard).
+                if event.keyCode == 29 || event.keyCode == 82 {
+                    TextZoom.reset()
+                    return nil
+                }
+                return event
+            }
+
+            switch event.keyCode {
+            case 24, 69:            // = / +, keypad +
+                TextZoom.step(by: 1)
+                return nil
+            case 27, 78:            // - / keypad -
+                TextZoom.step(by: -1)
+                return nil
+            default:
+                return event
+            }
         }
     }
 

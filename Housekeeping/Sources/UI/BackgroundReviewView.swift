@@ -26,19 +26,19 @@ struct BackgroundReviewView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("What can I do without?").font(.system(size: 24, weight: .bold))
+            Text("What can I do without?").zoomSystemFont(size: 24, weight: .bold)
             Text("The Housekeeper checks what is running, startup leftovers and optional features. Tell it what you use; your answers stay on this Mac and guide future reviews.")
-                .font(.system(size: 16))
+                .zoomSystemFont(size: 16)
             Text("\(recommendations.filter { $0.verdict == .leftover }.count) likely leftovers · \(recommendations.filter { $0.verdict == .unused }.count) unneeded for you · \(recommendations.filter { $0.verdict == .review }.count) optional features to review")
-                .font(.system(size: 16, weight: .semibold))
+                .zoomSystemFont(size: 16, weight: .semibold)
             HStack {
                 Button("Ask the Housekeeper about this review") { askAboutReview() }
                     .buttonStyle(.borderedProminent).frame(minHeight: 44)
                 Toggle("Include Keep and unknown items", isOn: $showAll).toggleStyle(.checkbox).frame(minHeight: 44)
             }
             Text("High memory use, an unfamiliar name or a background permission alone does not make an item unnecessary. Recommendations work without downloading an AI model. The chat receives this evidence when you ask; its suggestions cannot bypass review or run cleanup commands.")
-                .font(.system(size: 14)).foregroundStyle(.secondary)
-            if let notice { Text(notice).font(.system(size: 15)).textSelection(.enabled) }
+                .zoomSystemFont(size: 14).foregroundStyle(.secondary)
+            if let notice { Text(notice).zoomSystemFont(size: 15).textSelection(.enabled) }
             if visible.isEmpty { Text("No likely leftovers or optional features were identified in this reading. Include Keep and unknown items to inspect the rest.") }
             LazyVStack(alignment: .leading, spacing: 16) { ForEach(visible, id: \.rowID) { item in row(item) } }
         }
@@ -53,32 +53,32 @@ struct BackgroundReviewView: View {
     private func row(_ item: BackgroundRecommendation) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(item.name).font(.system(size: 18, weight: .semibold))
+                Text(item.name).zoomSystemFont(size: 18, weight: .semibold)
                 Spacer()
-                Text(item.verdict.rawValue).font(.system(size: 15, weight: .semibold))
+                Text(item.verdict.rawValue).zoomSystemFont(size: 15, weight: .semibold)
                     .foregroundStyle(item.verdict == .leftover || item.verdict == .unused ? Color.orange : item.verdict == .keep ? Color.green : Color.primary)
             }
-            Text(item.reason).font(.system(size: 16))
-            Text("What changes: " + item.consequence).font(.system(size: 15)).foregroundStyle(.secondary)
+            Text(item.reason).zoomSystemFont(size: 16)
+            Text("What changes: " + item.consequence).zoomSystemFont(size: 15).foregroundStyle(.secondary)
             if let memory = item.memoryBytes {
-                Text("Reported RAM now: " + ByteCountFormatter.string(fromByteCount: memory, countStyle: .memory)).font(.system(size: 15))
-            } else { Text("Current RAM attributable to this item: unknown").font(.system(size: 14)).foregroundStyle(.secondary) }
+                Text("Reported RAM now: " + ByteCountFormatter.string(fromByteCount: memory, countStyle: .memory)).zoomSystemFont(size: 15)
+            } else { Text("Current RAM attributable to this item: unknown").zoomSystemFont(size: 14).foregroundStyle(.secondary) }
             if let question = item.question, !item.protected {
-                Text(question).font(.system(size: 15, weight: .medium))
+                Text(question).zoomSystemFont(size: 15, weight: .medium)
                 HStack {
                     useButton("I use this", use: .needed, item: item)
                     useButton("I don't use this", use: .unused, item: item)
                     useButton("Not sure", use: .unsure, item: item)
                 }
                 Text("Your answer: \((choices[item.id] ?? .unsure) == .needed ? "use it" : (choices[item.id] ?? .unsure) == .unused ? "do not use it" : "not sure"). Answering does not change the app or its permissions.")
-                    .font(.system(size: 14)).foregroundStyle(.secondary)
+                    .zoomSystemFont(size: 14).foregroundStyle(.secondary)
             }
             DisclosureGroup("Why this recommendation?") {
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(item.evidence, id: \.self) { Text($0).font(.system(size: 14)).textSelection(.enabled) }
-                    Text(item.path).font(.system(size: 13, design: .monospaced)).textSelection(.enabled)
+                    ForEach(item.evidence, id: \.self) { Text($0).zoomSystemFont(size: 14).textSelection(.enabled) }
+                    Text(item.path).zoomSystemFont(size: 13, design: .monospaced).textSelection(.enabled)
                 }.padding(.top, 8)
-            }.font(.system(size: 15))
+            }.zoomSystemFont(size: 15)
             HStack {
                 if let widget = item.widget, !item.protected, BackgroundWidgetControl.eligible(widget) {
                     if widget.isIgnored {

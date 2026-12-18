@@ -52,6 +52,7 @@ mkdir -p "$BUILD_DIR/ModuleCache"
   -target arm64-apple-macosx13.0 \
   -module-cache-path "$BUILD_DIR/ModuleCache" \
   "$ROOT_DIR/Housekeeping/Sources/Core/Models.swift" \
+  "$ROOT_DIR/Housekeeping/Sources/Core/TextZoom.swift" \
   "$ROOT_DIR/Housekeeping/Sources/Core/DockRecentsPolicy.swift" \
   "$ROOT_DIR/Housekeeping/Sources/Core/MemoryBreakdown.swift" \
   "$ROOT_DIR/Housekeeping/Sources/Core/RowSelection.swift" \

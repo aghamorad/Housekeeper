@@ -259,7 +259,7 @@ struct HousekeeperView: View {
 
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: verdict.icon)
-                    .font(.system(size: 15, weight: .semibold))
+                    .zoomSystemFont(size: 15, weight: .semibold)
                     .foregroundStyle(verdict.colour(in: style))
 
                 VStack(alignment: .leading, spacing: 3) {
@@ -296,7 +296,7 @@ struct HousekeeperView: View {
         if let topic = housekeeper.topic {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: topic.tone.icon)
-                    .font(.system(size: 15, weight: .semibold))
+                    .zoomSystemFont(size: 15, weight: .semibold)
                     .foregroundStyle(topic.tone.colour(in: style))
 
                 VStack(alignment: .leading, spacing: 3) {
@@ -591,7 +591,7 @@ private struct TurnRow: View {
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { copied = false }
                             } label: {
                                 Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                                    .font(.system(size: 10, weight: .medium))
+                                    .zoomSystemFont(size: 10, weight: .medium)
                                     .foregroundStyle(style.secondaryText)
                             }
                             .buttonStyle(.plain)

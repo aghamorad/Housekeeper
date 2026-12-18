@@ -213,7 +213,7 @@ struct VPNTunnelsView: View {
                 case .startup:
                     VStack(alignment: .leading, spacing: 16) {
                         Text("Startup files and all other background activity now have their own Housekeeping page.")
-                            .font(.system(size: 16))
+                            .zoomSystemFont(size: 16)
                         Button("Open Background Activity") { appState.showBackgroundActivity = true }
                             .buttonStyle(.borderedProminent).controlSize(.large)
                     }
@@ -246,13 +246,13 @@ struct VPNTunnelsView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 10) {
                     Image(systemName: "lock.shield.fill")
-                        .font(.system(size: 26))
+                        .zoomSystemFont(size: 26)
                         .foregroundStyle(style.accent)
                     Text("VPN Tunnels & Interfaces")
-                        .font(style.isRetro ? style.titleFont : .system(size: 28, weight: .bold))
+                        .font(style.isRetro ? style.titleFont : TextZoom.systemFont(size: 28, weight: .bold))
                 }
                 Text("Inspect configured VPN connections, active utun tunnel devices, and running background engines. Disconnect or delete stale profiles to prevent computer network confusion.")
-                    .font(.system(size: 14))
+                    .zoomSystemFont(size: 14)
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -328,18 +328,18 @@ struct VPNTunnelsView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(title)
-                    .font(.system(size: 11, weight: .semibold))
+                    .zoomSystemFont(size: 11, weight: .semibold)
                     .foregroundStyle(.secondary)
                 Spacer()
                 Image(systemName: icon)
-                    .font(.system(size: 14))
+                    .zoomSystemFont(size: 14)
                     .foregroundStyle(color)
             }
             Text(value)
-                .font(.system(size: 24, weight: .bold, design: .rounded))
+                .zoomSystemFont(size: 24, weight: .bold, design: .rounded)
                 .foregroundStyle(.primary)
             Text(detail.isEmpty ? "None" : detail)
-                .font(.system(size: 11))
+                .zoomSystemFont(size: 11)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
@@ -354,15 +354,15 @@ struct VPNTunnelsView: View {
     private var helperSetupCard: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "key.horizontal.fill")
-                .font(.system(size: 20))
+                .zoomSystemFont(size: 20)
                 .foregroundStyle(style.accent)
                 .frame(width: 28)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("One-time setup: stop the password prompts")
-                    .font(.system(size: 13, weight: .semibold))
+                    .zoomSystemFont(size: 13, weight: .semibold)
                 Text("Stopping a root VPN engine, removing a VPN profile, or re-arming your network needs permission macOS only grants to an administrator. Housekeeper can ask for your password every single time — or you can let it install a small helper once, and then these buttons just work.")
-                    .font(.system(size: 12))
+                    .zoomSystemFont(size: 12)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -389,9 +389,9 @@ struct VPNTunnelsView: View {
                 .foregroundStyle(.green)
             VStack(alignment: .leading, spacing: 3) {
                 Text("Network reset")
-                    .font(.system(size: 13, weight: .semibold))
+                    .zoomSystemFont(size: 13, weight: .semibold)
                 Text(summary)
-                    .font(.system(size: 12))
+                    .zoomSystemFont(size: 12)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -400,7 +400,7 @@ struct VPNTunnelsView: View {
                 model.clearRescueSummary()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .bold))
+                    .zoomSystemFont(size: 11, weight: .bold)
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
@@ -417,13 +417,13 @@ struct VPNTunnelsView: View {
             Image(systemName: "checkmark.circle.fill")
                 .foregroundStyle(.green)
             Text(msg)
-                .font(.system(size: 12, weight: .medium))
+                .zoomSystemFont(size: 12, weight: .medium)
             Spacer()
             Button {
                 model.actionNotice = nil
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 10))
+                    .zoomSystemFont(size: 10)
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
@@ -436,13 +436,13 @@ struct VPNTunnelsView: View {
     private func conflictBanner(_ msg: String) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 18))
+                .zoomSystemFont(size: 18)
                 .foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Potential Network Conflict")
-                    .font(.system(size: 13, weight: .bold))
+                    .zoomSystemFont(size: 13, weight: .bold)
                 Text(msg)
-                    .font(.system(size: 11))
+                    .zoomSystemFont(size: 11)
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -450,7 +450,7 @@ struct VPNTunnelsView: View {
                 model.flushDNSAndReset()
             } label: {
                 Text("Reset Network Routes")
-                    .font(.system(size: 11, weight: .bold))
+                    .zoomSystemFont(size: 11, weight: .bold)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .background(Color.orange, in: RoundedRectangle(cornerRadius: 6))
@@ -476,12 +476,12 @@ struct VPNTunnelsView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: tab.icon)
-                            .font(.system(size: 11))
+                            .zoomSystemFont(size: 11)
                         Text(tab.rawValue)
-                            .font(.system(size: 14, weight: isSelected ? .bold : .medium))
+                            .zoomSystemFont(size: 14, weight: isSelected ? .bold : .medium)
                         if tab != .startup {
                             Text("(\(count(for: tab)))")
-                                .font(.system(size: 13))
+                                .zoomSystemFont(size: 13)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -531,14 +531,14 @@ struct VPNTunnelsView: View {
                     .fill(service.status == .connected ? Color.green.opacity(0.15) : style.accent.opacity(0.1))
                     .frame(width: 38, height: 38)
                 Image(systemName: service.status.systemImage)
-                    .font(.system(size: 16))
+                    .zoomSystemFont(size: 16)
                     .foregroundStyle(service.status == .connected ? .green : style.accent)
             }
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     Text(service.name)
-                        .font(.system(size: 14, weight: .bold))
+                        .zoomSystemFont(size: 14, weight: .bold)
                     badgePill(
                         label: service.displayProtocol,
                         color: .blue
@@ -547,10 +547,10 @@ struct VPNTunnelsView: View {
                 }
                 HStack(spacing: 10) {
                     Text(service.subtype)
-                        .font(.system(size: 10, design: .monospaced))
+                        .zoomSystemFont(size: 10, design: .monospaced)
                         .foregroundStyle(.secondary)
                     Text("UUID: \(service.id.prefix(8))…")
-                        .font(.system(size: 10, design: .monospaced))
+                        .zoomSystemFont(size: 10, design: .monospaced)
                         .foregroundStyle(.tertiary)
                 }
             }
@@ -567,7 +567,7 @@ struct VPNTunnelsView: View {
                             Image(systemName: "xmark.circle")
                             Text("Disconnect")
                         }
-                        .font(.system(size: 11, weight: .medium))
+                        .zoomSystemFont(size: 11, weight: .medium)
                         .foregroundStyle(.orange)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 5)
@@ -583,7 +583,7 @@ struct VPNTunnelsView: View {
                             Image(systemName: "play.circle.fill")
                             Text("Connect")
                         }
-                        .font(.system(size: 11, weight: .medium))
+                        .zoomSystemFont(size: 11, weight: .medium)
                         .foregroundStyle(style.accent)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 5)
@@ -601,7 +601,7 @@ struct VPNTunnelsView: View {
                         Image(systemName: "trash")
                         Text("Delete VPN")
                     }
-                    .font(.system(size: 11, weight: .semibold))
+                    .zoomSystemFont(size: 11, weight: .semibold)
                     .foregroundStyle(.red)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 5)
@@ -664,14 +664,14 @@ struct VPNTunnelsView: View {
                     .fill(iface.isDefaultRoute ? Color.green.opacity(0.18) : Color.primary.opacity(0.06))
                     .frame(width: 38, height: 38)
                 Image(systemName: iface.kind.systemImage)
-                    .font(.system(size: 16))
+                    .zoomSystemFont(size: 16)
                     .foregroundStyle(iface.isDefaultRoute ? .green : (iface.kind == .appleSystem ? .blue : .secondary))
             }
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     Text(iface.name)
-                        .font(.system(size: 14, weight: .bold, design: .monospaced))
+                        .zoomSystemFont(size: 14, weight: .bold, design: .monospaced)
                     if iface.isDefaultRoute {
                         badgePill(label: "Active Default Route (0.0.0.0/0)", color: .green)
                     } else if iface.kind == .appleSystem {
@@ -680,24 +680,24 @@ struct VPNTunnelsView: View {
                         badgePill(label: "Idle Interface", color: .gray)
                     }
                     Text("MTU \(iface.mtu)")
-                        .font(.system(size: 10, design: .monospaced))
+                        .zoomSystemFont(size: 10, design: .monospaced)
                         .foregroundStyle(.tertiary)
                 }
 
                 HStack(spacing: 12) {
                     if let ip = iface.ipv4 {
                         Text("IPv4: \(ip)\(iface.destinationIPv4.map { " → \($0)" } ?? "")")
-                            .font(.system(size: 11, design: .monospaced))
+                            .zoomSystemFont(size: 11, design: .monospaced)
                             .foregroundStyle(.primary)
                             .textSelection(.enabled)
                     } else if let ip6 = iface.ipv6 {
                         Text("IPv6: \(ip6)")
-                            .font(.system(size: 10, design: .monospaced))
+                            .zoomSystemFont(size: 10, design: .monospaced)
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
                     } else {
                         Text("No IP assigned")
-                            .font(.system(size: 11))
+                            .zoomSystemFont(size: 11)
                             .foregroundStyle(.tertiary)
                     }
                 }
@@ -707,11 +707,11 @@ struct VPNTunnelsView: View {
 
             if iface.isDefaultRoute {
                 Text("Routing Traffic")
-                    .font(.system(size: 11, weight: .semibold))
+                    .zoomSystemFont(size: 11, weight: .semibold)
                     .foregroundStyle(.green)
             } else if iface.kind == .appleSystem {
                 Text("System Protected")
-                    .font(.system(size: 11))
+                    .zoomSystemFont(size: 11)
                     .foregroundStyle(.secondary)
             }
         }
@@ -737,9 +737,9 @@ struct VPNTunnelsView: View {
                 if !selectedPIDs.isEmpty {
                     HStack(spacing: 12) {
                         Text("\(selectedPIDs.count) selected")
-                            .font(.system(size: 13, weight: .semibold))
+                            .zoomSystemFont(size: 13, weight: .semibold)
                         Text("Shift-click for a range, Command-click to add or remove one.")
-                            .font(.system(size: 11))
+                            .zoomSystemFont(size: 11)
                             .foregroundStyle(.secondary)
                         Spacer()
                         Button("Clear") { selectedPIDs.removeAll(); pidAnchor = nil }
@@ -768,16 +768,16 @@ struct VPNTunnelsView: View {
                     .fill(Color.orange.opacity(0.12))
                     .frame(width: 38, height: 38)
                 Image(systemName: "gearshape.2.fill")
-                    .font(.system(size: 16))
+                    .zoomSystemFont(size: 16)
                     .foregroundStyle(.orange)
             }
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     Text(proc.displayName)
-                        .font(.system(size: 14, weight: .bold))
+                        .zoomSystemFont(size: 14, weight: .bold)
                     Text("PID \(proc.pid)")
-                        .font(.system(size: 10, design: .monospaced))
+                        .zoomSystemFont(size: 10, design: .monospaced)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
@@ -788,7 +788,7 @@ struct VPNTunnelsView: View {
 
                 HStack(spacing: 10) {
                     Text(proc.executablePath)
-                        .font(.system(size: 10, design: .monospaced))
+                        .zoomSystemFont(size: 10, design: .monospaced)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .textSelection(.enabled)
@@ -799,10 +799,10 @@ struct VPNTunnelsView: View {
 
             VStack(alignment: .trailing, spacing: 2) {
                 Text(String(format: "%.1f%% CPU", proc.cpuPercent))
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .zoomSystemFont(size: 12, weight: .semibold, design: .monospaced)
                     .foregroundStyle(proc.cpuPercent > 10 ? .orange : .primary)
                 Text(String(format: "%.1f MB RAM", proc.memoryMB))
-                    .font(.system(size: 11, design: .monospaced))
+                    .zoomSystemFont(size: 11, design: .monospaced)
                     .foregroundStyle(.secondary)
             }
 
@@ -813,7 +813,7 @@ struct VPNTunnelsView: View {
                     Image(systemName: "stop.circle.fill")
                     Text("Stop Engine")
                 }
-                .font(.system(size: 11, weight: .semibold))
+                .zoomSystemFont(size: 11, weight: .semibold)
                 .foregroundStyle(.red)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5)
@@ -882,7 +882,7 @@ struct VPNTunnelsView: View {
 
     private func badgePill(label: String, color: Color) -> some View {
         Text(label)
-            .font(.system(size: 9, weight: .medium))
+            .zoomSystemFont(size: 9, weight: .medium)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(color.opacity(0.12), in: Capsule())
@@ -903,7 +903,7 @@ struct VPNTunnelsView: View {
         return HStack(spacing: 3) {
             Circle().fill(color).frame(width: 5, height: 5)
             Text(status.rawValue)
-                .font(.system(size: 10, weight: .semibold))
+                .zoomSystemFont(size: 10, weight: .semibold)
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
@@ -914,12 +914,12 @@ struct VPNTunnelsView: View {
     private func emptySection(icon: String, title: String, detail: String) -> some View {
         VStack(spacing: 8) {
             Image(systemName: icon)
-                .font(.system(size: 32))
+                .zoomSystemFont(size: 32)
                 .foregroundStyle(.secondary)
             Text(title)
-                .font(.system(size: 14, weight: .bold))
+                .zoomSystemFont(size: 14, weight: .bold)
             Text(detail)
-                .font(.system(size: 12))
+                .zoomSystemFont(size: 12)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
@@ -934,13 +934,13 @@ struct VPNTunnelsView: View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 12) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 28))
+                    .zoomSystemFont(size: 28)
                     .foregroundStyle(.red)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Delete VPN Service?")
-                        .font(.system(size: 18, weight: .bold))
+                        .zoomSystemFont(size: 18, weight: .bold)
                     Text("Permanently remove this connection profile from macOS.")
-                        .font(.system(size: 13))
+                        .zoomSystemFont(size: 13)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -949,14 +949,14 @@ struct VPNTunnelsView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("You are about to delete:")
-                    .font(.system(size: 12, weight: .medium))
+                    .zoomSystemFont(size: 12, weight: .medium)
                     .foregroundStyle(.secondary)
 
                 HStack {
                     Image(systemName: "lock.shield.fill")
                         .foregroundStyle(style.accent)
                     Text(service.name)
-                        .font(.system(size: 14, weight: .bold))
+                        .zoomSystemFont(size: 14, weight: .bold)
                     Spacer()
                     badgePill(label: service.displayProtocol, color: .blue)
                 }
@@ -964,7 +964,7 @@ struct VPNTunnelsView: View {
                 .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
 
                 Text("This will remove '\(service.name)' from macOS System Settings (`networksetup` and `scutil --nc`). It will stop any routing table conflicts or DNS loop stalls caused by this profile.")
-                    .font(.system(size: 12))
+                    .zoomSystemFont(size: 12)
                     .foregroundStyle(.secondary)
             }
 

@@ -46,13 +46,13 @@ struct FanControlView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 10) {
                     Image(systemName: "fan.fill")
-                        .font(.system(size: 24))
+                        .zoomSystemFont(size: 24)
                         .foregroundStyle(style.accent)
                     Text("Fans & Thermals")
-                        .font(style.isRetro ? style.titleFont : .system(size: 28, weight: .bold))
+                        .font(style.isRetro ? style.titleFont : TextZoom.systemFont(size: 28, weight: .bold))
                 }
                 Text("Monitor hardware temperatures and regulate Mac cooling fan speeds in real time.")
-                    .font(.system(size: 14))
+                    .zoomSystemFont(size: 14)
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -81,7 +81,7 @@ struct FanControlView: View {
     private var thermalOverviewGrid: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Hardware Temperatures")
-                .font(.system(size: 16, weight: .semibold))
+                .zoomSystemFont(size: 16, weight: .semibold)
 
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 14)], spacing: 14) {
                 tempTile(
@@ -116,25 +116,25 @@ struct FanControlView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Image(systemName: icon)
-                    .font(.system(size: 15))
+                    .zoomSystemFont(size: 15)
                     .foregroundStyle(tempColor(temp))
                 Spacer()
                 Text(tempBadgeText(temp))
-                    .font(.system(size: 10, weight: .bold))
+                    .zoomSystemFont(size: 10, weight: .bold)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(tempColor(temp).opacity(0.12), in: Capsule())
                     .foregroundStyle(tempColor(temp))
             }
             Text(title)
-                .font(.system(size: 12, weight: .medium))
+                .zoomSystemFont(size: 12, weight: .medium)
                 .foregroundStyle(.secondary)
             if let temp {
                 Text("\(Int(temp.rounded())) \(defaultUnit)")
-                    .font(.system(size: 26, weight: .bold, design: .rounded))
+                    .zoomSystemFont(size: 26, weight: .bold, design: .rounded)
             } else {
                 Text("Measuring…")
-                    .font(.system(size: 18, weight: .medium))
+                    .zoomSystemFont(size: 18, weight: .medium)
                     .foregroundStyle(.tertiary)
             }
         }
@@ -163,9 +163,9 @@ struct FanControlView: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Cooling Profile")
-                    .font(.system(size: 16, weight: .semibold))
+                    .zoomSystemFont(size: 16, weight: .semibold)
                 Text("Select how aggressively your Mac's fans should cool the hardware.")
-                    .font(.system(size: 13))
+                    .zoomSystemFont(size: 13)
                     .foregroundStyle(.secondary)
             }
 
@@ -189,7 +189,7 @@ struct FanControlView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Image(systemName: preset.icon)
-                        .font(.system(size: 18))
+                        .zoomSystemFont(size: 18)
                         .foregroundStyle(isSelected ? style.accent : .secondary)
                     Spacer()
                     if isSelected {
@@ -199,10 +199,10 @@ struct FanControlView: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(preset.rawValue)
-                        .font(.system(size: 14, weight: .bold))
+                        .zoomSystemFont(size: 14, weight: .bold)
                         .foregroundStyle(isSelected ? style.text : style.text.opacity(0.85))
                     Text(preset.description)
-                        .font(.system(size: 11))
+                        .zoomSystemFont(size: 11)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
@@ -223,13 +223,13 @@ struct FanControlView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Target RPM:")
-                    .font(.system(size: 13, weight: .semibold))
+                    .zoomSystemFont(size: 13, weight: .semibold)
                 Text("\(Int(controller.customTargetRPM)) RPM")
-                    .font(.system(size: 15, weight: .bold, design: .monospaced))
+                    .zoomSystemFont(size: 15, weight: .bold, design: .monospaced)
                     .foregroundStyle(style.accent)
                 Spacer()
                 Text("Slide to set desired RPM across all active fans")
-                    .font(.system(size: 11))
+                    .zoomSystemFont(size: 11)
                     .foregroundStyle(.secondary)
             }
 
@@ -251,11 +251,11 @@ struct FanControlView: View {
 
             HStack {
                 Text("\(Int(minBound)) RPM (Min)")
-                    .font(.system(size: 11))
+                    .zoomSystemFont(size: 11)
                     .foregroundStyle(.secondary)
                 Spacer()
                 Text("\(Int(maxBound)) RPM (Max)")
-                    .font(.system(size: 11))
+                    .zoomSystemFont(size: 11)
                     .foregroundStyle(.secondary)
             }
         }
@@ -269,18 +269,18 @@ struct FanControlView: View {
     private var fansSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Active Fans")
-                .font(.system(size: 16, weight: .semibold))
+                .zoomSystemFont(size: 16, weight: .semibold)
 
             if !controller.hasFans || controller.fans.isEmpty {
                 HStack(spacing: 16) {
                     Image(systemName: "laptopcomputer")
-                        .font(.system(size: 32))
+                        .zoomSystemFont(size: 32)
                         .foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Passive Silent Cooling Architecture")
-                            .font(.system(size: 14, weight: .bold))
+                            .zoomSystemFont(size: 14, weight: .bold)
                         Text("This Mac operates silently without mechanical fans. Thermal sensors monitor component heat above.")
-                            .font(.system(size: 12))
+                            .zoomSystemFont(size: 12)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -314,23 +314,23 @@ struct FanControlView: View {
                         .rotationEffect(.degrees(-90))
                         .frame(width: 54, height: 54)
                     Image(systemName: "fan.fill")
-                        .font(.system(size: 20))
+                        .zoomSystemFont(size: 20)
                         .foregroundStyle(style.accent)
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
                         Text(fan.name)
-                            .font(.system(size: 15, weight: .bold))
+                            .zoomSystemFont(size: 15, weight: .bold)
                         Text(fan.isManual ? "MANUAL" : "AUTO")
-                            .font(.system(size: 10, weight: .bold))
+                            .zoomSystemFont(size: 10, weight: .bold)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background((fan.isManual ? Color.orange : Color.green).opacity(0.12), in: Capsule())
                             .foregroundStyle(fan.isManual ? Color.orange : Color.green)
                     }
                     Text("Range: \(Int(fan.minRPM)) – \(Int(fan.maxRPM)) RPM")
-                        .font(.system(size: 12))
+                        .zoomSystemFont(size: 12)
                         .foregroundStyle(.secondary)
                 }
 
@@ -338,9 +338,9 @@ struct FanControlView: View {
 
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("\(Int(fan.currentRPM.rounded())) RPM")
-                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .zoomSystemFont(size: 22, weight: .bold, design: .rounded)
                     Text("\(Int(fan.percentage * 100))% Capacity")
-                        .font(.system(size: 12, weight: .medium))
+                        .zoomSystemFont(size: 12, weight: .medium)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -362,13 +362,13 @@ struct FanControlView: View {
     private var safetyNotice: some View {
         HStack(spacing: 12) {
             Image(systemName: "shield.checkered")
-                .font(.system(size: 20))
+                .zoomSystemFont(size: 20)
                 .foregroundStyle(.green)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Safety Guard Active")
-                    .font(.system(size: 12, weight: .bold))
+                    .zoomSystemFont(size: 12, weight: .bold)
                 Text("Housekeeping always bounds fan speeds within factory hardware limits and automatically returns control to macOS when the application closes.")
-                    .font(.system(size: 11))
+                    .zoomSystemFont(size: 11)
                     .foregroundStyle(.secondary)
             }
             Spacer()

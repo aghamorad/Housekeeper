@@ -58,7 +58,7 @@ struct DriveHealthView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 10) {
                     Image(systemName: "externaldrive.badge.checkmark")
-                        .font(.system(size: 24, weight: .semibold))
+                        .zoomSystemFont(size: 24, weight: .semibold)
                         .foregroundStyle(style.accent)
                     Text("Drive Health & SSD Wear")
                         .font(style.titleFont)
@@ -108,7 +108,7 @@ struct DriveHealthView: View {
                 engine.installMessage = nil
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .semibold))
+                    .zoomSystemFont(size: 10, weight: .semibold)
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
@@ -121,7 +121,7 @@ struct DriveHealthView: View {
     private var smartEngineNoticeCard: some View {
         HStack(alignment: .center, spacing: 14) {
             Image(systemName: "wrench.adjustable")
-                .font(.system(size: 22))
+                .zoomSystemFont(size: 22)
                 .foregroundStyle(style.accent)
 
             VStack(alignment: .leading, spacing: 3) {
@@ -153,7 +153,7 @@ struct DriveHealthView: View {
     private var emptyStateCard: some View {
         HStack(spacing: 14) {
             Image(systemName: "internaldrive")
-                .font(.system(size: 26))
+                .zoomSystemFont(size: 26)
                 .foregroundStyle(style.secondaryText)
             VStack(alignment: .leading, spacing: 4) {
                 Text("No physical drives detected yet")
@@ -184,7 +184,7 @@ struct DriveHealthView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
                         Text(drive.displayName)
-                            .font(style.isRetro ? style.titleFont : .custom("Avenir Next", size: 20).weight(.semibold))
+                            .font(style.isRetro ? style.titleFont : TextZoom.customFont(size: 20, weight: .semibold))
                             .foregroundStyle(style.text)
                         BadgePill(
                             text: drive.overallStatus.title,
@@ -230,7 +230,7 @@ struct DriveHealthView: View {
                             .foregroundStyle(style.secondaryText)
                         Spacer()
                         Text("\(life)%")
-                            .font(.system(size: 16, weight: .bold, design: .rounded))
+                            .zoomSystemFont(size: 16, weight: .bold, design: .rounded)
                             .foregroundStyle(life > 30 ? style.positive : (life > 10 ? style.caution : style.negative))
                             .monospacedDigit()
                             .contentTransition(.numericText())
@@ -317,7 +317,7 @@ struct DriveHealthView: View {
                 .font(style.smallFont)
                 .foregroundStyle(style.secondaryText)
             Text(value)
-                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                .zoomSystemFont(size: 14, weight: .semibold, design: .rounded)
                 .foregroundStyle(tint ?? style.text)
                 .monospacedDigit()
                 .lineLimit(1)
@@ -329,9 +329,9 @@ struct DriveHealthView: View {
         let tint: Color = celsius >= warn ? style.negative : (celsius >= 60 ? style.caution : style.positive)
         return HStack(spacing: 5) {
             Image(systemName: "thermometer.medium")
-                .font(.system(size: 11, weight: .semibold))
+                .zoomSystemFont(size: 11, weight: .semibold)
             Text("\(celsius)°C")
-                .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                .zoomSystemFont(size: 12.5, weight: .bold, design: .rounded)
                 .monospacedDigit()
                 .contentTransition(.numericText())
         }

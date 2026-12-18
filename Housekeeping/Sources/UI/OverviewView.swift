@@ -15,7 +15,7 @@ struct OverviewView: View {
     @State private var mergingBackgroundItem = false
     @State private var backgroundMergeMessage: String?
     @State private var tourStep: Int? = nil
-    @AppStorage("housekeeper.showAllToolsOnDeck") private var showAllToolsOnDeck = false
+    @AppStorage("housekeeper.showAllToolsOnDeck.v2") private var showAllToolsOnDeck = false
 
     @AppStorage("housekeeper.guidedHome") private var guidedHome = true
     private static let tourDoneKey = "housekeeping.overviewTourDone.v1"
@@ -35,7 +35,7 @@ struct OverviewView: View {
                 HStack {
                     if guidedHome {
                         Text("Housekeeper")
-                            .font(.custom("Avenir Next", size: 28).weight(.semibold))
+                            .zoomCustomFont("Avenir Next", size: 28, weight: .semibold)
                     }
                     Spacer()
                     Picker("Home layout", selection: $guidedHome) {
@@ -64,7 +64,7 @@ struct OverviewView: View {
     private var guidedTasks: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("What would you like to do?")
-                .font(.custom("Avenir Next", size: 23).weight(.semibold))
+                .zoomCustomFont("Avenir Next", size: 23, weight: .semibold)
                 .padding(.bottom, 10)
             taskRow("Check my Mac", "Review storage, permissions and startup apps. Nothing changes.", "bubble.left.and.bubble.right") {
                 appState.requestedMacCheck = true
@@ -83,7 +83,7 @@ struct OverviewView: View {
                 }
             }
             Text("Choose Full for all tools, search and the walkthrough.")
-                .font(.custom("Avenir Next", size: 15))
+                .zoomCustomFont("Avenir Next", size: 15)
                 .foregroundStyle(.secondary)
                 .padding(.top, 16)
         }.frame(maxWidth: 740)
@@ -102,14 +102,14 @@ struct OverviewView: View {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(style.positive)
                 Text(merged)
-                    .font(.system(size: 12.5))
+                    .zoomSystemFont(size: 12.5)
                     .foregroundStyle(style.text)
                 Spacer()
                 Button {
                     backgroundMergeMessage = nil
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .semibold))
+                        .zoomSystemFont(size: 10, weight: .semibold)
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
@@ -138,10 +138,10 @@ struct OverviewView: View {
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
+                        .zoomSystemFont(size: 11, weight: .semibold)
                         .foregroundStyle(.tertiary)
                 }
-                .font(.system(size: 13))
+                .zoomSystemFont(size: 13)
                 .padding(14)
                 .contentShape(Rectangle())
             }
@@ -168,17 +168,17 @@ struct OverviewView: View {
                 } label: {
                     HStack(spacing: 10) {
                         Image(systemName: "square.grid.2x2")
-                            .font(.system(size: 13, weight: .semibold))
+                            .zoomSystemFont(size: 13, weight: .semibold)
                             .foregroundStyle(style.accent)
                         Text("All Utilities (\(toolCount))")
-                            .font(.system(size: 13.5, weight: .semibold))
+                            .zoomSystemFont(size: 13.5, weight: .semibold)
                             .foregroundStyle(style.text)
                         Spacer()
                         Text(showAllToolsOnDeck ? "Hide" : "Show All")
-                            .font(.system(size: 12, weight: .semibold))
+                            .zoomSystemFont(size: 12, weight: .semibold)
                             .foregroundStyle(.secondary)
                         Image(systemName: showAllToolsOnDeck ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 11, weight: .semibold))
+                            .zoomSystemFont(size: 11, weight: .semibold)
                             .foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 14)
@@ -225,28 +225,25 @@ struct OverviewView: View {
                 }
                 Divider()
                 Button("Make Text Bigger (⌘+)") {
-                    let cur = UserDefaults.standard.integer(forKey: "housekeeping.textZoomStep")
-                    UserDefaults.standard.set(min(4, cur + 1), forKey: "housekeeping.textZoomStep")
+                    TextZoom.step(by: 1)
                 }
                 Button("Make Text Smaller (⌘-)") {
-                    let cur = UserDefaults.standard.integer(forKey: "housekeeping.textZoomStep")
-                    UserDefaults.standard.set(max(-2, cur - 1), forKey: "housekeeping.textZoomStep")
+                    TextZoom.step(by: -1)
                 }
                 Button("Reset Text Size") {
-                    UserDefaults.standard.set(0, forKey: "housekeeping.textZoomStep")
+                    TextZoom.reset()
                 }
             }
             .animation(.spring(response: 0.32, dampingFraction: 0.65), value: mascotHovered)
             .help("Click or right-click the Housekeeper to talk, scan, or zoom text.")
             .housekeeperTourTarget(.mascot)
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Housekeeper")
-                    .font(style.isRetro ? style.titleFont : .custom("Avenir Next", size: 28).weight(.semibold))
-                Text("Reads storage, vitals, and network health. Moves nothing until you approve.")
-                    .font(style.bodyFont)
-                    .foregroundStyle(.secondary)
-            }
+            // The window's own top bar already says "Housekeeper / Overview";
+            // one quiet line is enough here so the screen does not shout.
+            Text("Reads storage, vitals, and network health. Moves nothing until you approve.")
+                .font(style.smallFont)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 16)
 
             Button {
@@ -257,9 +254,9 @@ struct OverviewView: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "safari")
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .zoomSystemFont(size: 11.5, weight: .semibold)
                     Text("Guide")
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .zoomSystemFont(size: 11.5, weight: .semibold)
                 }
                 .foregroundStyle(style.accent)
                 .padding(.horizontal, 11)
@@ -272,12 +269,12 @@ struct OverviewView: View {
 
             HStack(spacing: 8) {
                 Label(Host.current().localizedName ?? "This Mac", systemImage: "desktopcomputer")
-                    .font(.system(size: 11.5, weight: .medium))
+                    .zoomSystemFont(size: 11.5, weight: .medium)
                     .foregroundStyle(.secondary)
                 Text("·")
                     .foregroundStyle(.tertiary)
                 Text(HardwareProfile.kind)
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .zoomSystemFont(size: 11, weight: .semibold, design: .monospaced)
                     .foregroundStyle(style.accent)
             }
             .padding(.horizontal, 10)
@@ -291,13 +288,13 @@ struct OverviewView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 Image(systemName: "square.on.square.badge.person.crop")
-                    .font(.system(size: 16, weight: .semibold))
+                    .zoomSystemFont(size: 16, weight: .semibold)
                     .foregroundStyle(style.caution)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Two Housekeeper background items detected")
-                        .font(.system(size: 13, weight: .semibold))
+                        .zoomSystemFont(size: 13, weight: .semibold)
                     Text("Update the helper plist once so macOS Login Items & Extensions groups everything under a single Housekeeper entry.")
-                        .font(.system(size: 12))
+                        .zoomSystemFont(size: 12)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -326,10 +323,10 @@ struct OverviewView: View {
             if let err = backgroundMergeMessage {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 11.5))
+                        .zoomSystemFont(size: 11.5)
                         .foregroundStyle(style.caution)
                     Text(err)
-                        .font(.system(size: 11.5))
+                        .zoomSystemFont(size: 11.5)
                         .foregroundStyle(style.caution)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer()
@@ -377,24 +374,24 @@ struct OverviewView: View {
     private var searchBar: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 12.5, weight: .medium))
+                .zoomSystemFont(size: 12.5, weight: .medium)
                 .foregroundStyle(.secondary)
             TextField("Filter tools… (VPN, DNS, fans, YouTube, audiobook, trash)", text: $filterText)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
+                .zoomSystemFont(size: 13)
             if !filterText.isEmpty {
                 Button {
                     HousekeepingFeedback.press()
                     withAnimation(HousekeepingMotion.hover) { filterText = "" }
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 12.5))
+                        .zoomSystemFont(size: 12.5)
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
             } else {
                 Text("⌘/")
-                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    .zoomSystemFont(size: 10.5, weight: .semibold, design: .monospaced)
                     .foregroundStyle(.tertiary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
@@ -520,7 +517,7 @@ struct OverviewView: View {
     private func groupedSection<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .zoomSystemFont(size: 13, weight: .semibold)
                 .foregroundStyle(.secondary)
                 .padding(.leading, 8)
             VStack(spacing: 0) {
@@ -534,13 +531,13 @@ struct OverviewView: View {
     private func zombieAlertBanner(_ process: ProcessLoad) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 16))
+                .zoomSystemFont(size: 16)
                 .foregroundStyle(style.negative)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Runaway Task: \(process.name)")
-                    .font(.system(size: 13, weight: .semibold))
+                    .zoomSystemFont(size: 13, weight: .semibold)
                 Text("Using \(Int(process.cpu * 100))% CPU continuously.")
-                    .font(.system(size: 12))
+                    .zoomSystemFont(size: 12)
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -556,13 +553,13 @@ struct OverviewView: View {
     private func sleepInhibitorBanner(_ process: ProcessLoad) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "moon.zzz")
-                .font(.system(size: 16))
+                .zoomSystemFont(size: 16)
                 .foregroundStyle(style.caution)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Mac Sleep Prevented")
-                    .font(.system(size: 13, weight: .semibold))
+                    .zoomSystemFont(size: 13, weight: .semibold)
                 Text("'\(process.name)' is currently preventing automatic sleep.")
-                    .font(.system(size: 12))
+                    .zoomSystemFont(size: 12)
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -593,7 +590,7 @@ private struct OverviewSimpleTaskRow: View {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .fill(style.accent.opacity(hovering ? 0.24 : 0.13))
                     Image(systemName: icon)
-                        .font(.system(size: 21, weight: .semibold))
+                        .zoomSystemFont(size: 21, weight: .semibold)
                         .foregroundStyle(style.accent)
                         .scaleEffect(hovering && !reduceMotion ? 1.08 : 1.0)
                 }
@@ -601,15 +598,15 @@ private struct OverviewSimpleTaskRow: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(name)
-                        .font(.custom("Avenir Next", size: 18).weight(.semibold))
+                        .zoomCustomFont("Avenir Next", size: 18, weight: .semibold)
                     Text(detail)
-                        .font(.custom("Avenir Next", size: 14.5))
+                        .zoomCustomFont("Avenir Next", size: 14.5)
                         .foregroundStyle(style.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
+                    .zoomSystemFont(size: 13, weight: .semibold)
                     .foregroundStyle(hovering ? style.accent : style.secondaryText.opacity(0.6))
                     .offset(x: hovering && !reduceMotion ? 4 : 0)
             }
@@ -650,7 +647,7 @@ private struct OverviewHeroTile: View {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .fill(style.accent.opacity(hovering ? 0.26 : 0.14))
                     Image(systemName: icon)
-                        .font(.system(size: 17, weight: .semibold))
+                        .zoomSystemFont(size: 17, weight: .semibold)
                         .foregroundStyle(style.accent)
                         .scaleEffect(hovering && !reduceMotion ? 1.12 : 1.0)
                 }
@@ -658,10 +655,10 @@ private struct OverviewHeroTile: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.custom("Avenir Next", size: 14.5).weight(.semibold))
+                        .zoomCustomFont("Avenir Next", size: 14.5, weight: .semibold)
                         .foregroundStyle(style.text)
                     Text(subtitle)
-                        .font(.custom("Avenir Next", size: 11.5))
+                        .zoomCustomFont("Avenir Next", size: 11.5)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -715,7 +712,7 @@ private struct OverviewToolRow: View {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(style.accent.opacity(hovering ? 0.20 : 0.11))
                     Image(systemName: icon)
-                        .font(.system(size: 14, weight: hovering ? .semibold : .medium))
+                        .zoomSystemFont(size: 14, weight: hovering ? .semibold : .medium)
                         .foregroundStyle(style.accent)
                         .scaleEffect(hovering && !reduceMotion ? 1.08 : 1.0)
                 }
@@ -723,16 +720,16 @@ private struct OverviewToolRow: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 13.5, weight: .medium))
+                        .zoomSystemFont(size: 13.5, weight: .medium)
                         .foregroundStyle(style.text)
                     Text(detail)
-                        .font(.system(size: 11.5))
+                        .zoomSystemFont(size: 11.5)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .zoomSystemFont(size: 10.5, weight: .semibold)
                     .foregroundStyle(hovering ? style.accent : Color.secondary.opacity(0.42))
                     .offset(x: hovering && !reduceMotion ? 3 : 0)
             }
@@ -768,21 +765,21 @@ private struct OverviewStorageCard: View {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(reading?.name ?? "Mac Storage")
-                        .font(.system(size: 12, weight: .semibold))
+                        .zoomSystemFont(size: 12, weight: .semibold)
                         .foregroundStyle(.secondary)
                     if let reading {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text(reading.available.humanReadable)
-                                .font(.system(size: 28, weight: .semibold, design: .rounded))
+                                .zoomSystemFont(size: 28, weight: .semibold, design: .rounded)
                                 .monospacedDigit()
                             Text("available of \(reading.total.humanReadable)")
-                                .font(.system(size: 13))
+                                .zoomSystemFont(size: 13)
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
                         }
                     } else {
                         Text("Reading storage…")
-                            .font(.system(size: 20, weight: .semibold))
+                            .zoomSystemFont(size: 20, weight: .semibold)
                     }
                 }
                 Spacer(minLength: 16)
@@ -814,7 +811,7 @@ private struct OverviewStorageCard: View {
                         Text("Scanning reads your files without moving anything.")
                     }
                 }
-                .font(.system(size: 11.5))
+                .zoomSystemFont(size: 11.5)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
             }
@@ -848,12 +845,12 @@ private struct OverviewActivity: View {
                     else { Image(systemName: "list.bullet.rectangle").foregroundStyle(.secondary) }
                     VStack(alignment: .leading, spacing: 3) {
                         Text(model.phase == .scanning ? "Clean Up is scanning" : "Your Clean Up results")
-                            .font(.system(size: 13, weight: .semibold))
+                            .zoomSystemFont(size: 13, weight: .semibold)
                         Text(model.phase == .scanning ? model.progressLine : "\(model.candidates.count) items · \(model.cleanerTotal.sizeDescription)\(model.wasStopped ? " · Partial scan" : "")")
-                            .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                            .zoomSystemFont(size: 12).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer()
-                    Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right").zoomSystemFont(size: 11).foregroundStyle(.secondary)
                 }
                 .padding(14)
                 .contentShape(Rectangle())
@@ -880,13 +877,13 @@ struct SidebarNavigationRow: View {
         Button(action: action) {
             HStack(spacing: 9) {
                 Image(systemName: icon)
-                    .font(.system(size: 14, weight: selected ? .semibold : .medium))
+                    .zoomSystemFont(size: 14, weight: selected ? .semibold : .medium)
                     .symbolRenderingMode(.monochrome)
                     .foregroundStyle(selected ? style.accent : (hovering ? style.text : .secondary))
                     .scaleEffect(hovering && !selected && !reduceMotion ? 1.07 : 1.0)
                     .frame(width: 18, height: 18, alignment: .center)
                 Text(title)
-                    .font(.custom("Avenir Next", size: guided ? 15 : 13.5).weight(selected ? .semibold : .medium))
+                    .zoomCustomFont("Avenir Next", size: guided ? 15 : 13.5, weight: selected ? .semibold : .medium)
                     .foregroundStyle(selected ? style.text : (hovering ? style.text : style.secondaryText))
                     .lineLimit(guided ? 2 : 1)
                 Spacer(minLength: 0)
@@ -1024,22 +1021,22 @@ private struct HousekeeperGuidedTourOverlay: View {
                     .frame(width: 34, height: 34)
                     .overlay {
                         Image(systemName: "sparkles")
-                            .font(.system(size: 15, weight: .bold))
+                            .zoomSystemFont(size: 15, weight: .bold)
                             .foregroundStyle(.white)
                     }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Step \(index + 1) of \(HousekeeperTourStep.all.count)")
-                        .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
+                        .zoomSystemFont(size: 11, weight: .bold, design: .rounded).monospacedDigit()
                         .foregroundStyle(accent)
                     Text(step.title)
-                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .zoomSystemFont(size: 14, weight: .bold, design: .rounded)
                         .foregroundStyle(.primary)
                 }
                 Spacer(minLength: 0)
             }
 
             Text(step.body)
-                .font(.system(size: 12.5))
+                .zoomSystemFont(size: 12.5)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .lineSpacing(2)
@@ -1058,7 +1055,7 @@ private struct HousekeeperGuidedTourOverlay: View {
                     onFinish()
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 11.5, weight: .medium))
+                .zoomSystemFont(size: 11.5, weight: .medium)
                 .foregroundStyle(.secondary)
 
                 if index > 0 {

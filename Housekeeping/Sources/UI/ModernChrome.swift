@@ -222,7 +222,7 @@ struct HousekeepingButtonStyle: ButtonStyle {
         }()
 
         return labelWithBounce(configuration.label)
-            .font(guided ? .custom("Avenir Next", size: 15).weight(.semibold) : style.labelFont)
+            .font(guided ? TextZoom.customFont(size: 15, weight: .semibold) : style.labelFont)
             .foregroundStyle((kind == .primary || kind == .destructive) && enabled ? Color.white : style.text)
             .padding(.horizontal, kind == .quiet ? 11 : 16)
             .padding(.vertical, 8)
@@ -391,7 +391,7 @@ struct RailButton: View {
             HStack(spacing: 11) {
                 disc
                 Text(title)
-                    .font(.system(size: 12, weight: .medium))
+                    .zoomSystemFont(size: 12, weight: .medium)
                     .foregroundStyle(labelColor)
                     .multilineTextAlignment(.leading)
                     .lineLimit(2)
@@ -532,7 +532,7 @@ struct RailButton: View {
             }
         } else {
             Image(systemName: systemImage)
-                .font(.system(size: diameter * 0.42, weight: .semibold))
+                .zoomSystemFont(size: diameter * 0.42, weight: .semibold)
                 .foregroundStyle(.white)
         }
     }
@@ -751,13 +751,13 @@ struct HeroMeter: View {
     private var readout: some View {
         VStack(spacing: 3) {
             Image(systemName: symbol)
-                .font(.system(size: 19, weight: .semibold))
+                .zoomSystemFont(size: 19, weight: .semibold)
                 .foregroundStyle(style.accent)
                 .padding(.bottom, 2)
 
             if let centerText {
                 Text(centerText)
-                    .font(.system(size: 32, weight: .semibold, design: .rounded))
+                    .zoomSystemFont(size: 32, weight: .semibold, design: .rounded)
                     .monospacedDigit()
                     .minimumScaleFactor(0.45)
                     .lineLimit(1)
@@ -767,7 +767,7 @@ struct HeroMeter: View {
                     .frame(maxWidth: size * 0.74)
             } else if progress != nil {
                 Text("\(Int((fraction * 100).rounded()))%")
-                    .font(.system(size: 38, weight: .semibold, design: .rounded))
+                    .zoomSystemFont(size: 38, weight: .semibold, design: .rounded)
                     .monospacedDigit()
                     .foregroundStyle(style.text)
                     .contentTransition(.numericText())
@@ -817,7 +817,7 @@ struct IconChip: View {
             }
             .overlay {
                 Image(systemName: systemImage)
-                    .font(.system(size: size * 0.48, weight: .semibold))
+                    .zoomSystemFont(size: size * 0.48, weight: .semibold)
                     .foregroundStyle(tint)
             }
             .frame(width: size, height: size)
@@ -861,7 +861,7 @@ struct BadgePill: View {
     var body: some View {
         HStack(spacing: 5) {
             if let systemImage {
-                Image(systemName: systemImage).font(.system(size: 10, weight: .bold))
+                Image(systemName: systemImage).zoomSystemFont(size: 10, weight: .bold)
             }
             Text(text)
         }
@@ -900,7 +900,7 @@ struct TaskProgressCue: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: symbol)
-                .font(.system(size: 16, weight: .medium))
+                .zoomSystemFont(size: 16, weight: .medium)
                 .foregroundStyle(style.accent)
                 .frame(width: 34, height: 34)
                 .background(style.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))

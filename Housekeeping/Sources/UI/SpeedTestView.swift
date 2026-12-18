@@ -42,9 +42,9 @@ struct SpeedTestView: View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Speed Test")
-                    .font(style.isRetro ? style.titleFont : .system(size: 25, weight: .semibold, design: .rounded))
+                    .font(style.isRetro ? style.titleFont : TextZoom.systemFont(size: 25, weight: .semibold, design: .rounded))
                 Text("Measures your current download, upload, and latency. Changes no network settings.")
-                    .font(.system(size: 13))
+                    .zoomSystemFont(size: 13)
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 16)
@@ -65,9 +65,9 @@ struct SpeedTestView: View {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Test Engine")
-                        .font(.system(size: 13, weight: .semibold))
+                        .zoomSystemFont(size: 13, weight: .semibold)
                     Text(engine.provider.subtitle)
-                        .font(.system(size: 12))
+                        .zoomSystemFont(size: 12)
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 12)
@@ -95,7 +95,7 @@ struct SpeedTestView: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(style.caution)
                     Text(message)
-                        .font(.system(size: 12.5))
+                        .zoomSystemFont(size: 12.5)
                         .foregroundStyle(style.text)
                 }
             }
@@ -164,10 +164,10 @@ struct SpeedTestView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Image(systemName: symbol)
-                    .font(.system(size: 13, weight: .medium))
+                    .zoomSystemFont(size: 13, weight: .medium)
                     .foregroundStyle(active ? style.accent : .secondary)
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold))
+                    .zoomSystemFont(size: 12, weight: .semibold)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
                 if active {
@@ -176,11 +176,11 @@ struct SpeedTestView: View {
             }
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(value)
-                    .font(.system(size: 32, weight: .semibold, design: .rounded))
+                    .zoomSystemFont(size: 32, weight: .semibold, design: .rounded)
                     .monospacedDigit()
                     .foregroundStyle(style.text)
                 Text(unit)
-                    .font(.system(size: 13))
+                    .zoomSystemFont(size: 13)
                     .foregroundStyle(.secondary)
             }
         }
@@ -194,9 +194,9 @@ struct SpeedTestView: View {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(result.verdictTitle)
-                        .font(.system(size: 14, weight: .semibold))
+                        .zoomSystemFont(size: 14, weight: .semibold)
                     Text(result.verdictDetail)
-                        .font(.system(size: 12.5))
+                        .zoomSystemFont(size: 12.5)
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 12)
@@ -234,10 +234,10 @@ struct SpeedTestView: View {
     private func detailBadge(label: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
-                .font(.system(size: 10.5, weight: .medium))
+                .zoomSystemFont(size: 10.5, weight: .medium)
                 .foregroundStyle(.secondary)
             Text(value)
-                .font(.system(size: 12, weight: .medium))
+                .zoomSystemFont(size: 12, weight: .medium)
                 .monospacedDigit()
         }
     }
@@ -246,13 +246,13 @@ struct SpeedTestView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Recent Tests")
-                    .font(.system(size: 14, weight: .semibold))
+                    .zoomSystemFont(size: 14, weight: .semibold)
                 Spacer()
                 Button("Clear History") {
                     engine.clearHistory()
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 12))
+                .zoomSystemFont(size: 12)
                 .foregroundStyle(.secondary)
             }
 
@@ -260,24 +260,24 @@ struct SpeedTestView: View {
                 ForEach(Array(engine.history.enumerated()), id: \.element.id) { index, item in
                     HStack(spacing: 14) {
                         Text(Self.dateFormatter.string(from: item.date))
-                            .font(.system(size: 12))
+                            .zoomSystemFont(size: 12)
                             .foregroundStyle(.secondary)
                             .frame(width: 132, alignment: .leading)
                         Text(String(format: "↓ %.1f Mbps", item.downloadMbps))
-                            .font(.system(size: 12.5, weight: .medium))
+                            .zoomSystemFont(size: 12.5, weight: .medium)
                             .monospacedDigit()
                             .frame(width: 105, alignment: .leading)
                         Text(String(format: "↑ %.1f Mbps", item.uploadMbps))
-                            .font(.system(size: 12.5, weight: .medium))
+                            .zoomSystemFont(size: 12.5, weight: .medium)
                             .monospacedDigit()
                             .frame(width: 105, alignment: .leading)
                         Text(String(format: "%.0f ms", item.pingMs))
-                            .font(.system(size: 12))
+                            .zoomSystemFont(size: 12)
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                             .frame(width: 58, alignment: .leading)
                         Text(item.provider.title)
-                            .font(.system(size: 11.5))
+                            .zoomSystemFont(size: 11.5)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                         Spacer(minLength: 0)
@@ -285,7 +285,7 @@ struct SpeedTestView: View {
                             copyResult(item)
                         } label: {
                             Image(systemName: copiedID == item.id ? "checkmark" : "doc.on.doc")
-                                .font(.system(size: 11))
+                                .zoomSystemFont(size: 11)
                                 .foregroundStyle(.secondary)
                         }
                         .buttonStyle(.plain)
@@ -358,16 +358,16 @@ private struct SpeedArcGauge: View {
 
             VStack(spacing: 2) {
                 Text(phaseLabel)
-                    .font(.system(size: 9.5, weight: .bold))
+                    .zoomSystemFont(size: 9.5, weight: .bold)
                     .tracking(1.1)
                     .foregroundStyle(style.secondaryText)
                 Text(mbps > 0 ? (mbps >= 100 ? String(format: "%.0f", mbps) : String(format: "%.1f", mbps)) : "—")
-                    .font(.system(size: 30, weight: .semibold, design: .rounded))
+                    .zoomSystemFont(size: 30, weight: .semibold, design: .rounded)
                     .monospacedDigit()
                     .foregroundStyle(style.text)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: mbps)
                 Text("Mbps")
-                    .font(.system(size: 11))
+                    .zoomSystemFont(size: 11)
                     .foregroundStyle(style.secondaryText)
             }
             .offset(y: 4)

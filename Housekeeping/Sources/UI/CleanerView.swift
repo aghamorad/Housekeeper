@@ -153,7 +153,7 @@ struct CleanerView: View {
             HStack(spacing: 10) {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 12))
+                        .zoomSystemFont(size: 12)
                         .foregroundColor(style.secondaryText)
                     TextField("Search names, paths, or explanations…", text: $model.query)
                         .textFieldStyle(.plain)
@@ -258,7 +258,7 @@ struct CleanerView: View {
         } label: {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: category.systemImage)
-                    .font(.system(size: 13, weight: .medium))
+                    .zoomSystemFont(size: 13, weight: .medium)
                     .foregroundColor(isSelected ? style.accent : style.secondaryText)
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 2) {
@@ -717,7 +717,7 @@ struct CleanerView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 8) {
                             Image(systemName: "arrow.3.trianglepath")
-                                .font(.system(size: 15, weight: .semibold))
+                                .zoomSystemFont(size: 15, weight: .semibold)
                                 .foregroundColor(style.accent)
                             Text("macOS Purgeable Space")
                                 .font(style.labelFont)
@@ -788,7 +788,7 @@ struct CleanerView: View {
                         if let note = model.purgeable.lastReclaimNote {
                             HStack(alignment: .top, spacing: 8) {
                                 Image(systemName: "info.circle.fill")
-                                    .font(.system(size: 12))
+                                    .zoomSystemFont(size: 12)
                                     .foregroundColor(style.positive)
                                 Text(note)
                                     .font(style.smallFont)
@@ -822,7 +822,7 @@ struct CleanerView: View {
                             ForEach(model.purgeable.localSnapshots, id: \.self) { snap in
                                 HStack(spacing: 8) {
                                     Image(systemName: "clock.arrow.circlepath")
-                                        .font(.system(size: 11))
+                                        .zoomSystemFont(size: 11)
                                         .foregroundColor(style.accent)
                                     Text(snap)
                                         .font(style.pathFont)
@@ -843,14 +843,14 @@ struct CleanerView: View {
     private func purgeableMetricTile(title: String, value: String, caption: String, highlight: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(.system(size: 11, weight: .medium))
+                .zoomSystemFont(size: 11, weight: .medium)
                 .foregroundColor(style.secondaryText)
             Text(value)
-                .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
+                .zoomSystemFont(size: 20, weight: .bold, design: .rounded).monospacedDigit()
                 .foregroundColor(highlight ? style.accent : style.text)
                 .lineLimit(1)
             Text(caption)
-                .font(.system(size: 10.5))
+                .zoomSystemFont(size: 10.5)
                 .foregroundColor(style.secondaryText)
         }
         .padding(12)

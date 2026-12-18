@@ -318,7 +318,7 @@ struct GuidedCleanupView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(item.path.lastPathComponent)
-                        .font(.system(size: 16, weight: .bold, design: .monospaced))
+                        .zoomSystemFont(size: 16, weight: .bold, design: .monospaced)
                     explanation("Exact path", item.path.path)
                     explanation("Measured size", item.size.sizeDescription)
 
@@ -383,7 +383,7 @@ struct GuidedCleanupView: View {
     private var completion: some View {
         VStack(spacing: 16) {
             Image(systemName: "checkmark.circle")
-                .font(.system(size: 42))
+                .zoomSystemFont(size: 42)
                 .foregroundColor(.green)
             Text("Guided Review Complete")
                 .font(style.titleFont)
