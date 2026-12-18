@@ -416,3 +416,43 @@ struct LocationRow: Identifiable, Hashable {
     var country: String { representative.country }
     var flag: String? { representative.flag }
 }
+
+/// How location picks survive a change of granularity or interface mode.
+///
+/// Kept pure and outside the model so the rule that "switching to Advanced
+/// must not silently hide the datacenters" can be locked in a unit test.
+enum RouteSelectionPolicy {
+    /// The key a city row uses: `countryCode|city`.
+    static func cityKey(_ location: VPNLocation) -> String {
+        "\(location.countryCode)|\(location.city)"
+    }
+
+    /// The one datacenter a city row tests in city mode. Matches the city
+    /// row's representative (sorted by country, city, node) so switching to
+    /// Advanced keeps the exact route the user already chose.
+    static func representativeDatacenterID(forCityKey key: String,
+                                            locations: [VPNLocation]) -> String? {
+        locations
+            .filter { cityKey($0) == key }
+            .sorted { ($0.country, $0.city, $0.node) < ($1.country, $1.city, $1.node) }
+            .first?.id
+    }
+
+    /// City keys → the single datacenter each city row stood for.
+    static func representativeDatacenterIDs(forCityKeys keys: Set<String>,
+                                             locations: [VPNLocation]) -> Set<String> {
+        Set(keys.compactMap { representativeDatacenterID(forCityKey: $0, locations: locations) })
+    }
+
+    /// City keys → every datacenter inside those cities.
+    static func allDatacenterIDs(forCityKeys keys: Set<String>,
+                                 locations: [VPNLocation]) -> Set<String> {
+        Set(locations.filter { keys.contains(cityKey($0)) }.map(\.id))
+    }
+
+    /// Datacenter ids → the cities that contain them.
+    static func cityKeys(forDatacenterIDs ids: Set<String>,
+                         locations: [VPNLocation]) -> Set<String> {
+        Set(locations.filter { ids.contains($0.id) }.map(cityKey))
+    }
+}

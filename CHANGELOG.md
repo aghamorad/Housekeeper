@@ -1,3 +1,11 @@
+## 0.38.19 — Route Sweep Responsive Layout & Real Datacenter Picking
+
+- **Advanced mode now opens on individual datacenters** and keeps the exact picked server per city (no silent expansion to the whole city, no lost picks), expanding the countries that hold your choices.
+- **Eliminated the collapsed list bug:** the advanced server list is no longer a nested scroll view inside a fixed-height column — the whole settings column scrolls, so short windows and enlarged text never hide every country behind a 0pt viewport.
+- **Responsive Route Sweep:** below 860pt content width, Setup and Results become a single pane with the run bar always visible; secondary toolbar actions collapse into 44pt icon-only glass capsules with help labels instead of squeezing their words. The header title/subtitle wrap cleanly instead of clipping.
+- **Clearer, larger controls:** renamed selection actions ("Select all shown", "First per country", "Only picked", "Clear picks"), added a live granularity explanation, hover feedback and 36pt hit rows in the location list.
+- **Regression guards:** `RouteSelectionPolicy` unit tests (`449` safety assertions), `docs/failures/010-route-sweep-advanced-collapse.md`, and new `script/check_harness.py` checks (`24/24`).
+
 ## 0.38.18 — Liquid Glass Traffic-Light Inset Fix
 
 - **Unified Toolbar Traffic-Light Inset (`AppDelegate.swift`, `HousekeepingApp.swift`, `ContentView.swift`):** Attached an invisible `.unified` `NSToolbar` in Liquid Glass mode (`HousekeeperFloatingHeader`), hiding AppKit's `Decoration` / `ToolbarView` chrome while moving the close/minimize/zoom traffic lights cleanly inside the `28pt` continuous-corner sidebar sheet (`AXCloseButton` at `(20, 19)` relative to the window) and preserving `View → Enter Full Screen`.

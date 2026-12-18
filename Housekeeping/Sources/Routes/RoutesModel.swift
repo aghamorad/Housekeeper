@@ -84,12 +84,37 @@ final class RoutesModel: ObservableObject {
     @Published var uiMode: UIMode = .simple {
         didSet {
             guard uiMode != oldValue else { return }
-            // Switching to Advanced keeps the reader's exact current locations,
-            // protocols and ports intact so nothing is unexpectedly overwritten.
-            if uiMode == .simple {
+            if uiMode == .advanced {
+                // Advanced is where individual datacenters are chosen. Opening
+                // it while still grouped by city left the reader staring at
+                // one row per city and no obvious way to reach the machines
+                // inside it. Switch to the full datacenter list and carry the
+                // exact same route picks across (one representative per city).
+                enterAdvancedMode()
+            } else {
+                // Switching back to Simple prepares its own presets.
                 prepareSimpleMode()
             }
         }
+    }
+
+    /// Leaves the current picks untouched, but shows every datacenter so the
+    /// Advanced list can actually be used to choose between them.
+    private func enterAdvancedMode() {
+        guard granularity == .city, !selectedKeys.isEmpty else {
+            if granularity == .city {
+                suppressGranularityTranslation = true
+                granularity = .datacenter
+                suppressGranularityTranslation = false
+            }
+            return
+        }
+        let mapped = RouteSelectionPolicy.representativeDatacenterIDs(
+            forCityKeys: selectedKeys, locations: locations)
+        suppressGranularityTranslation = true
+        granularity = .datacenter
+        suppressGranularityTranslation = false
+        selectedKeys = mapped
     }
 
     /// The countries the simple interface is pointed at, by display name.
@@ -362,11 +387,11 @@ final class RoutesModel: ObservableObject {
         guard !oldKeys.isEmpty else { return }
 
         if oldGranularity == .city && newGranularity == .datacenter {
-            let matchingIDs = locations.filter { oldKeys.contains("\($0.countryCode)|\($0.city)") }.map(\.id)
-            selectedKeys = Set(matchingIDs)
+            selectedKeys = RouteSelectionPolicy.allDatacenterIDs(
+                forCityKeys: oldKeys, locations: locations)
         } else if oldGranularity == .datacenter && newGranularity == .city {
-            let matchingCities = locations.filter { oldKeys.contains($0.id) }.map { "\($0.countryCode)|\($0.city)" }
-            selectedKeys = Set(matchingCities)
+            selectedKeys = RouteSelectionPolicy.cityKeys(
+                forDatacenterIDs: oldKeys, locations: locations)
         }
     }
 

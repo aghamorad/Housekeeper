@@ -1,3 +1,13 @@
+## 2026-12-18 — Housekeeper 0.38.19 (95): Route Sweep Responsive Layout & Real Datacenter Picking
+
+**What changed:**
+- **Advanced opens on individual datacenters** (`RoutesModel.enterAdvancedMode` + pure `RouteSelectionPolicy` in `RouteModels.swift`): keeps exactly one representative per previously picked city (no silent expansion, no lost picks) and auto-expands the countries holding those picks. Manual City/Every datacenter toggles translate the selection (city→all members, datacenter→cities).
+- **Fixed collapsed advanced list** (`UI/RoutesView.swift`): the server list is no longer a nested `ScrollView` inside a fixed-height column; the entire advanced settings column scrolls, so short windows/enlarged text never crush the list to 0pt. Provider selection moved into the renamed **Client & Options** tab; the plain guide lives there too.
+- **Responsive Route Sweep:** `GeometryReader` switches below 860pt content width to a Setup/Results single pane with the run bar always visible; the header drops its duplicate title and collapses Refresh / Update List / Clear to 44pt icon-only glass capsules (`ThemeButton.iconOnly`) with help/accessibility labels; selection actions wrap in an adaptive grid with clearer labels ("Select all shown", "First per country", "Only picked", "Clear picks"); compact run bar hides the long log sentence and uses a Log folder icon.
+- **Larger, clearer list rows:** 36pt minimum height, real node tooltips, hover highlight, 12.5pt city labels, bigger checkbox glyphs.
+- **Regression guards:** `HousekeepingTests/SafetyTests.swift` RouteSelectionPolicy assertions (`449` safety assertions), `docs/failures/010-route-sweep-advanced-collapse.md`, `script/check_harness.py` new Route Sweep checks (`24/24`), design rule recorded in `docs/DESIGN.md`.
+- **Verified:** `script/typecheck.sh` PASS (`-warnings-as-errors`), `script/check_harness.py` `24 passed, 0 failed`, `script/test_safety.sh` `449` assertions, `scan_ui_slop.py` `0 BAN / 0 WARN`, universal `dist/v0.38.19/Housekeeper.app` built, signed, installed to `/Applications/Housekeeper.app` (0.38.19), live screenshots inspected at 1100×645 (two-column with 9 visible countries) and 940×620 (compact Setup pane with visible datacenter rows, label-safe icon buttons, log-folder icon); selecting Australia ticked all 5 servers and counted 5 routes.
+
 ## 2026-12-17 — Housekeeper 0.38.18 (94): Official Packaged Release for Unified Traffic-Light Inset Fix
 
 **What changed:**

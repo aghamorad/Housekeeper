@@ -29,35 +29,62 @@ struct RoutesView: View {
     @State private var showAllSimpleCountries = false
     @State private var showPlainGuide = false
     @State private var showLiveTunnelWarning = false
+    /// Narrow windows show the settings and the results one at a time, so a
+    /// 940pt window never crushes the server list to zero height or clips the
+    /// results column.
+    @State private var compactPane: RoutePane = .setup
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
+        GeometryReader { proxy in
+            let isCompact = proxy.size.width < 860
+            VStack(spacing: 0) {
+                header(isCompact: isCompact)
+                Divider()
 
-            if let banner = model.banner {
-                bannerBar(banner, tint: style.accent)
-                Divider()
-            }
-            if let error = model.engine.errorMessage {
-                bannerBar(error, tint: style.negative)
-                Divider()
-            }
-            if let cleanup = model.engine.cleanupMessage {
-                cleanupBar(cleanup)
-                Divider()
-            }
+                if let banner = model.banner {
+                    bannerBar(banner, tint: style.accent)
+                    Divider()
+                }
+                if let error = model.engine.errorMessage {
+                    bannerBar(error, tint: style.negative)
+                    Divider()
+                }
+                if let cleanup = model.engine.cleanupMessage {
+                    cleanupBar(cleanup)
+                    Divider()
+                }
 
-            HStack(spacing: 0) {
-                settingsColumn
-                    .frame(width: 404)
-                Divider()
-                resultsColumn
-                    .frame(maxWidth: .infinity)
-            }
+                if isCompact {
+                    compactPaneBar
+                    Divider()
+                    if compactPane == .setup {
+                        settingsColumn(compact: true)
+                    } else {
+                        resultsColumn
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    Divider()
+                    stickyRunBar(compact: true)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                } else {
+                    HStack(spacing: 0) {
+                        VStack(spacing: 0) {
+                            settingsColumn(compact: false)
+                            Divider()
+                            stickyRunBar(compact: false)
+                                .padding(14)
+                        }
+                            .frame(width: min(420, max(350, proxy.size.width * 0.40)))
+                        Divider()
+                        resultsColumn
+                            .frame(maxWidth: .infinity)
+                    }
+                }
 
-            Divider()
-            footer
+                Divider()
+                footer
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(style.isRetro ? style.windowBackground : Color.clear)
@@ -84,7 +111,48 @@ struct RoutesView: View {
             let activeName = model.activeConnectedVPN?.kind.displayName ?? "Your VPN"
             Text("\(activeName) is connected right now. Running a live tunnel sweep on \(model.providerKind.displayName) will temporarily disconnect it while testing routes. Surfshark Direct Check tests servers without touching your active VPN.")
         }
+        .onChange(of: model.uiMode) { _ in expandSelectedCountries() }
+        .onChange(of: model.granularity) { _ in expandSelectedCountries() }
+        .onChange(of: model.engine.isRunning) { running in
+            if running { compactPane = .results }
+        }
         .task { await model.loadIfNeeded() }
+    }
+
+    // MARK: - Narrow-window pane switch
+
+    private var compactPaneBar: some View {
+        HStack(spacing: 10) {
+            Picker("", selection: $compactPane) {
+                ForEach(RoutePane.allCases) { pane in
+                    Text(pane.title).tag(pane)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 280)
+
+            Spacer(minLength: 6)
+
+            if model.engine.isRunning { runningChip }
+
+            if compactPane == .setup, !model.engine.results.isEmpty {
+                Text("\(model.engine.results.count) tested")
+                    .font(style.smallFont)
+                    .foregroundColor(style.secondaryText)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+
+    /// Opens the countries that hold the current picks so a user who just
+    /// switched to datacenter view sees the machines they are choosing.
+    private func expandSelectedCountries() {
+        guard model.uiMode == .advanced else { return }
+        let selected = model.rows.filter { model.selectedKeys.contains($0.id) }.map(\.country)
+        guard !selected.isEmpty else { return }
+        expandedCountries.formUnion(selected)
     }
 
     // MARK: - Cleanup banner
@@ -123,31 +191,64 @@ struct RoutesView: View {
 
     // MARK: - Header
 
-    private var header: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Test Routes")
-                    .font(style.titleFont)
-                    .foregroundColor(style.text)
-                Text("Try the routes your client offers and find the one that actually carries traffic.")
-                    .font(style.smallFont)
-                    .foregroundColor(style.secondaryText)
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(model.providerKind == .surfshark ? Color.green : (model.status.tunnel == .connected ? Color.green : Color.secondary.opacity(0.5)))
-                        .frame(width: 7, height: 7)
-                    Text(model.providerKind == .surfshark
-                         ? "Direct server check · leaves your active VPN connected"
-                         : (model.status.tunnel == .connected
-                            ? "Tunnel up\(model.status.publicIP.map { " · exit \($0)" } ?? "")"
-                            : "No tunnel up right now"))
-                        .font(style.smallFont)
-                        .foregroundColor(style.secondaryText)
+    private func header(isCompact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: isCompact ? 10 : 0) {
+            if isCompact {
+                // Housekeeper's own top bar already says "Route Sweep"; in a
+                // narrow window keep the live VPN status and controls, and
+                // give the reclaimed height to the location list.
+                statusRow
+                toolbar(compact: true)
+            } else {
+                HStack(alignment: .center, spacing: 12) {
+                    titleBlock
+                    Spacer(minLength: 8)
+                    toolbar(compact: false)
                 }
             }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 
-            Spacer()
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Test Routes")
+                .font(style.titleFont)
+                .foregroundColor(style.text)
+            Text("Try the routes your client offers and find the one that actually carries traffic.")
+                .font(style.smallFont)
+                .foregroundColor(style.secondaryText)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            statusRow
+        }
+        .layoutPriority(1)
+    }
 
+    private var statusRow: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(model.providerKind == .surfshark ? Color.green : (model.status.tunnel == .connected ? Color.green : Color.secondary.opacity(0.5)))
+                .frame(width: 7, height: 7)
+            Text("\(model.providerKind.displayName) · " + (model.providerKind == .surfshark
+                 ? "direct check, leaves your active VPN connected"
+                 : (model.status.tunnel == .connected
+                    ? "tunnel up\(model.status.publicIP.map { " · exit \($0)" } ?? "")"
+                    : "no tunnel up right now")))
+                .font(style.smallFont)
+                .foregroundColor(style.secondaryText)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// The header toolbar. In a narrow window the secondary actions keep their
+    /// 44pt glass capsule and become icon-only with help/accessibility labels,
+    /// instead of squeezing their titles into unreadable slivers.
+    private func toolbar(compact: Bool) -> some View {
+        HStack(spacing: 8) {
             if model.engine.isRunning { runningChip }
 
             Picker("", selection: $model.uiMode) {
@@ -157,7 +258,7 @@ struct RoutesView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: 172)
+            .frame(width: compact ? 150 : 172)
             .disabled(model.engine.isRunning)
             .help("Simple picks the settings and explains the result. Advanced exposes every control.")
 
@@ -165,23 +266,28 @@ struct RoutesView: View {
                 title: "Refresh",
                 systemImage: "arrow.clockwise",
                 isEnabled: !model.engine.isRunning && !model.isRefreshing,
-                help: "Re-read the client's status and server list."
+                help: "Re-read the client's status and server list.",
+                iconOnly: compact
             ) {
                 Task { await model.refreshAll() }
             }
 
             ThemeButton(
                 title: "Update List",
+                systemImage: "arrow.triangle.2.circlepath",
                 isEnabled: !model.engine.isRunning && !model.isRefreshing,
-                help: "Fetch or reload the server list from the client."
+                help: "Fetch or reload the server list from the client.",
+                iconOnly: compact
             ) {
                 model.refreshLocations()
             }
 
             ThemeButton(
                 title: "Clear",
+                systemImage: "trash",
                 isEnabled: !model.engine.results.isEmpty && !model.engine.isRunning,
-                help: "Throw the measured results away. They can be taken again at any time."
+                help: "Throw the measured results away. They can be taken again at any time.",
+                iconOnly: compact
             ) {
                 model.engine.clearResults()
                 selectedResultID = nil
@@ -230,21 +336,21 @@ struct RoutesView: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "square.and.arrow.down")
-                        Text("Save As…")
+                        if !compact { Text("Save As…") }
                     }
                     .font(.system(size: 11, weight: .semibold))
-                    .padding(.horizontal, 9)
+                    .padding(.horizontal, compact ? 10 : 9)
                     .padding(.vertical, 4)
-                    .background(style.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
+                    .frame(minHeight: compact ? 30 : 26)
+                    .background(style.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
                     .foregroundStyle(style.accent)
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
                 .help("Save checked routes to Markdown, CSV, or Text file, or copy to clipboard.")
+                .accessibilityLabel("Save results as a file")
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
     }
 
     private var runningChip: some View {
@@ -291,7 +397,7 @@ struct RoutesView: View {
 
     // MARK: - The settings column
 
-    private var settingsColumn: some View {
+    private func settingsColumn(compact: Bool) -> some View {
         VStack(spacing: 0) {
             if model.uiMode == .simple {
                 ScrollView {
@@ -300,16 +406,12 @@ struct RoutesView: View {
                         if model.providerKind == .expressvpn { expressMCPSettings }
                         simpleSettings
                     }
-                    .padding(14)
+                    .padding(compact ? 12 : 14)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {
-                advancedSettings
+                advancedSettings(compact: compact)
             }
-
-            Divider()
-            stickyRunBar
-                .padding(14)
         }
     }
 
@@ -677,7 +779,7 @@ struct RoutesView: View {
         }
     }
 
-    private var stickyRunBar: some View {
+    private func stickyRunBar(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Text(model.uiMode == .simple ? targetCountWording : routeBreakdownWording)
@@ -696,7 +798,7 @@ struct RoutesView: View {
                     .foregroundColor(style.caution)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            keepLogQuestion
+            keepLogQuestion(compact: compact)
             if model.engine.isRunning {
                 ThemeButton(title: "Stop Sweep", isPrimary: true, help: "Stop the test and keep what has been tried so far.") {
                     model.stopTest()
@@ -729,10 +831,9 @@ struct RoutesView: View {
 
     // MARK: Advanced settings
 
-    private var advancedSettings: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                providerSection
+    private func advancedSettings(compact: Bool) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
                 Picker("", selection: $advancedTab) {
                     ForEach(AdvancedTab.allCases) { tab in
                         Text(tab.title).tag(tab)
@@ -740,34 +841,22 @@ struct RoutesView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-            }
-            .padding(14)
 
-            Divider()
-
-            switch advancedTab {
-            case .locations:
-                serversSection
-            case .protocols:
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        protocolsSection
-                    }
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            case .settings:
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        if model.providerKind == .expressvpn { expressMCPSettings }
-                        optionsSection
-                    }
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                switch advancedTab {
+                case .locations:
+                    serversSection
+                case .protocols:
+                    protocolsSection
+                case .settings:
+                    providerSection
+                    if model.providerKind == .expressvpn { expressMCPSettings }
+                    optionsSection
+                    routePlainGuideCard
                 }
             }
+            .padding(compact ? 12 : 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private var providerSection: some View {
@@ -797,6 +886,16 @@ struct RoutesView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .disabled(model.engine.isRunning)
+                .help(model.granularity == .city
+                      ? "Shows one server per city. Switch to Every datacenter to pick each machine separately."
+                      : "Shows every server separately, so you can pick the machines inside a city.")
+
+                Text(model.granularity == .city
+                     ? "One server per city. Tap Every datacenter to choose the individual servers inside a city."
+                     : "Every server is listed separately. Open a country and a city, then tick the machines to test.")
+                    .font(style.smallFont)
+                    .foregroundColor(style.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 5) {
@@ -820,24 +919,36 @@ struct RoutesView: View {
 
                 searchField
 
-                HStack(spacing: 6) {
-                    ThemeButton(title: "All", isEnabled: !model.rows.isEmpty, help: "Select every location currently shown.") {
+                // These four chips used to sit in one fixed row and got crushed
+                // to unreadable slivers on a narrow window. An adaptive grid
+                // wraps them into a second row instead of squeezing their words.
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 132), spacing: 6, alignment: .leading)],
+                    alignment: .leading,
+                    spacing: 6
+                ) {
+                    ThemeButton(title: "Select all shown", isEnabled: !model.rows.isEmpty,
+                                help: "Tick every location currently shown in the list.") {
                         model.selectAllVisible()
                     }
-                    ThemeButton(title: "1 / Country", isEnabled: !model.rows.isEmpty, help: "Select one representative server per visible country.") {
+                    ThemeButton(title: "First per country", isEnabled: !model.rows.isEmpty,
+                                help: "Tick one representative server for each visible country.") {
                         model.selectOnePerVisibleCountry()
                     }
-                    ThemeButton(title: showSelectedOnly ? "Showing Picked" : "Selected Only", isEnabled: !model.selectedKeys.isEmpty || showSelectedOnly, help: "Filter the list to only the locations you have selected.") {
+                    ThemeButton(title: showSelectedOnly ? "Showing picked" : "Only picked",
+                                isEnabled: !model.selectedKeys.isEmpty || showSelectedOnly,
+                                help: "Show only the locations you have ticked.") {
                         showSelectedOnly.toggle()
                     }
-                    ThemeButton(title: "Clear", isEnabled: !model.selectedKeys.isEmpty, help: "Clear all selected locations.") {
+                    ThemeButton(title: "Clear picks", isEnabled: !model.selectedKeys.isEmpty,
+                                help: "Untick every selected location.") {
                         model.clearSelection()
                         showSelectedOnly = false
                     }
                 }
 
                 HStack(spacing: 8) {
-                    Button(expandedCountries.isEmpty ? "Expand All" : "Collapse All") {
+                    Button(expandedCountries.isEmpty ? "Expand all countries" : "Collapse all countries") {
                         if expandedCountries.isEmpty {
                             expandedCountries = Set(groupedLocationSections.map(\.country))
                         } else {
@@ -850,33 +961,30 @@ struct RoutesView: View {
 
                     Spacer()
 
-                    Text("\(model.selectedKeys.count) selected")
+                    Text(model.selectedKeys.count == 1 ? "1 picked" : "\(model.selectedKeys.count) picked")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(style.secondaryText)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
 
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 4) {
-                    let sections = groupedLocationSections
-                    if sections.isEmpty {
-                        Text(showSelectedOnly ? "No locations selected yet." : "No matching countries or cities.")
-                            .font(style.smallFont)
-                            .foregroundColor(style.secondaryText)
-                            .padding(.vertical, 16)
-                            .frame(maxWidth: .infinity, alignment: .center)
-                    } else {
-                        ForEach(sections) { section in
-                            countryGroupRow(section)
-                        }
+            // The list is NOT in its own small scroll view any more. It lives
+            // inside the settings column's single scroll view so a short
+            // window (or enlarged text) can never crush it to zero height.
+            LazyVStack(alignment: .leading, spacing: 4) {
+                let sections = groupedLocationSections
+                if sections.isEmpty {
+                    Text(showSelectedOnly ? "No locations selected yet." : "No matching countries or cities.")
+                        .font(style.smallFont)
+                        .foregroundColor(style.secondaryText)
+                        .padding(.vertical, 16)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                } else {
+                    ForEach(sections) { section in
+                        countryGroupRow(section)
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.bottom, 12)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.top, 2)
         }
     }
 
@@ -1498,7 +1606,7 @@ struct RoutesView: View {
 
     // MARK: - Pieces
 
-    private var keepLogQuestion: some View {
+    private func keepLogQuestion(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 7) {
                 ThemeCheckbox(isChecked: model.keepLog, help: "Append this run to a markdown file.") {
@@ -1507,12 +1615,22 @@ struct RoutesView: View {
                 Text("Keep a written log of this run")
                     .font(style.smallFont)
                     .foregroundColor(style.text)
+                Spacer(minLength: 4)
+                if model.keepLog && compact {
+                    ThemeButton(title: "Log folder", systemImage: "folder",
+                                help: "Open Finder at the folder the log lives in.",
+                                iconOnly: true) {
+                        model.openLogFolder()
+                    }
+                }
             }
-            Text("Writes one file, appended to, at \(RoutePaths.logDirectoryDisplayPath)/route-log.md. Off by default; nothing else is written.")
-                .font(style.smallFont)
-                .foregroundColor(style.secondaryText)
-                .fixedSize(horizontal: false, vertical: true)
-            if model.keepLog {
+            if !compact {
+                Text("Writes one file, appended to, at \(RoutePaths.logDirectoryDisplayPath)/route-log.md. Off by default; nothing else is written.")
+                    .font(style.smallFont)
+                    .foregroundColor(style.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if model.keepLog && !compact {
                 ThemeButton(title: "Show the Log Folder", help: "Open Finder at the folder the log lives in.") {
                     model.openLogFolder()
                 }
@@ -1813,7 +1931,22 @@ private enum AdvancedTab: String, CaseIterable, Identifiable {
         switch self {
         case .locations: return "Locations"
         case .protocols: return "Protocols"
-        case .settings: return "Settings"
+        case .settings: return "Client & Options"
+        }
+    }
+}
+
+/// Which pane a narrow Route Sweep window is showing.
+private enum RoutePane: String, CaseIterable, Identifiable {
+    case setup
+    case results
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .setup: return "Setup"
+        case .results: return "Results"
         }
     }
 }
@@ -2021,16 +2154,18 @@ private struct LocationRowView: View {
     let isSelected: Bool
     let granularity: Granularity
     let onToggle: () -> Void
+    @State private var hovering = false
 
     var body: some View {
         Button(action: onToggle) {
             HStack(spacing: 8) {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 14, weight: .medium))
                     .foregroundColor(isSelected ? style.accent : style.secondaryText)
                 if let flag = row.flag { Text(flag) }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(row.representative.city.isEmpty ? row.representative.country : row.representative.city)
-                        .font(style.smallFont)
+                        .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
                         .foregroundColor(style.text)
                         .lineLimit(1)
                     Text(subtitle)
@@ -2040,14 +2175,22 @@ private struct LocationRowView: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.vertical, 4)
-            .padding(.horizontal, 6)
+            .padding(.vertical, 6)
+            .padding(.horizontal, 8)
+            .frame(minHeight: 36)
             .background(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(isSelected ? style.rowSelection : Color.clear)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isSelected ? style.rowSelection
+                          : (hovering ? style.groupingBackground : Color.clear))
             )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(granularity == .datacenter && !row.representative.node.isEmpty
+              ? "\(row.representative.city) — \(row.representative.node)"
+              : "\(row.representative.city), \(row.representative.country)")
+        .accessibilityLabel(isSelected ? "Selected: \(row.representative.label)" : row.representative.label)
     }
 
     private var subtitle: String {

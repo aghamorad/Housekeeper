@@ -1722,6 +1722,27 @@ struct SafetyTests {
         try expect(TunnelState.parse("Connecting...") == .connecting, "TunnelState.parse must return .connecting for Connecting.")
         try expect(TunnelState.parse("Connected to germany-frankfurt-1") == .connected, "TunnelState.parse must return .connected for ExpressVPN 14.3.1+ status.")
 
+        // Regression guard: entering Advanced mode must show individual
+        // datacenters and keep exactly one representative per picked city.
+        // City→datacenter used to be the only option, or selection was lost.
+        let routeLocations = [
+            VPNLocation(id: "us-nyc1", city: "New York", node: "a.example", country: "United States", countryCode: "US", continent: "Americas", isPremium: false),
+            VPNLocation(id: "us-nyc2", city: "New York", node: "b.example", country: "United States", countryCode: "US", continent: "Americas", isPremium: false),
+            VPNLocation(id: "tr-ist", city: "Istanbul", node: "", country: "Turkey", countryCode: "TR", continent: "Europe", isPremium: false),
+        ]
+        try expect(RouteSelectionPolicy.cityKey(routeLocations[0]) == "US|New York",
+                   "City rows key on countryCode|city")
+        let representatives = RouteSelectionPolicy.representativeDatacenterIDs(
+            forCityKeys: ["US|New York", "TR|Istanbul"], locations: routeLocations)
+        try expect(representatives == ["us-nyc1", "tr-ist"],
+                   "Switching to Advanced must keep one representative datacenter per picked city")
+        let allDatacenters = RouteSelectionPolicy.allDatacenterIDs(
+            forCityKeys: ["US|New York"], locations: routeLocations)
+        try expect(allDatacenters == ["us-nyc1", "us-nyc2"],
+                   "Manual city→datacenter toggle expands to every datacenter in the city")
+        try expect(RouteSelectionPolicy.cityKeys(forDatacenterIDs: allDatacenters, locations: routeLocations) == ["US|New York"],
+                   "Datacenter→city toggle maps back to the containing city")
+
         // Regression guards: login/background startup detection & non-trapping SelfUpdate release fallback (failure 006).
         try expect(
             LaunchBehaviorPolicy.parseParentASN(fromLsappinfoOutput: "    parentASN=\"loginwindow\" ASN:0x0-0x2002: ") == "loginwindow",

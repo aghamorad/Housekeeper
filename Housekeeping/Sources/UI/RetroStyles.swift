@@ -418,6 +418,10 @@ struct ThemeButton: View {
     var isDestructive: Bool = false
     var isEnabled: Bool = true
     var help: String? = nil
+    /// Compact window widths: keep the button usable as a 44pt glass capsule
+    /// with the icon only, while `help` and the accessibility label carry the
+    /// wording instead of squeezing the text.
+    var iconOnly: Bool = false
     let action: () -> Void
 
     var body: some View {
@@ -451,7 +455,10 @@ struct ThemeButton: View {
 
     @ViewBuilder
     private var label: some View {
-        if let systemImage {
+        if iconOnly, let systemImage {
+            Image(systemName: systemImage)
+                .imageScale(.medium)
+        } else if let systemImage {
             Label(title, systemImage: systemImage)
         } else {
             Text(title)

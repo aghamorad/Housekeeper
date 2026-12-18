@@ -43,6 +43,31 @@ if 'if s.contains("disconnecting") { return .disconnecting }' not in rm:
 else:
     ok("TunnelState disconnecting guard verified in RouteModels.swift")
 
+# Route Sweep advanced-mode & narrow-window regressions (failure 010):
+# the list collapsed to zero height and Advanced stayed grouped by city.
+rv = read("Housekeeping/Sources/UI/RoutesView.swift")
+rs = read("Housekeeping/Sources/Routes/RoutesModel.swift")
+if "enum RouteSelectionPolicy" not in rm:
+    fail("RouteModels.swift missing RouteSelectionPolicy (Advanced datacenter selection guard)")
+else:
+    ok("RouteSelectionPolicy verified in RouteModels.swift")
+if "granularity = .datacenter" not in rs or "enterAdvancedMode" not in rs:
+    fail("RoutesModel must switch Advanced to individual datacenters")
+else:
+    ok("Advanced mode opens on individual datacenters (RoutesModel)")
+if "GeometryReader" not in rv or "isCompact = proxy.size.width < 860" not in rv:
+    fail("RoutesView must switch to a compact single-pane layout below 860pt")
+else:
+    ok("Route Sweep compact single-pane layout verified (RoutesView)")
+if "advancedSettings(compact:" not in rv or "The list is NOT in its own small scroll view" not in rv:
+    fail("Route Sweep advanced list must live in the outer settings scroll view (never collapse to zero height)")
+else:
+    ok("Route Sweep advanced list uses the single outer scroll view")
+if "iconOnly: compact" not in rv:
+    fail("Route Sweep toolbar must collapse secondary buttons to icon-only capsules in narrow windows")
+else:
+    ok("Route Sweep toolbar icon-only collapse verified")
+
 sce = read("Housekeeping/Sources/Cleanup/SafeCleanupEngine.swift")
 if 'static let quarantineFolderName = "Housekeeper Quarantine"' not in sce:
     fail('SafeCleanupEngine.quarantineFolderName must stay "Housekeeper Quarantine"')

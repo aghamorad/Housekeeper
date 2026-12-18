@@ -58,3 +58,10 @@ decoration. This is a utility used in a hurry, often while something is broken.
   Use `Avenir Next` across `UIStyle.liquidGlass` headers, buttons, and sidebar rows,
   event-driven specular glass sheen sweeps + `.symbolEffect(.bounce.up)` on press,
   and never compromise `0.0%` idle CPU when parked in the menu bar.
+- **2026-12-18 — Route Sweep never squeezes; Advanced opens on individual datacenters.**
+  Below 860pt content width, switch to a Setup / Results single pane with the run
+  bar always visible; secondary toolbar actions become 44pt icon-only glass capsules
+  with help labels (never clip the words). Advanced mode must show datacenters
+  individually and keep the picked representative per city. A list is never a
+  nested scroll view inside a fixed-height column — it lives in the column's one
+  scroll view.
