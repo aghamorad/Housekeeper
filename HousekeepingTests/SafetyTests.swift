@@ -1743,6 +1743,23 @@ struct SafetyTests {
         try expect(RouteSelectionPolicy.cityKeys(forDatacenterIDs: allDatacenters, locations: routeLocations) == ["US|New York"],
                    "Datacenter→city toggle maps back to the containing city")
 
+        // Regression guard: a menu-bar-only Housekeeper must disappear from
+        // the Dock's Recent Applications list, matched by bundle id or path.
+        let recentTiles: [[String: Any]] = [
+            ["tile-data": ["bundle-identifier": "com.housekeeping.app"]],
+            ["tile-data": ["bundle-identifier": "com.other.app",
+                           "file-data": ["_CFURLString": "file:///Applications/Other.app/"]]],
+            ["tile-data": ["file-data": ["_CFURLString": "file:///Applications/Housekeeper.app/"]]],
+        ]
+        let keptTiles = DockRecentsPolicy.filteredRecentApps(
+            recentTiles, bundleIdentifier: "com.housekeeping.app",
+            appPath: "/Applications/Housekeeper.app")
+        try expect(keptTiles.count == 1,
+                   "Dock Recents cleanup must remove the app's tile by bundle id and by path")
+        let keptID = (keptTiles.first?["tile-data"] as? [String: Any])?["bundle-identifier"] as? String
+        try expect(keptID == "com.other.app",
+                   "Dock Recents cleanup must keep every other app's tile")
+
         // Regression guards: login/background startup detection & non-trapping SelfUpdate release fallback (failure 006).
         try expect(
             LaunchBehaviorPolicy.parseParentASN(fromLsappinfoOutput: "    parentASN=\"loginwindow\" ASN:0x0-0x2002: ") == "loginwindow",

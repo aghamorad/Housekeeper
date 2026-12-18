@@ -1,3 +1,10 @@
+## 0.38.20 — Truly Menu-Bar-Only (No Dock, Recents, or Command-Tab Leak)
+
+- **Housekeeper now launches as a background (`LSUIElement`) app** and only becomes a regular Dock app when **Show in Dock** is on. A menu-bar-only launch never bounces in the Dock, never appears in Command-Tab, and no longer lingers as a foreground app when launched from System Settings.
+- **Dock Recents cleanup:** when Show in Dock is off, Housekeeper removes its own tile from the Dock's Recent Applications list (`DockRecentApps` + pure `DockRecentsPolicy`, matched by bundle id or resolved path) and asks the Dock to reload only if something changed. Toggling the setting off cleans it immediately.
+- **Late scene re-assertion:** the saved activation policy is re-applied after SwiftUI finishes building its window, so the setting sticks.
+- **Regression guards:** `DockRecentsPolicy` unit assertions (`451` safety assertions), `docs/failures/011-housekeeper-dock-recents-leak.md`, and `script/check_harness.py` checks (`27/27`).
+
 ## 0.38.19 — Route Sweep Responsive Layout & Real Datacenter Picking
 
 - **Advanced mode now opens on individual datacenters** and keeps the exact picked server per city (no silent expansion to the whole city, no lost picks), expanding the countries that hold your choices.

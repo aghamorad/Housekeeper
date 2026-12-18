@@ -63,7 +63,7 @@ struct SettingsView: View {
 
                 Text(showInDock
                      ? "Housekeeper appears in the Dock and the menu bar."
-                     : "Housekeeper stays in the menu bar. Click the octopus to open the window or quit. It is hidden from the Dock and Command-Tab.")
+                     : "Housekeeper stays in the menu bar. Click the octopus to open the window or quit. It is hidden from the Dock, Dock Recents, and Command-Tab.")
                     .font(.callout)
                     .foregroundStyle(style.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)

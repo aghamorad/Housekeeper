@@ -1,3 +1,11 @@
+## 2026-12-19 — Housekeeper 0.38.20 (96): Truly Menu-Bar-Only (No Dock, Dock Recents, or Command-Tab)
+
+- **`Info.plist` now sets `LSUIElement = true`:** Housekeeper is born as a background app. On launch, `DockVisibility.applySavedPreference()` switches to `.regular` only when **Show in Dock** is on; otherwise it stays `.accessory` with no Dock bounce, no Command-Tab entry, and no foreground launch from System Settings. The policy is re-asserted on the next runloop and after 0.5s so SwiftUI scene creation cannot leave it regular.
+- **Dock Recents cleanup (`UI/SettingsView.swift`, `AppDelegate.swift`, new `Core/DockRecentsPolicy.swift`):** when Show in Dock is off (on launch or toggle), `DockRecentApps.removeHousekeeper()` filters `com.apple.dock` `recent-apps` via the pure `DockRecentsPolicy.filteredRecentApps` (matching bundle id and resolved app path) and terminates the Dock only when an entry was removed, so the Dock reloads cleanly. Toggling off cleans immediately.
+- **Settings copy** now says hidden from the Dock, Dock Recents, and Command-Tab.
+- **Verified live:** after install (0.38.20) with `housekeeping.showInDock = 0`, `lsappinfo` reports `type="UIElement"`; Dock `recent-apps` contains only shecan + Windscribe; Dock screenshot shows no Housekeeper in Recents; toggling Show in Dock on switches to `Foreground`, off switches back to `UIElement`; Apple menu Recent Items shows only System Settings.
+- **Regression guards:** `DockRecentsPolicy` unit assertions (`451` safety assertions), `docs/failures/011-housekeeper-dock-recents-leak.md`, `script/check_harness.py` `27/27`; typecheck PASS; built/installed `/Applications/Housekeeper.app` 0.38.20.
+
 ## 2026-12-18 — Housekeeper 0.38.19 (95): Route Sweep Responsive Layout & Real Datacenter Picking
 
 **What changed:**

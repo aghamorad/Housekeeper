@@ -19,9 +19,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.38.19</string>
+	<string>0.38.20</string>
 	<key>CFBundleVersion</key>
-	<string>95</string>
+	<string>96</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
@@ -40,6 +40,8 @@
 	<string>Housekeeper reads external drives only when you browse storage, compare folders, or safely eject them.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Housekeeper uses Finder and System Events only when moving items to Trash cleanly or setting up the one-time helper.</string>
+	<key>LSUIElement</key>
+	<true/>
 	<key>NSMainStoryboardFile</key>
 	<string></string>
 	<key>NSPrincipalClass</key>

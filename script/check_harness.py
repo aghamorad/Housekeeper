@@ -68,6 +68,24 @@ if "iconOnly: compact" not in rv:
 else:
     ok("Route Sweep toolbar icon-only collapse verified")
 
+# Menu-bar-only activation & Dock Recents cleanup (failure 011)
+ad = read("Housekeeping/Sources/AppDelegate.swift")
+plist_all = read("Housekeeping/Info.plist")
+dr = read("Housekeeping/Sources/Core/DockRecentsPolicy.swift")
+st = read("HousekeepingTests/SafetyTests.swift")
+if "<key>LSUIElement</key>\n\t<true/>" not in plist_all:
+    fail("Info.plist must set LSUIElement so menu-bar-only launches never bounce into the Dock")
+else:
+    ok("LSUIElement present: Housekeeper starts without a Dock/Command-Tab presence")
+if "DockRecentApps.removeHousekeeper()" not in ad or "recent-apps" not in ad:
+    fail("DockVisibility must remove Housekeeper from the Dock's recent-apps list when Show in Dock is off")
+else:
+    ok("Dock Recents cleanup wired into DockVisibility")
+if "enum DockRecentsPolicy" not in dr or "filteredRecentApps" not in dr or "DockRecentsPolicy.filteredRecentApps" not in st:
+    fail("DockRecentsPolicy pure filter and its regression test are required")
+else:
+    ok("DockRecentsPolicy filter + regression test verified")
+
 sce = read("Housekeeping/Sources/Cleanup/SafeCleanupEngine.swift")
 if 'static let quarantineFolderName = "Housekeeper Quarantine"' not in sce:
     fail('SafeCleanupEngine.quarantineFolderName must stay "Housekeeper Quarantine"')

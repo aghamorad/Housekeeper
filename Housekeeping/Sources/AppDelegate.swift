@@ -36,6 +36,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // and puts the Dock icon inside a white squircle-jail box.
         StatusItemController.shared.install()
         DockVisibility.applySavedPreference()
+        // SwiftUI may finish building its WindowGroup scene after this
+        // delegate callback; re-assert the saved policy once the scene is up
+        // so a menu-bar-only app never lingers as a regular Dock app.
+        DispatchQueue.main.async { DockVisibility.applySavedPreference() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            DockVisibility.applySavedPreference()
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -291,11 +298,13 @@ enum DockVisibility {
 
     static func applySavedPreference() {
         let defaults = UserDefaults.standard
-        apply(showInDock: defaults.object(forKey: defaultsKey) == nil || defaults.bool(forKey: defaultsKey))
+        let show = defaults.object(forKey: defaultsKey) == nil || defaults.bool(forKey: defaultsKey)
+        apply(showInDock: show)
     }
 
     static func apply(showInDock: Bool) {
         let policy: NSApplication.ActivationPolicy = showInDock ? .regular : .accessory
+        if !showInDock { DockRecentApps.removeHousekeeper() }
         guard NSApp.activationPolicy() != policy else { return }
         let suppressing = WindowOpener.shared.isSuppressingInitialWindow
         let windows = suppressing ? [] : NSApp.windows.filter { $0.isVisible && $0.level == .normal }
@@ -311,5 +320,34 @@ enum DockVisibility {
                 NSApp.activate(ignoringOtherApps: true)
             }
         }
+    }
+
+}
+
+/// A menu-bar-only app must not leave a stale icon in the Dock's Recent
+/// Applications list. macOS records every launched app there, independently of
+/// the activation policy, so the entry is removed from the Dock's own
+/// preferences and the Dock is asked to reload (only when something changed).
+@MainActor
+enum DockRecentApps {
+    private static let domain = "com.apple.dock" as CFString
+    private static let key = "recent-apps" as CFString
+
+    static func removeHousekeeper() {
+        guard let current = CFPreferencesCopyAppValue(key, domain) as? [[String: Any]],
+              !current.isEmpty else { return }
+        let filtered = DockRecentsPolicy.filteredRecentApps(
+            current,
+            bundleIdentifier: Bundle.main.bundleIdentifier ?? "com.housekeeping.app",
+            appPath: Bundle.main.bundleURL.resolvingSymlinksInPath().standardizedFileURL.path
+        )
+        guard filtered.count != current.count else { return }
+        CFPreferencesSetAppValue(key, filtered as NSArray, domain)
+        CFPreferencesAppSynchronize(domain)
+        guard let dock = NSRunningApplication.runningApplications(
+            withBundleIdentifier: "com.apple.dock").first else { return }
+        // Dock relaunches itself automatically; this is the only way macOS
+        // re-reads its recent-applications list after a preference edit.
+        dock.terminate()
     }
 }

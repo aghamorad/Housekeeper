@@ -65,3 +65,8 @@ decoration. This is a utility used in a hurry, often while something is broken.
   individually and keep the picked representative per city. A list is never a
   nested scroll view inside a fixed-height column — it lives in the column's one
   scroll view.
+
+- **2026-12-19 — menu-bar-only means invisible everywhere.** A menu-bar-only app
+  must not appear in the Dock, Dock Recents, or Command-Tab. Launch it as
+  `LSUIElement` and only switch to `.regular` when the user turns Show in Dock on;
+  remove the app's own Dock `recent-apps` tile when it is off.
