@@ -1,3 +1,9 @@
+## 0.38.23 — Sidebar Disclosures Match: Right Chevron, Whole Row Clicks
+
+- **Network and system now behaves like More Tools.** It no longer uses SwiftUI's native `DisclosureGroup` (chevron on the left, only the triangle reliably clickable). Both sidebar groups share `sidebarDisclosure`: the chevron sits on the right and rotates on open, and the whole row — words, padding, chevron — is a 44pt/32pt button with an Expanded/Collapsed accessibility value.
+- **Saved state is unchanged:** both groups keep reading `housekeeper.networkExpanded` and `housekeeper.sidebarMoreTools` from 0.38.22.
+- **Regression guard:** `script/check_harness.py` asserts both groups use `sidebarDisclosure`, no `DisclosureGroup("Network and system"` remains, and the whole-row `contentShape(Rectangle())` is present; `docs/failures/014-sidebar-disclosure-chevron-and-hit-area.md`.
+
 ## 0.38.22 — Sidebar Disclosures Remember Your Saved State
 
 - **Network and system / More Tools stay as you left them.** The 0.38.21 update moved these two sidebar disclosures to new `.v2` preference keys, which discarded the saved `housekeeper.networkExpanded = true` setting and left the Network and system group collapsed. They now read the original keys again; your saved open/closed choice survives the update, and a first-time launch still starts collapsed.

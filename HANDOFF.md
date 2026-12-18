@@ -1,3 +1,9 @@
+## 2026-12-19 — Housekeeper 0.38.23 (99): One Sidebar Disclosure — Right Chevron, Whole Row Clickable
+
+- **Fix:** replaced the native `DisclosureGroup` behind **Network and system** with the same `sidebarDisclosure` already used by **More Tools**: trailing chevron (rotates 90° when open), full-row `contentShape(Rectangle())` Button, `guidedHome` 44/32pt height, hover-free but consistent look, and `accessibilityValue("Expanded"/"Collapsed")`. The label, the blank space and the chevron all toggle it. Saved preference keys unchanged (`housekeeper.networkExpanded`, `housekeeper.sidebarMoreTools`).
+- **Regression guard:** `script/check_harness.py` asserts both groups call `sidebarDisclosure`, no `DisclosureGroup("Network and system"` remains, and the helper has the whole-row content shape; `docs/failures/014-sidebar-disclosure-chevron-and-hit-area.md`.
+- **Verified:** harness/typecheck/safety pass; installed 0.38.23; screenshot shows both chevrons on the right; clicking the label area toggles Network and system, then quits/relaunches remembering the saved state.
+
 ## 2026-12-19 — Housekeeper 0.38.22 (98): Sidebar Disclosures Remember Saved State
 
 - **Fix:** 0.38.21's `housekeeper.networkExpanded.v2` / `housekeeper.sidebarMoreTools.v2` keys reset the saved `housekeeper.networkExpanded = true` / `housekeeper.sidebarMoreTools = true` values, so Morad's Network and system dropdown came back collapsed. `ContentView.JobBar` reads the original `housekeeper.networkExpanded` and `housekeeper.sidebarMoreTools` keys again; defaults remain collapsed for first-time launches.

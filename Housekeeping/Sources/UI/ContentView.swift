@@ -943,6 +943,44 @@ private struct JobBar: View {
         }
     }
 
+    /// One sidebar disclosure control for both groups: the chevron sits on the
+    /// trailing edge and the whole row is the hit target.
+    private func sidebarDisclosure<Content: View>(
+        _ title: String,
+        isExpanded: Bool,
+        onToggle: @escaping () -> Void,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Button {
+                HousekeepingFeedback.press()
+                withAnimation(reduceSidebarMotion ? nil : .easeOut(duration: 0.18)) {
+                    onToggle()
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(title)
+                        .zoomSystemFont(size: guidedHome ? 15 : 13, weight: .semibold)
+                        .foregroundStyle(style.text)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .zoomSystemFont(size: 10, weight: .semibold)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                        .foregroundStyle(.secondary.opacity(0.7))
+                }
+                .padding(.horizontal, 12)
+                .frame(minHeight: guidedHome ? 44 : 32)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+
+            if isExpanded {
+                content()
+            }
+        }
+    }
+
     var body: some View {
         if style.isRetro {
             bar
@@ -1096,66 +1134,43 @@ private struct JobBar: View {
                         }
                     }
 
-                    // Always a disclosure: opening a workspace must not quietly
-                    // expand twenty sidebar rows behind the reader's back.
-                    DisclosureGroup("Network and system", isExpanded: $showExtraTools) {
+                    // Two sidebar groups, one disclosure control: right-hand
+                    // chevron and the whole row clicks. Native DisclosureGroup
+                    // put its chevron on the leading edge and only its triangle
+                    // reliably took a click.
+                    sidebarDisclosure("Network and system", isExpanded: showExtraTools,
+                                      onToggle: { showExtraTools.toggle() }) {
                         extraTools
                     }
-                    .zoomSystemFont(size: guidedHome ? 15 : 13, weight: .medium)
-                    .padding(.horizontal, 8)
 
-                    // Collapsible More Tools
-                    VStack(alignment: .leading, spacing: 3) {
-                        Button {
-                            HousekeepingFeedback.press()
-                            withAnimation(reduceSidebarMotion ? nil : .easeOut(duration: 0.18)) {
-                                showMoreSidebarTools.toggle()
-                            }
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text("More Tools")
-                                    .zoomSystemFont(size: guidedHome ? 15 : 13, weight: .semibold)
-                                    .foregroundStyle(style.text)
-                                Spacer(minLength: 0)
-                                Image(systemName: isMoreExpanded ? "chevron.down" : "chevron.right")
-                                    .zoomSystemFont(size: 10, weight: .semibold)
-                                    .foregroundStyle(.secondary.opacity(0.7))
-                            }
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: guidedHome ? 44 : 32)
-                            .contentShape(Rectangle())
+                    sidebarDisclosure("More Tools", isExpanded: isMoreExpanded,
+                                      onToggle: { showMoreSidebarTools.toggle() }) {
+                        if let job = allJobs.first(where: { $0.id == "left-alone" }) {
+                            sidebarJob(job, customTitle: "Protected Items", customIcon: "lock.shield")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityValue(isMoreExpanded ? "Expanded" : "Collapsed")
-
-                        if isMoreExpanded {
-                            if let job = allJobs.first(where: { $0.id == "left-alone" }) {
-                                sidebarJob(job, customTitle: "Protected Items", customIcon: "lock.shield")
-                            }
-                            if let job = allJobs.first(where: { $0.id == "dns-switcher" }) {
-                                sidebarJob(job, customTitle: "DNS Switcher", customIcon: "globe.badge.chevron.backward")
-                            }
-                            if let job = allJobs.first(where: { $0.id == "vpn-tunnels" }) {
-                                sidebarJob(job, customTitle: "VPN Tunnels", customIcon: "lock.shield")
-                            }
-                            if let job = allJobs.first(where: { $0.id == "repair-damaged-app" }) {
-                                sidebarJob(job, customTitle: "Open a Downloaded App", customIcon: "checkmark.shield")
-                            }
-                            if let job = allJobs.first(where: { $0.id == "check-my-setup" }) {
-                                sidebarJob(job, customTitle: "Terminal Health", customIcon: "wrench.and.screwdriver")
-                            }
-                            if let job = allJobs.first(where: { $0.id == "two-folders" }) {
-                                sidebarJob(job, customTitle: "Compare Folders", customIcon: "arrow.left.arrow.right")
-                            }
-                            if let job = allJobs.first(where: { $0.id == "mediadock" }) {
-                                sidebarJob(job, customTitle: "Media Studio", customIcon: "play.rectangle.fill")
-                            }
-                            if let job = allJobs.first(where: { $0.id == "bookbind" }) {
-                                sidebarJob(job, customTitle: "Bookbind Studio", customIcon: "book.closed.fill")
-                            }
-                            if let job = allJobs.first(where: { $0.id == "spoof-location" }) {
-                                sidebarJob(job, customTitle: "Spoof Location", customIcon: "location.slash")
-                            }
+                        if let job = allJobs.first(where: { $0.id == "dns-switcher" }) {
+                            sidebarJob(job, customTitle: "DNS Switcher", customIcon: "globe.badge.chevron.backward")
+                        }
+                        if let job = allJobs.first(where: { $0.id == "vpn-tunnels" }) {
+                            sidebarJob(job, customTitle: "VPN Tunnels", customIcon: "lock.shield")
+                        }
+                        if let job = allJobs.first(where: { $0.id == "repair-damaged-app" }) {
+                            sidebarJob(job, customTitle: "Open a Downloaded App", customIcon: "checkmark.shield")
+                        }
+                        if let job = allJobs.first(where: { $0.id == "check-my-setup" }) {
+                            sidebarJob(job, customTitle: "Terminal Health", customIcon: "wrench.and.screwdriver")
+                        }
+                        if let job = allJobs.first(where: { $0.id == "two-folders" }) {
+                            sidebarJob(job, customTitle: "Compare Folders", customIcon: "arrow.left.arrow.right")
+                        }
+                        if let job = allJobs.first(where: { $0.id == "mediadock" }) {
+                            sidebarJob(job, customTitle: "Media Studio", customIcon: "play.rectangle.fill")
+                        }
+                        if let job = allJobs.first(where: { $0.id == "bookbind" }) {
+                            sidebarJob(job, customTitle: "Bookbind Studio", customIcon: "book.closed.fill")
+                        }
+                        if let job = allJobs.first(where: { $0.id == "spoof-location" }) {
+                            sidebarJob(job, customTitle: "Spoof Location", customIcon: "location.slash")
                         }
                     }
                 }

@@ -121,8 +121,15 @@ elif "housekeeper.networkExpanded.v2" in _content_view or "housekeeper.sidebarMo
     fail("Sidebar disclosures must not use reset .v2 keys")
 elif "housekeeper.showAllToolsOnDeck.v2" not in read("Housekeeping/Sources/UI/OverviewView.swift"):
     fail("Dashboard utility list must default collapsed via v2 key")
+elif 'DisclosureGroup("Network and system"' in _content_view or \
+        'sidebarDisclosure("Network and system"' not in _content_view or \
+        'sidebarDisclosure("More Tools"' not in _content_view:
+    fail("Both sidebar groups must use the shared full-row sidebarDisclosure, never DisclosureGroup")
+elif "private func sidebarDisclosure" not in _content_view or \
+        "contentShape(Rectangle())" not in _content_view:
+    fail("sidebarDisclosure must make the whole row clickable")
 else:
-    ok("Clutter defaults: dashboard utility list collapsed; sidebar disclosures honor the saved preference")
+    ok("Sidebar groups: one full-row disclosure with right-hand chevron, saved preference honored")
 
 sce = read("Housekeeping/Sources/Cleanup/SafeCleanupEngine.swift")
 if 'static let quarantineFolderName = "Housekeeper Quarantine"' not in sce:
