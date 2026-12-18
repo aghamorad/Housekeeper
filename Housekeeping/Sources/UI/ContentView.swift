@@ -902,12 +902,12 @@ private struct Job: Identifiable {
 /// answer to whatever question the screen behind it is asking.
 private struct JobBar: View {
     @AppStorage("housekeeper.guidedHome") private var guidedHome = true
-    @AppStorage("housekeeper.networkExpanded.v2") private var showExtraTools = false
+    @AppStorage("housekeeper.networkExpanded") private var showExtraTools = false
     @Environment(\.accessibilityReduceMotion) private var reduceSidebarMotion
     @EnvironmentObject private var appState: AppState
     @Environment(\.uiStyle) private var style
     @AppStorage(CleanupModeSettings.quarantineModeKey) private var quarantineModeEnabled = false
-    @AppStorage("housekeeper.sidebarMoreTools.v2") private var showMoreSidebarTools = false
+    @AppStorage("housekeeper.sidebarMoreTools") private var showMoreSidebarTools = false
     @State private var mascotHovered: Bool = false
     @Namespace private var sidebarSelectionNS
 

@@ -73,7 +73,10 @@ decoration. This is a utility used in a hurry, often while something is broken.
 
 - **2026-12-19 — calm by default, zoom everywhere.** The sidebar is hideable
   (top-bar button + ⌥⌘S) and its secondary groups default collapsed; the
-  workspace never auto-expands sidebar groups. The dashboard's long utility
+  reader's saved open/closed choice survives updates because the sidebar keeps
+  the original `housekeeper.networkExpanded` / `housekeeper.sidebarMoreTools`
+  keys (never a renamed reset key), and the workspace never auto-expands
+  sidebar groups. The dashboard's long utility
   grid starts collapsed and does not repeat the window title. Every explicit
   point-size font must use `zoomSystemFont` / `zoomCustomFont` so ⌘+ / ⌘-
   visibly resizes the whole interface.

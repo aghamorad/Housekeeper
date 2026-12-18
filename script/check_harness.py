@@ -113,12 +113,16 @@ elif "event.keyCode == 29 || event.keyCode == 82" not in ad or "case 29, 82:" in
     fail("Keyboard monitor must leave ⌘0 to Dashboard and only reset text size with ⌥⌘0")
 else:
     ok("Hideable sidebar toggle + working ⌘+/- / ⌥⌘0 keyboard monitor verified (⌘0 stays Dashboard)")
-if "housekeeper.networkExpanded.v2" not in read("Housekeeping/Sources/UI/ContentView.swift"):
-    fail("Sidebar groups must default collapsed via v2 keys")
+_content_view = read("Housekeeping/Sources/UI/ContentView.swift")
+if "@AppStorage(\"housekeeper.networkExpanded\")" not in _content_view or \
+        "@AppStorage(\"housekeeper.sidebarMoreTools\")" not in _content_view:
+    fail("Sidebar disclosures must keep the original preference keys so saved open/closed state survives updates")
+elif "housekeeper.networkExpanded.v2" in _content_view or "housekeeper.sidebarMoreTools.v2" in _content_view:
+    fail("Sidebar disclosures must not use reset .v2 keys")
 elif "housekeeper.showAllToolsOnDeck.v2" not in read("Housekeeping/Sources/UI/OverviewView.swift"):
     fail("Dashboard utility list must default collapsed via v2 key")
 else:
-    ok("Clutter defaults: sidebar groups and dashboard utility list collapsed")
+    ok("Clutter defaults: dashboard utility list collapsed; sidebar disclosures honor the saved preference")
 
 sce = read("Housekeeping/Sources/Cleanup/SafeCleanupEngine.swift")
 if 'static let quarantineFolderName = "Housekeeper Quarantine"' not in sce:

@@ -1,3 +1,9 @@
+## 2026-12-19 — Housekeeper 0.38.22 (98): Sidebar Disclosures Remember Saved State
+
+- **Fix:** 0.38.21's `housekeeper.networkExpanded.v2` / `housekeeper.sidebarMoreTools.v2` keys reset the saved `housekeeper.networkExpanded = true` / `housekeeper.sidebarMoreTools = true` values, so Morad's Network and system dropdown came back collapsed. `ContentView.JobBar` reads the original `housekeeper.networkExpanded` and `housekeeper.sidebarMoreTools` keys again; defaults remain collapsed for first-time launches.
+- **Regression guard:** `docs/failures/013-sidebar-disclosure-preference-reset.md`; `script/check_harness.py` asserts the original keys are present and no `.v2` sidebar keys remain.
+- **Verified:** typecheck, safety tests, harness checks, installed 0.38.22 shows Network and system expanded from the saved preference and toggles closed/open.
+
 ## 2026-12-19 — Housekeeper 0.38.21 (97): Calmer Layout & Working Text Zoom
 
 - **Text zoom actually works now (`Core/TextZoom.swift`):** `housekeeping.textZoomStep` → 86%–155% scale, injected via `\.textZoomScale`. Every explicit `.font(.system(size:))` / `.font(.custom("Avenir Next", ...))` across 35 files (~800 call sites) became `zoomSystemFont` / `zoomCustomFont`, and `UIStyle.resolve(theme, textScale:)` scales theme fonts. `AppDelegate.installKeyboardShortcuts()` installs a local `NSEvent` monitor for ⌘= / ⌘+ / keypad +, ⌘- / keypad -, ⌥⌘0 reset (⌘0 stays Dashboard) and ⌥⌘S sidebar toggle — independent of the menu bar, so it works in menu-bar-only mode.
@@ -1653,4 +1659,3 @@ Morad requested: "Also add a DNS configurator to the app like this one.. '/Appli
    - Removed `skipsPackageDescendants` in Trash scan so moved `.app` bundles reflect real trash size.
    - Added fast Spotlight `mdfind` index for Big & Old Files (> 200MB) with 50ms response time.
    - Made category cards clickable with live progressive measuring states.
-

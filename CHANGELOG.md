@@ -1,3 +1,8 @@
+## 0.38.22 — Sidebar Disclosures Remember Your Saved State
+
+- **Network and system / More Tools stay as you left them.** The 0.38.21 update moved these two sidebar disclosures to new `.v2` preference keys, which discarded the saved `housekeeper.networkExpanded = true` setting and left the Network and system group collapsed. They now read the original keys again; your saved open/closed choice survives the update, and a first-time launch still starts collapsed.
+- **Regression guard:** `script/check_harness.py` asserts the sidebar disclosures use the original keys and never the `.v2` reset keys, plus `docs/failures/013-sidebar-disclosure-preference-reset.md`.
+
 ## 0.38.21 — Calmer Layout (Hideable Sidebar, Collapsed Groups) & Working Text Zoom
 
 - **⌘= / ⌘+ / ⌘- / ⌘0 now really resize the interface.** Text zoom uses a `\.textZoomScale` environment value injected at the root; every explicit point-size font (`.zoomSystemFont` / `.zoomCustomFont`) and the theme fonts follow it. A local key monitor handles the keys even in menu-bar-only mode (where there is no key menu bar to dispatch shortcuts). Range: 86%–155%, clamped.
