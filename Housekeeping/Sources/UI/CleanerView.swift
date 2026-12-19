@@ -12,6 +12,7 @@ struct CleanerView: View {
     @State private var expandedApps: Set<String> = []
     @State private var inspectedCandidate: CleanCandidate?
     @State private var showScanDetails = false
+    @State private var showSnapshotConfirmation = false
 
     var body: some View {
         Group {
@@ -57,6 +58,12 @@ struct CleanerView: View {
         }
         .frame(minWidth: 900, maxWidth: .infinity, minHeight: 620, maxHeight: .infinity)
         .preferredColorScheme(style.isRetro ? .light : nil)
+        .confirmationDialog("Thin local Time Machine snapshots?", isPresented: $showSnapshotConfirmation, titleVisibility: .visible) {
+            Button("Thin Local Snapshots", role: .destructive) { model.reclaimPurgeableSpace() }
+            Button("Cancel", role: .cancel) { showSnapshotConfirmation = false }
+        } message: {
+            Text("macOS may remove local restore points from this Mac. This does not delete current files or backups on an external drive. There may be no change in free space.")
+        }
         .sheet(item: $inspectedCandidate) { candidate in
             candidateInspector(candidate)
                 .housekeepingSurface(style)
@@ -302,6 +309,7 @@ struct CleanerView: View {
             if model.purgeable.purgeableBytes > 0 {
                 return model.purgeable.purgeableBytes.sizeDescription
             }
+            guard model.purgeable.snapshotReadingAvailable else { return "Not verified" }
             return model.purgeable.localSnapshots.isEmpty ? "None held" : "\(model.purgeable.localSnapshots.count) snapshot\(model.purgeable.localSnapshots.count == 1 ? "" : "s")"
         case .trash:
             // "Empty" is a claim about what is in there. When macOS refused to
@@ -756,13 +764,13 @@ struct CleanerView: View {
 
                         HStack(spacing: 8) {
                             ThemeButton(
-                                title: model.isReclaimingPurgeable ? "Reclaiming…" : "Reclaim Purgeable Space",
+                                title: model.isReclaimingPurgeable ? "Thinning…" : "Thin Local Snapshots",
                                 systemImage: "arrow.3.trianglepath",
                                 isPrimary: true,
-                                isEnabled: !model.isReclaimingPurgeable && model.phase == .ready,
-                                help: "Safely thins APFS local Time Machine snapshots via Apple's tmutil without touching any of your files."
+                                isEnabled: !model.isReclaimingPurgeable && model.phase == .ready && model.purgeable.canThinLocalSnapshots,
+                                help: "Lets macOS remove local Time Machine restore points, with your confirmation."
                             ) {
-                                model.reclaimPurgeableSpace()
+                                showSnapshotConfirmation = true
                             }
 
                             ThemeButton(
@@ -813,7 +821,11 @@ struct CleanerView: View {
                                 .font(style.smallFont)
                                 .foregroundColor(style.secondaryText)
                         }
-                        if model.purgeable.localSnapshots.isEmpty {
+                        if !model.purgeable.snapshotReadingAvailable {
+                            Text("Could not verify local snapshots. Try Refresh Reading.")
+                                .font(style.smallFont)
+                                .foregroundColor(style.secondaryText)
+                        } else if model.purgeable.localSnapshots.isEmpty {
                             Text("No local Time Machine snapshots are currently held on this volume. Remaining purgeable space is managed automatically by macOS (iCloud Drive, Spotlight, and system caches) and freed on demand when an app needs room.")
                                 .font(style.smallFont)
                                 .foregroundColor(style.secondaryText)
@@ -1097,7 +1109,7 @@ struct CleanerView: View {
                     }
 
                     if action == .emptyTrash {
-                        Text("This permanently empties your macOS Trash and cannot be undone.")
+                        Text("This permanently empties the Trash in your home folder, not Trash on other drives. It cannot be undone.")
                             .font(style.smallFont)
                             .foregroundColor(style.caution)
                     }
@@ -1140,7 +1152,7 @@ struct CleanerView: View {
         var facts: [String] = []
         facts.append("This is the Clean Up screen. It finds things that can be made again — caches, logs, build folders, installers — and moves them into Quarantine when the reader ticks them and confirms.")
         facts.append("Everything except the Trash is reversible: the items are moved, not deleted, and Quarantine can put them back.")
-        facts.append("The Trash is the only irreversible action on this screen. Emptying it asks once, in the dialog, and leaves no Quarantine copy.")
+        facts.append("Emptying the home Trash is permanent. Thinning local Time Machine snapshots can remove local restore points. Both require confirmation.")
 
         for category in CleanCategory.allCases {
             switch category {

@@ -53,6 +53,7 @@ final class CleanerModel: ObservableObject {
     @Published private(set) var includedRelatedPaths: Set<String> = []
     private var scanWorker: Task<CleanerSnapshot, Never>?
     private var scanID = UUID()
+    private var purgeableReadID = UUID()
 
     @Published var category: CleanCategory = .everydayJunk
 
@@ -250,16 +251,20 @@ final class CleanerModel: ObservableObject {
 
     func refreshPurgeableSpace() {
         guard !isReclaimingPurgeable else { return }
+        let id = UUID()
+        purgeableReadID = id
         Task {
             let summary = await Task.detached(priority: .userInitiated) {
                 PurgeableSpaceService.read()
             }.value
+            guard self.purgeableReadID == id, !self.isReclaimingPurgeable else { return }
             self.purgeable = summary
         }
     }
 
     func reclaimPurgeableSpace() {
-        guard !isReclaimingPurgeable else { return }
+        guard !isReclaimingPurgeable, phase == .ready, purgeable.canThinLocalSnapshots else { return }
+        purgeableReadID = UUID()
         isReclaimingPurgeable = true
         let target = purgeable.purgeableBytes
         Task {
@@ -497,7 +502,7 @@ final class CleanerModel: ObservableObject {
     func requestEmptyTrash() {
         guard !trash.isEmpty else { return }
         pendingAction = .emptyTrash
-        pendingTitle = "Permanently delete everything in the Trash?"
+        pendingTitle = "Permanently empty your home Trash?"
         pendingDetail = "\(trash.count) item\(trash.count == 1 ? "" : "s"), \(trash.size.sizeDescription) currently in your Trash."
         pendingPaths = []
         pendingSize = trash.size
@@ -735,10 +740,12 @@ final class CleanerModel: ObservableObject {
             }.value
             self?.trash = TrashService().read()
             self?.failures = result.failures
-            if result.failures.isEmpty {
-                self?.outcome = "Trash emptied: \(result.removedCount) item\(result.removedCount == 1 ? "" : "s"), \(result.removedBytes.sizeDescription) freed. That cannot be undone."
+            if result.removedCount == 0 {
+                self?.outcome = result.failures.isEmpty ? "The home Trash was already empty." : "No files were removed. See the details below."
             } else {
-                self?.outcome = "Emptied what it could: \(result.removedCount) item\(result.removedCount == 1 ? "" : "s"), \(result.removedBytes.sizeDescription) freed. \(result.failures.count) could not be removed."
+                let count = "\(result.removedCount) item\(result.removedCount == 1 ? "" : "s")"
+                let detail = result.failures.isEmpty ? "This cannot be undone." : "\(result.failures.count) could not be removed."
+                self?.outcome = "Permanently removed \(count) from the home Trash. \(detail)"
             }
             self?.workProgress = nil
             MotionBudget.shared.release("cleaner-work")

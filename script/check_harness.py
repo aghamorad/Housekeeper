@@ -254,6 +254,35 @@ if "window.toolbarStyle = .unified" in app_del and "ToolbarView" in app_del and 
 else:
     fail("Missing unified toolbar traffic-light inset in AppDelegate.swift or CommandGroup(replacing: .toolbar) in HousekeepingApp.swift")
 
+# Release scripts compile the Swift source tree, not just Xcode's target list.
+# Catch membership drift before it reaches someone opening the Xcode project.
+if sys.platform == "darwin":
+    import subprocess
+    from collections import Counter
+
+    try:
+        project = ROOT / "Housekeeping.xcodeproj/project.pbxproj"
+        plist = subprocess.check_output(
+            ["/usr/bin/plutil", "-convert", "json", "-o", "-", str(project)], text=True
+        )
+        objects = json.loads(plist)["objects"]
+        target = next(obj for obj in objects.values()
+                      if obj.get("isa") == "PBXNativeTarget" and obj.get("name") == "Housekeeping")
+        phase = next(objects[key] for key in target["buildPhases"]
+                     if objects[key].get("isa") == "PBXSourcesBuildPhase")
+        refs = Counter(objects[objects[key]["fileRef"]]["path"] for key in phase["files"])
+        expected = {str(file.relative_to(ROOT / "Housekeeping"))
+                    for file in (ROOT / "Housekeeping/Sources").rglob("*.swift")}
+        missing = sorted(expected - refs.keys())
+        extra = sorted(refs.keys() - expected)
+        duplicates = sorted(name for name, count in refs.items() if count > 1)
+        if missing or extra or duplicates:
+            fail(f"Xcode source membership drift: missing={missing}, extra={extra}, duplicates={duplicates}")
+        else:
+            ok(f"Xcode target includes all {len(expected)} Swift sources exactly once")
+    except (subprocess.SubprocessError, OSError, KeyError, StopIteration, ValueError) as exc:
+        fail(f"Could not verify Xcode source membership: {exc}")
+
 for c in CHECKS: print(c)
 for e in ERRORS: print(e, file=sys.stderr)
 print(f"\nHarness Check Summary: {len(CHECKS)} passed, {len(ERRORS)} failed")

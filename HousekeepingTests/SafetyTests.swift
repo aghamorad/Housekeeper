@@ -1583,6 +1583,56 @@ struct SafetyTests {
             "Emptying the Trash empties it — the folder itself stays, as it does in Finder."
         )
 
+        let emptyAgain = trashService.empty()
+        try expect(emptyAgain.removedCount == 0 && emptyAgain.failures.isEmpty,
+                   "An accessible but empty Trash must be distinct from a failed read.")
+        let absentTrash = TrashService(home: testRoot.appendingPathComponent("NoTrashHome"))
+        try expect(absentTrash.read().unreadable, "A missing Trash must be reported as unreadable.")
+        let absentResult = absentTrash.empty()
+        try expect(absentResult.removedCount == 0 && !absentResult.failures.isEmpty,
+                   "A failed Trash read must never be reported as successful emptying.")
+        let plainHome = testRoot.appendingPathComponent("PlainTrashHome")
+        try fileManager.createDirectory(at: plainHome, withIntermediateDirectories: true)
+        let plainFile = plainHome.appendingPathComponent(".Trash")
+        try Data("keep".utf8).write(to: plainFile)
+        let plainResult = TrashService(home: plainHome).empty()
+        try expect(!plainResult.failures.isEmpty && fileManager.fileExists(atPath: plainFile.path),
+                   "A non-directory Trash is refused without changes.")
+
+        let unavailable = PurgeableSpaceSummary(purgeableBytes: 100_000_000)
+        var requests: [Int64] = []
+        let noReading = PurgeableSpaceService.reclaim(targetBytes: 200_000_000, measure: { unavailable }, thin: {
+            requests.append($0)
+            return true
+        })
+        try expect(requests.isEmpty && noReading.note.contains("Nothing was changed"),
+                   "An unverified snapshot reading must not issue a command.")
+        var apfsOnly = unavailable
+        apfsOnly.snapshotReadingAvailable = true
+        apfsOnly.localSnapshots = ["com.apple.apfs.test"]
+        _ = PurgeableSpaceService.reclaim(targetBytes: 200_000_000, measure: { apfsOnly }, thin: {
+            requests.append($0)
+            return true
+        })
+        try expect(requests.isEmpty, "APFS snapshots alone must not trigger Time Machine thinning.")
+        var before = apfsOnly
+        before.totalCapacity = 200_000_000
+        before.strictAvailable = 20_000_000
+        before.localSnapshots.append("com.apple.TimeMachine.test")
+        var after = before
+        after.localSnapshots = apfsOnly.localSnapshots
+        after.purgeableBytes = 1
+        var readings = [before, after]
+        let thinned = PurgeableSpaceService.reclaim(targetBytes: 200_000_000, measure: { readings.removeFirst() }, thin: {
+            requests.append($0)
+            return true
+        })
+        try expect(requests == [100_000_000], "Thinning must be attempted once and capped at the fresh reading.")
+        try expect(thinned.reclaimedBytes == 0 && thinned.note.contains("No increase in free space"),
+                   "A lower purgeable estimate alone does not constitute free disk space.")
+        let rejected = PurgeableSpaceService.reclaim(targetBytes: 1, measure: { before }, thin: { _ in false })
+        try expect(rejected.note.contains("did not confirm"), "A failed command must be visible in the outcome.")
+
         try expect(HousekeeperModel.savedChoice(nil) == .none && HousekeeperModel.savedChoice("obsolete") == .none, "Fresh and unknown preferences must leave chat off.")
         try expect(HousekeeperModel.none.download == nil && HousekeeperModel.apple.download == nil, "Off and Apple Intelligence must never map to an app model download.")
         try expect(HousekeeperModel.gemma1b.download!.bytes < 1_000_000_000 && HousekeeperModel.qwen15b.download!.bytes < 1_000_000_000, "The chooser must offer sub-gigabyte Gemma and Qwen options.")

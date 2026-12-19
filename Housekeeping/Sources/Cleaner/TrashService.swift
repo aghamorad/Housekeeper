@@ -29,11 +29,7 @@ struct TrashService {
         var summary = TrashSummary()
         let contents: [URL]
         do {
-            contents = try FileManager.default.contentsOfDirectory(
-                at: trashURL,
-                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
-                options: []
-            )
+            contents = try checkedContents()
         } catch {
             summary.unreadable = true
             return summary
@@ -50,16 +46,13 @@ struct TrashService {
     /// app: there is no Quarantine copy afterwards. The caller is responsible
     /// for having asked first, in words.
     func empty(progress: @Sendable (Int, Int) -> Void = { _, _ in }) -> EmptyResult {
-        guard isTheTrash() else {
-            return EmptyResult(failures: ["That is not the Trash folder, so nothing was removed."])
+        let contents: [URL]
+        do {
+            contents = try checkedContents()
+        } catch {
+            return EmptyResult(failures: ["Could not read the home Trash. Nothing was removed. \(error.localizedDescription)"])
         }
-
         var result = EmptyResult()
-        let contents = (try? FileManager.default.contentsOfDirectory(
-            at: trashURL,
-            includingPropertiesForKeys: [],
-            options: []
-        )) ?? []
 
         for (offset, item) in contents.enumerated() {
             progress(offset, contents.count)
@@ -77,12 +70,19 @@ struct TrashService {
         return result
     }
 
-    /// The guard. Anything that is not exactly this machine's `~/.Trash` is
-    /// refused, including a path that merely contains the word.
-    private func isTheTrash() -> Bool {
-        let expected = home.appendingPathComponent(".Trash", isDirectory: true).standardizedFileURL.path
-        return trashURL.standardizedFileURL.path == expected
+    /// Check the actual directory, not just the path we built. A folder that
+    /// is missing, is not a directory, or is a link must never be used here.
+    private func checkedContents() throws -> [URL] {
+        let url = trashURL
+        let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard values.isDirectory == true, values.isSymbolicLink == false else {
+            throw CocoaError(.fileReadUnsupportedScheme)
+        }
+        return try FileManager.default.contentsOfDirectory(
+            at: url, includingPropertiesForKeys: nil, options: []
+        )
     }
+
 }
 
 // MARK: - APFS Purgeable Space & Local Snapshots
@@ -105,68 +105,88 @@ enum PurgeableSpaceService {
             summary.importantAvailable = values.volumeAvailableCapacityForImportantUsage ?? summary.strictAvailable
             summary.purgeableBytes = max(0, summary.importantAvailable - summary.strictAvailable)
         }
-        summary.localSnapshots = listLocalSnapshots()
+        if let snapshots = listLocalSnapshots() {
+            summary.localSnapshots = snapshots
+            summary.snapshotReadingAvailable = true
+        }
         return summary
     }
 
-    static func listLocalSnapshots() -> [String] {
-        let output = runTool("/usr/bin/tmutil", ["listlocalsnapshots", "/"], timeout: 5)
-        var snapshots: [String] = []
-        for raw in output.split(separator: "\n") {
-            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            if line.hasPrefix("com.apple.TimeMachine.") || line.hasPrefix("com.apple.apfs.") {
-                snapshots.append(line)
-            }
+    static func listLocalSnapshots() -> [String]? {
+        guard let output = runTool(["listlocalsnapshots", "/"], timeout: 5) else { return nil }
+        return output.split(separator: "\n").map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines)
+        }.filter {
+            $0.hasPrefix("com.apple.TimeMachine.") || $0.hasPrefix("com.apple.apfs.")
         }
-        return snapshots
     }
 
-    /// Safely asks APFS to thin local Time Machine snapshots using Apple's
-    /// official `tmutil thinlocalsnapshots` command, then re-measures free and
-    /// purgeable space to report exact before/after results honestly.
-    static func reclaim(targetBytes: Int64) -> (summary: PurgeableSpaceSummary, reclaimedBytes: Int64, note: String) {
-        let before = read()
-        let amount = max(targetBytes, 10_000_000_000)
-
-        _ = runTool("/usr/bin/tmutil", ["thinlocalsnapshots", "/", String(amount), "4"], timeout: 25)
-        if FileManager.default.fileExists(atPath: "/System/Volumes/Data") {
-            _ = runTool("/usr/bin/tmutil", ["thinlocalsnapshots", "/System/Volumes/Data", String(amount), "4"], timeout: 25)
-        }
-
-        var after = read()
-        let gainedStrict = max(0, after.strictAvailable - before.strictAvailable)
-        let droppedPurgeable = max(0, before.purgeableBytes - after.purgeableBytes)
-        let reclaimed = max(gainedStrict, droppedPurgeable)
-        let thinnedCount = max(0, before.localSnapshots.count - after.localSnapshots.count)
-
+    /// Use a fresh reading, only ask macOS once, and report what was measured
+    /// separately from what the command said. Injected operations keep the
+    /// regression suite off the host's real Time Machine snapshots.
+    static func reclaim(
+        targetBytes: Int64,
+        measure: () -> PurgeableSpaceSummary = read,
+        thin: (Int64) -> Bool = thinLocalSnapshots
+    ) -> (summary: PurgeableSpaceSummary, reclaimedBytes: Int64, note: String) {
+        let before = measure()
         let note: String
-        if reclaimed >= 10_000_000 || thinnedCount > 0 {
-            var parts: [String] = []
-            if reclaimed >= 10_000_000 {
-                parts.append("Reclaimed \(reclaimed.sizeDescription) of purgeable space.")
-            }
-            if thinnedCount > 0 {
-                parts.append("Thinned \(thinnedCount) local snapshot\(thinnedCount == 1 ? "" : "s").")
-            }
-            parts.append("Strictly free space is now \(after.strictAvailable.sizeDescription).")
-            note = parts.joined(separator: " ")
-        } else if after.purgeableBytes > 0 {
-            note = "Checked APFS local snapshots (\(after.localSnapshots.count) found). The remaining \(after.purgeableBytes.sizeDescription) is macOS-managed on-demand space (iCloud Drive, Spotlight & system caches) that macOS releases automatically whenever an app needs disk space."
+        var after = before
+        var freeChange: Int64 = 0
+        if !before.snapshotReadingAvailable {
+            note = "Could not read local Time Machine snapshots. Nothing was changed."
+        } else if !before.canThinLocalSnapshots {
+            note = "No local Time Machine snapshots to thin. macOS manages the remaining purgeable space."
         } else {
-            note = "No purgeable space or local snapshots needed thinning."
+            let accepted = thin(max(1, min(targetBytes, before.purgeableBytes)))
+            after = measure()
+            if before.totalCapacity > 0 && after.totalCapacity == before.totalCapacity {
+                freeChange = max(0, after.strictAvailable - before.strictAvailable)
+            }
+            if !accepted {
+                note = "macOS did not confirm the snapshot request. Refresh the reading before retrying."
+            } else if !after.snapshotReadingAvailable {
+                note = "macOS accepted the request, but the follow-up snapshot reading failed."
+            } else {
+                let gone = Set(before.localSnapshots.filter { $0.hasPrefix("com.apple.TimeMachine.") })
+                    .subtracting(after.localSnapshots).count
+                let observed = freeChange > 0
+                    ? " Free space measured \(freeChange.sizeDescription) higher after the request."
+                    : " No increase in free space was measured."
+                note = (gone > 0
+                    ? "\(gone) local Time Machine snapshot\(gone == 1 ? " is" : "s are") no longer listed."
+                    : "No local Time Machine snapshots were removed.") + observed
+            }
         }
-
         after.lastReclaimNote = note
-        return (after, reclaimed, note)
+        return (after, freeChange, note)
     }
 
-    private static func runTool(_ path: String, _ args: [String], timeout: Double) -> String {
-        guard FileManager.default.isExecutableFile(atPath: path) else { return "" }
+    private static func thinLocalSnapshots(_ bytes: Int64) -> Bool {
+        runTool(["thinlocalsnapshots", "/", String(bytes), "4"], timeout: 25) != nil
+    }
+
+    private static func runTool(_ args: [String], timeout: Double) -> String? {
+        let path = "/usr/bin/tmutil"
+        let fm = FileManager.default
+        guard fm.isExecutableFile(atPath: path) else { return nil }
+        let folder = fm.temporaryDirectory.appendingPathComponent("Housekeeper-SnapshotProbe-" + UUID().uuidString)
+        do {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        } catch {
+            return nil
+        }
+        defer { try? fm.removeItem(at: folder) }
+        let capture = folder.appendingPathComponent("stdout")
+        guard fm.createFile(atPath: capture.path, contents: nil),
+              let handle = try? FileHandle(forWritingTo: capture) else { return nil }
+        defer { try? handle.close() }
+
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: path)
         proc.arguments = args
-        let pipe = Pipe()
-        proc.standardOutput = pipe
+        proc.standardInput = FileHandle.nullDevice
+        proc.standardOutput = handle
         proc.standardError = FileHandle.nullDevice
 
         let done = DispatchSemaphore(value: 0)
@@ -174,13 +194,13 @@ enum PurgeableSpaceService {
         do {
             try proc.run()
         } catch {
-            return ""
+            return nil
         }
         if done.wait(timeout: .now() + timeout) == .timedOut {
             proc.terminate()
-            return ""
+            return nil
         }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        return String(data: data, encoding: .utf8) ?? ""
+        guard proc.terminationReason == .exit, proc.terminationStatus == 0 else { return nil }
+        return try? String(contentsOf: capture, encoding: .utf8)
     }
 }

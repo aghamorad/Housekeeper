@@ -246,6 +246,11 @@ struct PurgeableSpaceSummary: Equatable, Sendable {
     var importantAvailable: Int64 = 0
     var purgeableBytes: Int64 = 0
     var localSnapshots: [String] = []
+    var snapshotReadingAvailable = false
+
+    var canThinLocalSnapshots: Bool {
+        snapshotReadingAvailable && localSnapshots.contains { $0.hasPrefix("com.apple.TimeMachine.") }
+    }
     var lastReclaimNote: String? = nil
 
     var hasPurgeableOrSnapshots: Bool {
