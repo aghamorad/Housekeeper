@@ -1,3 +1,9 @@
+## 0.38.24 — Safer Storage Actions and a Reliable Xcode Build
+
+- **Home Trash:** If Housekeeper cannot verify or read the Trash, it stops and reports the problem. It no longer reports estimated file sizes as space actually freed.
+- **Local Time Machine snapshots:** The new confirmation explains that thinning can remove local restore points. Housekeeper checks again before asking macOS to thin snapshots and reports the outcome separately from measured free-space changes.
+- **Xcode:** Restored five missing source files to the target, removed five duplicate entries, and added a check that all Swift sources are compiled exactly once.
+
 ## 0.38.23 — Sidebar Disclosures Match: Right Chevron, Whole Row Clicks
 
 - **Network and system now behaves like More Tools.** It no longer uses SwiftUI's native `DisclosureGroup` (chevron on the left, only the triangle reliably clickable). Both sidebar groups share `sidebarDisclosure`: the chevron sits on the right and rotates on open, and the whole row — words, padding, chevron — is a 44pt/32pt button with an Expanded/Collapsed accessibility value.
