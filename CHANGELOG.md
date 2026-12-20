@@ -8,6 +8,7 @@
 - **New Pop Out Floating Chat window:** Click **Pop Out** in the menu bar Chat box (or **Open Floating Chat** in Settings) for a draggable, resizable maroon Liquid Glass window that stays open until you click **×**, with **Pin / Pinned** (keep on top) and **Dock** (return to main window).
 - **Real AI model names in the RAM list:** Detects loaded model names from `--model` / `-m` / `.gguf` / `.pte` / `.safetensors` flags and runtime markers (`omlx`, `mlx_lm`, `vllm`, `muse_glimmer`, `comfyui`, `whisper`, `kokoro`) instead of showing `Python 3 Runtime`.
 - **Removed the Platinum / Mac OS 9 theme:** Housekeeper now focuses cleanly on its single **Modern (Liquid Glass)** look with **System / Light / Dark** appearance choices.
+- **Redesigned Simple Dashboard (`OverviewView`):** Replaced the flat monochrome rows with a balanced 2-column grid of colorful glowing circular badges (emerald, sapphire, amber, violet, rose, cyan) and lightweight hover animations (`.symbolEffect(.bounce.up)`, spring lift, subtle glow halo — zero idle RAM/CPU cost).
 
 ## 0.38.27 — Media Studio Drops `pipx` Requirement (`gamdl` via Homebrew, `spotdl` via `uv` or Private App Venv)
 

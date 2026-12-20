@@ -62,35 +62,85 @@ struct OverviewView: View {
     }
 
     private var guidedTasks: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("What would you like to do?")
-                .zoomCustomFont("Avenir Next", size: 23, weight: .semibold)
-                .padding(.bottom, 10)
-            taskRow("Check my Mac", "Review storage, permissions and startup apps. Nothing changes.", "bubble.left.and.bubble.right") {
-                appState.requestedMacCheck = true
-                appState.showHousekeeper = true
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("What would you like to do?")
+                    .zoomCustomFont("Avenir Next", size: 24, weight: .bold)
+                Text("Pick a task below. Nothing is deleted or changed until you approve it.")
+                    .zoomCustomFont("Avenir Next", size: 14)
+                    .foregroundStyle(style.secondaryText)
             }
-            taskRow("Check SSD & Drive Health", "See SSD wear, temperature, unsafe shutdowns, and USB stability.", "externaldrive.badge.checkmark") {
-                appState.showDriveHealth = true
-            }
-            taskRow("Free up space", "See what takes up space and review files before cleanup.", "internaldrive") { appState.showClean = true }
-            taskRow("Update my apps", "See which apps and Homebrew packages have newer versions.", "arrow.down.circle") { appState.showUpdateList = true }
-            taskRow("Check Terminal and Homebrew", "Find broken links or commands that open the wrong copy.", "terminal") { appState.showSetupCheck = true }
-            if appState.scanResults != nil {
-                taskRow("Return to scan results", "Continue reviewing the last scan.", "list.bullet.rectangle") {
-                    appState.showOverview = false
-                    appState.flowStep = .review
+
+            LazyVGrid(
+                columns: [
+                    GridItem(.flexible(), spacing: 14),
+                    GridItem(.flexible(), spacing: 14)
+                ],
+                spacing: 14
+            ) {
+                taskRow(
+                    "Check my Mac",
+                    "Review storage, permissions, and startup apps.",
+                    "checkmark.shield.fill",
+                    colors: [Color(red: 0.16, green: 0.78, blue: 0.56), Color(red: 0.08, green: 0.52, blue: 0.48)]
+                ) {
+                    appState.requestedMacCheck = true
+                    appState.showHousekeeper = true
+                }
+                taskRow(
+                    "SSD & Drive Health",
+                    "Wear, temperature, shutdowns, and USB stability.",
+                    "externaldrive.badge.checkmark",
+                    colors: [Color(red: 0.24, green: 0.62, blue: 0.98), Color(red: 0.20, green: 0.34, blue: 0.86)]
+                ) {
+                    appState.showDriveHealth = true
+                }
+                taskRow(
+                    "Free up space",
+                    "See what takes room and review before cleanup.",
+                    "internaldrive.fill",
+                    colors: [Color(red: 0.98, green: 0.66, blue: 0.20), Color(red: 0.90, green: 0.38, blue: 0.20)]
+                ) { appState.showClean = true }
+                taskRow(
+                    "Update my apps",
+                    "Check macOS apps and Homebrew for updates.",
+                    "arrow.down.circle.fill",
+                    colors: [Color(red: 0.64, green: 0.42, blue: 0.98), Color(red: 0.44, green: 0.22, blue: 0.82)]
+                ) { appState.showUpdateList = true }
+                taskRow(
+                    "Terminal & Homebrew",
+                    "Find broken links or wrong command copies.",
+                    "terminal.fill",
+                    colors: [Color(red: 0.96, green: 0.34, blue: 0.48), Color(red: 0.72, green: 0.16, blue: 0.34)]
+                ) { appState.showSetupCheck = true }
+                if appState.scanResults != nil {
+                    taskRow(
+                        "Last scan results",
+                        "Continue reviewing your most recent scan.",
+                        "list.bullet.rectangle.fill",
+                        colors: [Color(red: 0.22, green: 0.78, blue: 0.88), Color(red: 0.12, green: 0.48, blue: 0.66)]
+                    ) {
+                        appState.showOverview = false
+                        appState.flowStep = .review
+                    }
                 }
             }
-            Text("Choose Full for all tools, search and the walkthrough.")
-                .zoomCustomFont("Avenir Next", size: 15)
-                .foregroundStyle(.secondary)
-                .padding(.top, 16)
-        }.frame(maxWidth: 740)
+
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles")
+                    .zoomSystemFont(size: 12, weight: .semibold)
+                    .foregroundStyle(style.secondaryText.opacity(0.8))
+                Text("Switch to Full anytime for every tool, search, and walkthrough.")
+                    .zoomCustomFont("Avenir Next", size: 13.5)
+                    .foregroundStyle(style.secondaryText)
+            }
+            .padding(.top, 2)
+        }
+        .frame(maxWidth: 780)
     }
 
-    private func taskRow(_ name: String, _ detail: String, _ icon: String, action: @escaping () -> Void) -> some View {
-        OverviewSimpleTaskRow(name: name, detail: detail, icon: icon, action: action)
+    private func taskRow(_ name: String, _ detail: String, _ icon: String, colors: [Color], action: @escaping () -> Void) -> some View {
+        OverviewSimpleTaskRow(name: name, detail: detail, icon: icon, colors: colors, action: action)
     }
 
     @ViewBuilder private var fullHome: some View {
@@ -577,56 +627,100 @@ private struct OverviewSimpleTaskRow: View {
     let name: String
     let detail: String
     let icon: String
+    let colors: [Color]
     let action: () -> Void
 
     @Environment(\.uiStyle) private var style
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
+    private var primaryTint: Color { colors.first ?? style.accent }
+    private var secondaryTint: Color { colors.last ?? style.accent }
+
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 18) {
+            HStack(spacing: 14) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(style.accent.opacity(hovering ? 0.24 : 0.13))
-                    Image(systemName: icon)
-                        .zoomSystemFont(size: 21, weight: .semibold)
-                        .foregroundStyle(style.accent)
-                        .scaleEffect(hovering && !reduceMotion ? 1.08 : 1.0)
+                    Circle()
+                        .fill(
+                            LinearGradient(
+                                colors: [primaryTint, secondaryTint],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .shadow(
+                            color: primaryTint.opacity(hovering ? 0.52 : 0.24),
+                            radius: hovering ? 12 : 6,
+                            x: 0,
+                            y: hovering ? 4 : 2
+                        )
+                    Circle()
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.55), Color.white.opacity(0.10)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1.0
+                        )
+                    if #available(macOS 14.0, *) {
+                        Image(systemName: icon)
+                            .zoomSystemFont(size: 20, weight: .semibold)
+                            .foregroundStyle(.white)
+                            .symbolEffect(.bounce.up, value: hovering && !reduceMotion)
+                    } else {
+                        Image(systemName: icon)
+                            .zoomSystemFont(size: 20, weight: .semibold)
+                            .foregroundStyle(.white)
+                    }
                 }
-                .frame(width: 44, height: 44)
+                .frame(width: 48, height: 48)
+                .scaleEffect(hovering && !reduceMotion ? 1.07 : 1.0)
 
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(name)
-                        .zoomCustomFont("Avenir Next", size: 18, weight: .semibold)
+                        .zoomCustomFont("Avenir Next", size: 16.5, weight: .semibold)
+                        .foregroundStyle(style.text)
+                        .lineLimit(1)
                     Text(detail)
-                        .zoomCustomFont("Avenir Next", size: 14.5)
+                        .zoomCustomFont("Avenir Next", size: 12.5)
                         .foregroundStyle(style.secondaryText)
+                        .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer()
+
+                Spacer(minLength: 4)
+
                 Image(systemName: "chevron.right")
-                    .zoomSystemFont(size: 13, weight: .semibold)
-                    .foregroundStyle(hovering ? style.accent : style.secondaryText.opacity(0.6))
-                    .offset(x: hovering && !reduceMotion ? 4 : 0)
+                    .zoomSystemFont(size: 11, weight: .bold)
+                    .foregroundStyle(hovering ? .white : style.secondaryText.opacity(0.75))
+                    .frame(width: 24, height: 24)
+                    .background(
+                        Circle().fill(hovering ? primaryTint.opacity(0.75) : Color.white.opacity(0.06))
+                    )
+                    .offset(x: hovering && !reduceMotion ? 2 : 0)
             }
-            .foregroundStyle(style.text)
             .multilineTextAlignment(.leading)
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, minHeight: 84, alignment: .leading)
             .background {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(hovering ? style.accent.opacity(0.08) : Color.primary.opacity(0.025))
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(hovering ? primaryTint.opacity(0.11) : Color.primary.opacity(0.03))
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(hovering ? style.accent.opacity(0.28) : style.border.opacity(0.55), lineWidth: 0.85)
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(
+                        hovering ? primaryTint.opacity(0.45) : style.border.opacity(0.55),
+                        lineWidth: hovering ? 1.1 : 0.8
+                    )
             }
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
-        .buttonStyle(HousekeepingPressableStyle(pressedScale: 0.985, haptic: true))
+        .buttonStyle(HousekeepingPressableStyle(pressedScale: 0.98, haptic: true))
         .onHover { hovering = $0 }
-        .animation(reduceMotion ? nil : HousekeepingMotion.hover, value: hovering)
+        .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.72), value: hovering)
     }
 }
 
