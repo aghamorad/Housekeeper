@@ -1,3 +1,12 @@
+## 2026-12-20 — Housekeeper 0.38.27 (103) & Standalone MediaDock 9 v0.4.1 (10): Zero `pipx` Requirement (`gamdl` via Homebrew, `spotdl` via `uv` or Private App Venv)
+
+- **Removed `pipx` as a required dependency (`MediaDock/MediaDockModels.swift`, `MediaDock/CommandRuntime.swift`, `MediaDock/AppModel.swift`, `MediaDock/MainViews.swift`, `Core/HardwareProfile.swift`):**
+  - Dropped `.pipx` from `DependencyID` (Setup is now 6 clean rows: `Homebrew`, `FFmpeg`, `Deno`, `yt-dlp`, `Gamdl`, `SpotDL`).
+  - `Gamdl` now installs directly via Homebrew (`brew install gamdl`).
+  - `SpotDL` installs via `uv tool install spotdl` (when `uv` is installed) or into MediaDock's own private virtual environment (`~/Library/Application Support/MediaDock9/venv/spotdl`, managed as `App Venv`, updated with `pip install --upgrade spotdl`) — zero `pipx` required.
+  - Existing `uv` and legacy `pipx` installs of `spotdl` / `gamdl` remain detected as `MANAGED` (`BrowserCookieProbe.parseUVManagedTools` + `parsePipxManagedPackages`) and update cleanly in **Update All**.
+- **Propagated to standalone `MediaDock9` (`v0.4.1`, build `10`, `2df6869`)** with matching regression tests in `SafetyTests.swift`, `SelfCheck.swift`, and `check_harness.py`.
+
 ## 2026-12-20 — Housekeeper 0.38.26 (102) & Standalone MediaDock 9 v0.4.0 (9): Media Studio End-to-End Setup, Chrome Profile Picker & Actionable Error Recovery
 
 - **Root causes fixed (`MediaDock/MediaDockDiagnostics.swift`, `MediaDock/CommandRuntime.swift`, `MediaDock/AppModel.swift`, `MediaDock/MainViews.swift`, `MediaDock/RootView.swift`, `MediaDock/SelfCheck.swift`, `Core/HardwareProfile.swift`):**

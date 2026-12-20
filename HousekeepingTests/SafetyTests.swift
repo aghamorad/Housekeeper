@@ -1998,6 +1998,19 @@ struct SafetyTests {
         try expect(pipxManaged.contains("gamdl") && pipxManaged.contains("spotdl"), "pipx --short parser must detect gamdl and spotdl so Update All manages them.")
         try expect(!pipxManaged.contains("mlx-speech"), "pipx --short parser must ignore broken-metadata warning lines.")
 
+        // 1b. Zero-pipx dependency model: gamdl uses Homebrew directly, spotdl uses uv or private App Venv
+        try expect(DependencyID.gamdl.brewFormula == "gamdl", "Gamdl must install directly from Homebrew without requiring pipx.")
+        try expect(DependencyID.spotdl.installsViaPythonEnv && DependencyID.spotdl.brewFormula == nil, "SpotDL must install via uv or private App Venv without requiring pipx.")
+        try expect(!DependencyID.allCases.map(\.commandName).contains("pipx"), "pipx must not be a required dependency row in MediaDock Setup.")
+        let realUVList = """
+        mflux v0.24.0
+        - mflux-generate
+        spotdl v4.6.0
+        - spotdl
+        """
+        let uvManaged = BrowserCookieProbe.parseUVManagedTools(realUVList)
+        try expect(uvManaged == ["mflux", "spotdl"], "uv tool list parser must capture top-level tool names and skip executable sub-bullets.")
+
         // 2. Chromium Local State profile parsing (Default first, friendly names only, no silent profile switching)
         let localStateJSON = """
         {

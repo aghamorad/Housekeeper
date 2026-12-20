@@ -341,7 +341,7 @@ struct SetupView: View {
                             .font(skin.font(11, weight: .bold))
                         if model.resolvedExecutablePath(for: .homebrew) == nil {
                             StepLine(number: 1, text: "If macOS has never installed command-line tools on this Mac, run: xcode-select --install")
-                            StepLine(number: 2, text: "Click Complete Setup in Terminal below. It installs Homebrew (if missing), yt-dlp, Deno, FFmpeg, pipx, SpotDL, and Gamdl cleanly.")
+                            StepLine(number: 2, text: "Click Complete Setup in Terminal below. It installs Homebrew (if missing), yt-dlp, Deno, FFmpeg, Gamdl, and SpotDL (no pipx needed).")
                             StepLine(number: 3, text: "When Terminal finishes, switch back here — Media Studio rescans automatically.")
                         }
 
@@ -374,7 +374,7 @@ struct SetupView: View {
 
                 RetroPanel(title: "Setup controls") {
                     HStack {
-                        Text("MediaDock checks \(HardwareProfile.preferredHomebrewPrefix)/bin first, then pipx, ~/.deno/bin, user-local, and bundled universal tool paths.")
+                        Text("MediaDock checks \(HardwareProfile.preferredHomebrewPrefix)/bin, its private SpotDL environment, ~/.local/bin, ~/.deno/bin, and bundled universal paths (no pipx required).")
                             .font(skin.font(11))
                         Spacer()
                         Button("Rescan") { model.refreshDependencies() }
@@ -389,7 +389,7 @@ struct SetupView: View {
                             .buttonStyle(MediaDockButtonStyle(prominent: model.missingDependencies.isEmpty))
                             .disabled(model.isScanning || model.runner.isRunning)
                     }
-                    Text("Update All touches only MediaDock dependencies confirmed as Homebrew- or pipx-managed. You review every command first.")
+                    Text("Update All touches only MediaDock dependencies confirmed as Homebrew-, uv-, App Venv-, or legacy pipx-managed. You review every command first.")
                         .font(skin.font(10))
                         .foregroundStyle(skin.ink.opacity(0.68))
                 }
@@ -478,7 +478,11 @@ private struct DependencyRow: View {
 
     private var installBlocked: Bool {
         if dependencyID == .homebrew { return false }
-        if dependencyID.pipxPackage != nil { return model.resolvedExecutablePath(for: .pipx) == nil }
+        if dependencyID.installsViaPythonEnv {
+            return RuntimeEnvironment.locate("uv") == nil
+                && RuntimeEnvironment.locate("python3") == nil
+                && model.resolvedExecutablePath(for: .homebrew) == nil
+        }
         return model.resolvedExecutablePath(for: .homebrew) == nil
     }
 }

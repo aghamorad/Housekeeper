@@ -247,10 +247,10 @@ enum HardwareProfile {
     }
 
     /// One-line Homebrew + tools setup command tailored to this Mac's chip.
-    /// Idempotent: installs Homebrew if missing, installs native downloaders, and skips/keeps existing pipx apps cleanly.
+    /// Zero pipx required: gamdl installs directly from Homebrew, and spotdl uses uv or a private MediaDock venv.
     static var mediaDockQuickSetupCommand: String {
         let prefix = preferredHomebrewPrefix
-        return #"if ! [ -x \#(prefix)/bin/brew ]; then /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"; fi && eval "$(\#(prefix)/bin/brew shellenv)" && brew install yt-dlp deno pipx ffmpeg && pipx ensurepath && (command -v spotdl >/dev/null 2>&1 || pipx install spotdl) && (command -v gamdl >/dev/null 2>&1 || pipx install gamdl)"#
+        return #"if ! [ -x \#(prefix)/bin/brew ]; then /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"; fi && eval "$(\#(prefix)/bin/brew shellenv)" && brew install yt-dlp deno ffmpeg gamdl && (command -v spotdl >/dev/null 2>&1 || [ -x "$HOME/Library/Application Support/MediaDock9/venv/spotdl/bin/spotdl" ] || (if command -v uv >/dev/null 2>&1; then uv tool install spotdl; else V="$HOME/Library/Application Support/MediaDock9/venv/spotdl"; mkdir -p "$(dirname "$V")" && python3 -m venv "$V" && "$V/bin/pip" install --upgrade spotdl; fi))"#
     }
 
     // MARK: - Mac AI & Agent Stack Advisor

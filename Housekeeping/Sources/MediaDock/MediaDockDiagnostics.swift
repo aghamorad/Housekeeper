@@ -197,6 +197,26 @@ enum BrowserCookieProbe {
         return packages
     }
 
+    /// Parses `uv tool list` output (e.g. `spotdl v4.6.0` followed by `- spotdl` executable rows)
+    /// into lowercase managed tool package names.
+    static func parseUVManagedTools(_ output: String) -> Set<String> {
+        var tools: Set<String> = []
+        for rawLine in output.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty, !line.hasPrefix("-") else { continue }
+            let tokens = line.lowercased().split(whereSeparator: \.isWhitespace)
+            guard tokens.count >= 2 else { continue }
+            let candidate = String(tokens[0])
+            let versionToken = String(tokens[1])
+            let validName = candidate.range(of: #"^[a-z0-9][a-z0-9._-]*$"#, options: .regularExpression) != nil
+            let looksLikeVersion = versionToken.hasPrefix("v") || versionToken.first?.isNumber == true
+            if validName && looksLikeVersion {
+                tools.insert(candidate)
+            }
+        }
+        return tools
+    }
+
     // MARK: - Private directory probes (existence + readability only; zero cookie reads)
 
     private static func isPermissionError(_ error: Error) -> Bool {

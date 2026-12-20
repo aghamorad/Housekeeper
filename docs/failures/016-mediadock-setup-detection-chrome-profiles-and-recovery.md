@@ -1,7 +1,7 @@
 # 016 — MediaDock Setup Detection, Chrome Profiles & Actionable Error Recovery
 
 - **Date:** 2026-12-20
-- **Apps:** Housekeeper (`0.38.26`, build `102`) & MediaDock 9 standalone (`0.4.0`, build `9`)
+- **Apps:** Housekeeper (`0.38.26`–`0.38.27`, builds `102`–`103`) & MediaDock 9 standalone (`0.4.0`–`0.4.1`, builds `9`–`10`)
 
 ## What Broke
 1. **False "yt-dlp is not installed or is not on the app's search path"**: `AppModel.makeDownloadCommand` checked only the cached asynchronous `dependencies` array without a live `RuntimeEnvironment.locate` fallback, and never refreshed automatically when returning from Terminal setup (`NSApplication.didBecomeActiveNotification`).
@@ -18,6 +18,7 @@
 - Added in-app `requestInstallMissing(...)` batching (supporting installing `pipx` + `pipx`-managed packages in one reviewed batch) and made `mediaDockQuickSetupCommand` idempotent.
 - Added live per-process Chrome/Chromium/Safari/Firefox access probing + Chromium `Local State` profile display-name picker (reading ONLY `profile.info_cache[dir].name`; never reading, copying, logging, or exporting cookies, and never silently switching profiles).
 - Added a prominent `RecoveryBanner` directly above the Activity Console separating every error class with 1-click next actions (Install Missing Tools, Open Full Disk Access, Show App in Finder, Recheck Access, Choose Browser / Profile, Use Browser Sign-In, Try Again, Update Tools).
+- Dropped `pipx` as a required dependency (`0.38.27` / `0.4.1`): `gamdl` installs straight from Homebrew (`brew install gamdl`), and `spotdl` installs via `uv tool install spotdl` or MediaDock's own private virtual environment (`~/Library/Application Support/MediaDock9/venv/spotdl`, managed as `App Venv`), while still recognizing existing `uv` and legacy `pipx` installs as `MANAGED`.
 
 ## Regression Guards
 - Permanent unit assertions in `HousekeepingTests/SafetyTests.swift` (`mediaDockTests`) and `MediaDock9/Sources/MediaDock9/SelfCheck.swift` (`--self-test`).

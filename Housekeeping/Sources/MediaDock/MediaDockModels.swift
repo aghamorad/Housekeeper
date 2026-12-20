@@ -149,18 +149,17 @@ enum BrowserChoice: String, CaseIterable, Identifiable {
 }
 
 enum DependencyID: String, CaseIterable, Identifiable {
-    case homebrew, pipx, ffmpeg, deno, ytDlp, spotdl, gamdl
+    case homebrew, ffmpeg, deno, ytDlp, gamdl, spotdl
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .homebrew: return "Homebrew"
-        case .pipx: return "pipx"
         case .ffmpeg: return "FFmpeg"
         case .deno: return "Deno"
         case .ytDlp: return "yt-dlp"
-        case .spotdl: return "SpotDL"
         case .gamdl: return "Gamdl"
+        case .spotdl: return "SpotDL"
         }
     }
 
@@ -175,44 +174,51 @@ enum DependencyID: String, CaseIterable, Identifiable {
     var purpose: String {
         switch self {
         case .homebrew: return "Installs and updates native command-line tools."
-        case .pipx: return "Keeps Python command-line apps isolated."
         case .ffmpeg: return "Merges, converts, and tags audio or video."
         case .deno: return "Provides the JavaScript runtime used by current YouTube extraction."
         case .ytDlp: return "Downloads media from YouTube and supplies transfer support to other tools."
-        case .spotdl: return "Matches Spotify metadata to audio found through YouTube."
-        case .gamdl: return "Orchestrates Apple Music downloads using your own account session."
+        case .gamdl: return "Orchestrates Apple Music downloads via Homebrew using your own account session."
+        case .spotdl: return "Matches Spotify metadata to audio found through YouTube (auto-isolated Python env; no pipx needed)."
         }
     }
 
     var versionArguments: [String] {
         switch self {
-        case .homebrew, .pipx, .deno, .ytDlp, .spotdl, .gamdl: return ["--version"]
+        case .homebrew, .deno, .ytDlp, .spotdl, .gamdl: return ["--version"]
         case .ffmpeg: return ["-version"]
         }
     }
 
     var brewFormula: String? {
         switch self {
-        case .pipx: return "pipx"
         case .ffmpeg: return "ffmpeg"
         case .deno: return "deno"
         case .ytDlp: return "yt-dlp"
+        case .gamdl: return "gamdl"
         default: return nil
         }
     }
 
-    var pipxPackage: String? {
+    /// Python package name for tools installed via uv, MediaDock's private venv, or legacy pipx.
+    var pythonPackage: String? {
         switch self {
         case .spotdl: return "spotdl"
         case .gamdl: return "gamdl"
         default: return nil
         }
     }
+
+    /// True when MediaDock installs this tool via uv or a private app virtual environment (no Homebrew formula exists).
+    var installsViaPythonEnv: Bool {
+        self == .spotdl
+    }
 }
 
 enum InstallManager: String {
     case bundled = "Bundled"
     case homebrew = "Homebrew"
+    case appVenv = "App Venv"
+    case uv = "uv"
     case pipx = "pipx"
     case external = "External"
     case unknown = "Unknown"

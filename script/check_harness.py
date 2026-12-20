@@ -259,18 +259,23 @@ md_diag = read("Housekeeping/Sources/MediaDock/MediaDockDiagnostics.swift")
 md_app = read("Housekeeping/Sources/MediaDock/AppModel.swift")
 md_rt = read("Housekeeping/Sources/MediaDock/CommandRuntime.swift")
 md_root = read("Housekeeping/Sources/MediaDock/RootView.swift")
+md_models = read("Housekeeping/Sources/MediaDock/MediaDockModels.swift")
 if ("parsePipxManagedPackages" in md_diag
+        and "parseUVManagedTools" in md_diag
         and "parseChromiumProfiles" in md_diag
         and "ytDlpCookieArgument" in md_diag
         and "diagnosePreFlightBrowserIssue" in md_diag
-        and "parsePipxManagedPackages" in md_rt
+        and "MediaDockManagedVenv" in md_rt
+        and "parseUVManagedTools" in md_rt
+        and 'case .gamdl: return "gamdl"' in md_models
+        and "case .pipx" not in md_models
         and "didBecomeActiveNotification" in md_app
         and "requestInstallMissing" in md_app
         and "RecoveryBanner" in md_root
         and "mediaDockTests" in st):
-    ok("MediaDock setup detection, Chrome profile picker, permission probe & recovery banner verified")
+    ok("MediaDock zero-pipx setup, Chrome profile picker, permission probe & recovery banner verified")
 else:
-    fail("MediaDock failure-016 guards incomplete (check MediaDockDiagnostics, AppModel, CommandRuntime, RootView, SafetyTests)")
+    fail("MediaDock failure-016 guards incomplete (check MediaDockDiagnostics, MediaDockModels, AppModel, CommandRuntime, RootView, SafetyTests)")
 
 # Release scripts compile the Swift source tree, not just Xcode's target list.
 # Catch membership drift before it reaches someone opening the Xcode project.

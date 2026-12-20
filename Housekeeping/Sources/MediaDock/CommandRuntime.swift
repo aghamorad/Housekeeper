@@ -1,9 +1,26 @@
 import Foundation
 
+/// Isolated Python virtual environment managed by MediaDock for tools that have no Homebrew formula (SpotDL).
+enum MediaDockManagedVenv {
+    static var spotdlRootURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/MediaDock9/venv/spotdl", isDirectory: true)
+    }
+
+    static var spotdlBinPath: String {
+        spotdlRootURL.appendingPathComponent("bin", isDirectory: true).path
+    }
+
+    static var spotdlPipPath: String {
+        spotdlRootURL.appendingPathComponent("bin/pip").path
+    }
+}
+
 enum RuntimeEnvironment {
     static var searchPaths: [String] {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         var standard = HardwareProfile.orderedHomebrewBinPaths + [
+            MediaDockManagedVenv.spotdlBinPath,
             "\(home)/.local/bin",
             "\(home)/.deno/bin",
             "\(home)/Library/Python/3.15/bin",
@@ -81,6 +98,7 @@ enum DependencyScanner {
     static func scan() async -> [DependencyStatus] {
         await Task.detached(priority: .utility) {
             let brewPath = RuntimeEnvironment.locate("brew")
+            let uvPath = RuntimeEnvironment.locate("uv")
             let pipxPath = RuntimeEnvironment.locate("pipx")
 
             async let brewFormulaSet: Set<String> = {
@@ -95,6 +113,13 @@ enum DependencyScanner {
                 )
             }()
 
+            async let uvTools: Set<String> = {
+                guard let uvPath else { return [] }
+                let result = runShortCommand(uvPath, ["tool", "list"])
+                guard result.status == 0 else { return [] }
+                return BrowserCookieProbe.parseUVManagedTools(result.output)
+            }()
+
             async let pipxPackages: Set<String> = {
                 guard let pipxPath else { return [] }
                 let result = runShortCommand(pipxPath, ["list", "--short"])
@@ -102,7 +127,9 @@ enum DependencyScanner {
             }()
 
             let installedBrewFormulas = await brewFormulaSet
+            let installedUVTools = await uvTools
             let installedPipxPackages = await pipxPackages
+            let managedVenvBin = MediaDockManagedVenv.spotdlBinPath
 
             return await withTaskGroup(of: (Int, DependencyStatus).self) { group in
                 for (index, dependency) in DependencyID.allCases.enumerated() {
@@ -131,12 +158,19 @@ enum DependencyScanner {
                         let manager: InstallManager
                         if let path, let bundledDir = HardwareProfile.bundledUniversalBinPath, path.hasPrefix(bundledDir) {
                             manager = .bundled
+                        } else if let path, path.hasPrefix(managedVenvBin) {
+                            manager = .appVenv
                         } else if dependency == .homebrew, path != nil {
                             manager = .homebrew
-                        } else if let formula = dependency.brewFormula, path != nil {
-                            manager = installedBrewFormulas.contains(formula.lowercased()) ? .homebrew : .external
-                        } else if let package = dependency.pipxPackage, path != nil {
-                            manager = installedPipxPackages.contains(package.lowercased()) ? .pipx : .external
+                        } else if let formula = dependency.brewFormula, path != nil,
+                                  installedBrewFormulas.contains(formula.lowercased()) {
+                            manager = .homebrew
+                        } else if let package = dependency.pythonPackage, path != nil,
+                                  installedUVTools.contains(package.lowercased()) {
+                            manager = .uv
+                        } else if let package = dependency.pythonPackage, path != nil,
+                                  installedPipxPackages.contains(package.lowercased()) {
+                            manager = .pipx
                         } else if path != nil {
                             manager = .external
                         } else {

@@ -24,6 +24,11 @@ enum SelfCheck {
         check(pipxManaged.contains("gamdl") && pipxManaged.contains("spotdl"), "pipx --short package detection", into: &failures)
         check(!pipxManaged.contains("mlx-speech"), "pipx warning-line exclusion", into: &failures)
 
+        check(DependencyID.gamdl.brewFormula == "gamdl", "Gamdl uses Homebrew formula directly", into: &failures)
+        check(DependencyID.spotdl.installsViaPythonEnv && !DependencyID.allCases.map(\.commandName).contains("pipx"), "pipx removed from required dependencies", into: &failures)
+        let uvTools = BrowserCookieProbe.parseUVManagedTools("mflux v0.24.0\n- mflux-generate\nspotdl v4.6.0\n- spotdl\n")
+        check(uvTools == ["mflux", "spotdl"], "uv tool list parsing", into: &failures)
+
         let localStateSample = """
         { "profile": { "info_cache": { "Default": { "name": "Personal" }, "Profile 4": { "name": "Work" } } } }
         """
