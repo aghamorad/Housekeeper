@@ -88,16 +88,58 @@ struct MenuBarPanel: View {
         }
         var width: CGFloat {
             switch self {
-            case .compact: return 364
-            case .standard: return 412
-            case .large: return 480
+            case .compact: return 296
+            case .standard: return 416
+            case .large: return 560
             }
         }
         var title: String {
             switch self {
-            case .compact: return "Compact (364 pt)"
-            case .standard: return "Standard (412 pt)"
-            case .large: return "Large (480 pt)"
+            case .compact: return "Small (296 pt)"
+            case .standard: return "Medium (416 pt)"
+            case .large: return "Large (560 pt)"
+            }
+        }
+        var sectionSpacing: CGFloat {
+            switch self {
+            case .compact: return 6
+            case .standard: return 9
+            case .large: return 12
+            }
+        }
+        var outerPadding: CGFloat {
+            switch self {
+            case .compact: return 6
+            case .standard: return 9
+            case .large: return 13
+            }
+        }
+        var cardPadding: CGFloat {
+            switch self {
+            case .compact: return 10
+            case .standard: return 14
+            case .large: return 16
+            }
+        }
+        var minCardHeight: CGFloat {
+            switch self {
+            case .compact: return 74
+            case .standard: return 94
+            case .large: return 108
+            }
+        }
+        var readingFontSize: CGFloat {
+            switch self {
+            case .compact: return 18
+            case .standard: return 22
+            case .large: return 26
+            }
+        }
+        var consumerListHeight: CGFloat {
+            switch self {
+            case .compact: return 92
+            case .standard: return 136
+            case .large: return 200
             }
         }
     }
@@ -126,6 +168,9 @@ struct MenuBarPanel: View {
     @State private var showAdvancedSensors: Bool = false
     @ObservedObject private var blockedWatcher = BlockedAppWatcher.shared
     @ObservedObject private var driveHealth = DriveHealthEngine.shared
+    @ObservedObject private var menuBarPrefs = MenuBarPreferences.shared
+    @ObservedObject private var localModels = LocalModelInventory.shared
+    @State private var quickChatDraft = ""
 
     private var snapshot: VitalsSnapshot { vitals.snapshot }
 
@@ -141,8 +186,8 @@ struct MenuBarPanel: View {
     }
 
     var body: some View {
-        LiquidGlassGroup(spacing: 10) {
-            VStack(alignment: .leading, spacing: 10) {
+        LiquidGlassGroup(spacing: menuBarSize.sectionSpacing) {
+            VStack(alignment: .leading, spacing: menuBarSize.sectionSpacing) {
                 // Floating Hero Maroon Liquid Glass Capsule Card
                 VStack(alignment: .leading, spacing: 0) {
                     header
@@ -169,47 +214,67 @@ struct MenuBarPanel: View {
                         )
                 )
 
-                if let blocked = blockedWatcher.pendingApp {
-                    blockedAppBanner(blocked)
-                }
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: menuBarSize.sectionSpacing) {
+                        if let blocked = blockedWatcher.pendingApp {
+                            blockedAppBanner(blocked)
+                        }
 
-                if let process = openProcess {
-                    processDetail(process)
-                        .padding(.vertical, 8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                .fill(HousekeepingInk.surface.opacity(0.46))
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                        .liquidGlassChrome(
-                            in: RoundedRectangle(cornerRadius: 24, style: .continuous),
-                            tint: HousekeepingInk.red.opacity(0.42)
-                        )
-                } else if let room = openRoom {
-                    roomDetail(room)
-                        .padding(.vertical, 8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                .fill(HousekeepingInk.surface.opacity(0.46))
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                        .liquidGlassChrome(
-                            in: RoundedRectangle(cornerRadius: 24, style: .continuous),
-                            tint: HousekeepingInk.red.opacity(0.42)
-                        )
-                } else {
-                    rooms
-                    if let blocker = snapshot.sleepBlocker {
-                        sleepBlockerBanner(blocker)
+                        if let process = openProcess {
+                            processDetail(process)
+                                .padding(.vertical, 8)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                        .fill(HousekeepingInk.surface.opacity(0.46))
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                                .liquidGlassChrome(
+                                    in: RoundedRectangle(cornerRadius: 24, style: .continuous),
+                                    tint: HousekeepingInk.red.opacity(0.42)
+                                )
+                        } else if let room = openRoom {
+                            roomDetail(room)
+                                .padding(.vertical, 8)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                        .fill(HousekeepingInk.surface.opacity(0.46))
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                                .liquidGlassChrome(
+                                    in: RoundedRectangle(cornerRadius: 24, style: .continuous),
+                                    tint: HousekeepingInk.red.opacity(0.42)
+                                )
+                        } else {
+                            if menuBarPrefs.isVisible(.vitals) || menuBarPrefs.isVisible(.networkGraphics) {
+                                rooms
+                            }
+                            if let blocker = snapshot.sleepBlocker {
+                                sleepBlockerBanner(blocker)
+                            }
+                            if menuBarPrefs.isVisible(.topConsumers) {
+                                topResourceConsumers
+                            }
+                            if menuBarPrefs.isVisible(.localModels) {
+                                localModelsBox
+                            }
+                            if menuBarPrefs.isVisible(.chat) {
+                                quickChatBox
+                            }
+                        }
                     }
-                    topResourceConsumers
                 }
+                .layoutPriority(0)
 
                 door
             }
-            .padding(10)
+            .padding(menuBarSize.outerPadding)
         }
         .frame(width: menuBarSize.width)
+        .task {
+            if menuBarPrefs.isVisible(.localModels) {
+                await localModels.readIfNeeded()
+            }
+        }
         .background(Color.clear)
         // The panel is sized dynamically from the SwiftUI content height.
         .background(
@@ -409,56 +474,8 @@ struct MenuBarPanel: View {
     // MARK: - The rooms
 
     private var rooms: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            LazyVGrid(
-                columns: [
-                    GridItem(.flexible(), spacing: 10),
-                    GridItem(.flexible(), spacing: 10)
-                ],
-                spacing: 10
-            ) {
-                roomButton(.processor, help: "What the processor is doing, what the number means, and who is using it.") {
-                    cpuCard
-                }
-                roomButton(.memory, help: "What the memory reading counts, and what is holding it.") {
-                    memoryCard
-                }
-                roomButton(.disk, help: "How full the startup volume is, what that means, and how to measure what is taking the room.") {
-                    diskCard
-                }
-                if let battery = snapshot.battery {
-                    roomButton(.battery, help: "What the battery reading means right now.") {
-                        batteryCard(battery)
-                    }
-                } else {
-                    roomButton(.processor, help: "Thermal state and cooling.") {
-                        coolingCard
-                    }
-                }
-            }
-
-            // Advanced Sensors Disclosure (Network & GPU)
-            Button {
-                withAnimation(.easeInOut(duration: 0.18)) {
-                    showAdvancedSensors.toggle()
-                }
-            } label: {
-                HStack(spacing: 5) {
-                    Text(showAdvancedSensors ? "Hide Network & Graphics" : "Network & Graphics")
-                        .zoomSystemFont(size: 10.5, weight: .semibold, design: .rounded)
-                    Image(systemName: showAdvancedSensors ? "chevron.up" : "chevron.down")
-                        .zoomSystemFont(size: 8.5, weight: .bold)
-                }
-                .foregroundStyle(HousekeepingInk.text.opacity(0.86))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .background(HousekeepingInk.surface.opacity(0.35), in: Capsule())
-                .liquidGlassChrome(in: Capsule(), tint: HousekeepingInk.red.opacity(0.36), interactive: true)
-            }
-            .buttonStyle(.plain)
-            .focusable(false)
-
-            if showAdvancedSensors {
+        VStack(alignment: .leading, spacing: menuBarSize.sectionSpacing - 2) {
+            if menuBarPrefs.isVisible(.vitals) {
                 LazyVGrid(
                     columns: [
                         GridItem(.flexible(), spacing: 10),
@@ -466,16 +483,68 @@ struct MenuBarPanel: View {
                     ],
                     spacing: 10
                 ) {
-                    roomButton(.network, help: "What the two traffic figures include.") {
-                        networkCard
+                    roomButton(.processor, help: "What the processor is doing, what the number means, and who is using it.") {
+                        cpuCard
                     }
-                    if let gpu = snapshot.gpu {
-                        roomButton(.graphics, help: "How busy the graphics processor is.") {
-                            gpuCard(gpu)
+                    roomButton(.memory, help: "What the memory reading counts, and what is holding it.") {
+                        memoryCard
+                    }
+                    roomButton(.disk, help: "How full the startup volume is, what that means, and how to measure what is taking the room.") {
+                        diskCard
+                    }
+                    if let battery = snapshot.battery {
+                        roomButton(.battery, help: "What the battery reading means right now.") {
+                            batteryCard(battery)
+                        }
+                    } else {
+                        roomButton(.processor, help: "Thermal state and cooling.") {
+                            coolingCard
                         }
                     }
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            if menuBarPrefs.isVisible(.networkGraphics) {
+                // Advanced Sensors Disclosure (Network & GPU)
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        showAdvancedSensors.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(showAdvancedSensors ? "Hide Network & Graphics" : "Network & Graphics")
+                            .zoomSystemFont(size: 10.5, weight: .semibold, design: .rounded)
+                        Image(systemName: showAdvancedSensors ? "chevron.up" : "chevron.down")
+                            .zoomSystemFont(size: 8.5, weight: .bold)
+                    }
+                    .foregroundStyle(HousekeepingInk.text.opacity(0.86))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(HousekeepingInk.surface.opacity(0.35), in: Capsule())
+                    .liquidGlassChrome(in: Capsule(), tint: HousekeepingInk.red.opacity(0.36), interactive: true)
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+
+                if showAdvancedSensors {
+                    LazyVGrid(
+                        columns: [
+                            GridItem(.flexible(), spacing: 10),
+                            GridItem(.flexible(), spacing: 10)
+                        ],
+                        spacing: 10
+                    ) {
+                        roomButton(.network, help: "What the two traffic figures include.") {
+                            networkCard
+                        }
+                        if let gpu = snapshot.gpu {
+                            roomButton(.graphics, help: "How busy the graphics processor is.") {
+                                gpuCard(gpu)
+                            }
+                        }
+                    }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
             }
         }
     }
@@ -518,13 +587,15 @@ struct MenuBarPanel: View {
     }
 
     private var cpuCard: some View {
-        VitalsCard(title: "CPU") {
+        VitalsCard(title: "CPU", padding: menuBarSize.cardPadding, minHeight: menuBarSize.minCardHeight) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 reading(VitalsFormat.percent(snapshot.cpu))
                 Spacer(minLength: 2)
                 Text("\(snapshot.coreCount) cores")
-                    .zoomSystemFont(size: 10.5, design: .monospaced)
+                    .zoomSystemFont(size: 10, design: .monospaced)
                     .foregroundStyle(HousekeepingInk.secondaryText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
             MeterBar(
                 fraction: min(1.0, max(0.0, snapshot.cpu)),
@@ -535,14 +606,11 @@ struct MenuBarPanel: View {
     }
 
     private var memoryCard: some View {
-        VitalsCard(title: "MEMORY") {
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                reading(VitalsFormat.gigabytesNumber(snapshot.memoryUsed))
-                Text("of \(VitalsFormat.gigabytes(snapshot.memoryTotal))")
-                    .zoomSystemFont(size: 10, design: .monospaced)
-                    .foregroundStyle(HousekeepingInk.secondaryText)
-                Spacer(minLength: 2)
-
+        VitalsCard(
+            title: "MEMORY",
+            padding: menuBarSize.cardPadding,
+            minHeight: menuBarSize.minCardHeight,
+            headerTrailing: AnyView(
                 Button {
                     _ = vitals.freeRAM()
                 } label: {
@@ -550,11 +618,21 @@ struct MenuBarPanel: View {
                         .zoomSystemFont(size: 9.5, weight: .bold, design: .monospaced)
                         .foregroundStyle(HousekeepingInk.positive)
                         .padding(.horizontal, 6)
-                        .padding(.vertical, 2.5)
+                        .padding(.vertical, 2)
                         .background(HousekeepingInk.positive.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
                 }
                 .buttonStyle(.plain)
                 .help("Free RAM by flushing memory caches and compacting pages")
+            )
+        ) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                reading(VitalsFormat.gigabytesNumber(snapshot.memoryUsed))
+                Text("/ \(VitalsFormat.gigabytes(snapshot.memoryTotal))")
+                    .zoomSystemFont(size: 10, design: .monospaced)
+                    .foregroundStyle(HousekeepingInk.secondaryText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Spacer(minLength: 0)
             }
             MeterBar(
                 fraction: Double(snapshot.memoryUsed) / Double(max(snapshot.memoryTotal, 1)),
@@ -587,7 +665,7 @@ struct MenuBarPanel: View {
     }
 
     private var coolingCard: some View {
-        VitalsCard(title: "COOLING") {
+        VitalsCard(title: "COOLING", padding: menuBarSize.cardPadding, minHeight: menuBarSize.minCardHeight) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 if let temp = snapshot.cpuTemperature {
                     reading("\(Int(temp.rounded()))°C")
@@ -610,14 +688,15 @@ struct MenuBarPanel: View {
     }
 
     private var diskCard: some View {
-        VitalsCard(title: "DISK") {
+        VitalsCard(title: "DISK", padding: menuBarSize.cardPadding, minHeight: menuBarSize.minCardHeight) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 reading(VitalsFormat.percent(snapshot.diskFraction))
                 Spacer(minLength: 2)
                 Text("\(VitalsFormat.gigabytes(snapshot.diskFree)) free")
-                    .zoomSystemFont(size: 10.5, design: .monospaced)
+                    .zoomSystemFont(size: 10, design: .monospaced)
                     .foregroundStyle(HousekeepingInk.secondaryText)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
             MeterBar(fraction: snapshot.diskFraction, color: diskColor)
             Spacer(minLength: 0)
@@ -633,7 +712,7 @@ struct MenuBarPanel: View {
     }
 
     private var networkCard: some View {
-        VitalsCard(title: "NETWORK") {
+        VitalsCard(title: "NETWORK", padding: menuBarSize.cardPadding, minHeight: menuBarSize.minCardHeight) {
             HStack(spacing: 8) {
                 Label(VitalsFormat.rate(snapshot.downPerSecond), systemImage: "arrow.down")
                 Label(VitalsFormat.rate(snapshot.upPerSecond), systemImage: "arrow.up")
@@ -649,7 +728,7 @@ struct MenuBarPanel: View {
     }
 
     private func gpuCard(_ value: Double) -> some View {
-        VitalsCard(title: "GRAPHICS") {
+        VitalsCard(title: "GRAPHICS", padding: menuBarSize.cardPadding, minHeight: menuBarSize.minCardHeight) {
             HStack(alignment: .firstTextBaseline) {
                 reading(VitalsFormat.percent(value))
                 Spacer(minLength: 2)
@@ -660,7 +739,7 @@ struct MenuBarPanel: View {
     }
 
     private func batteryCard(_ battery: BatteryState) -> some View {
-        VitalsCard(title: "BATTERY") {
+        VitalsCard(title: "BATTERY", padding: menuBarSize.cardPadding, minHeight: menuBarSize.minCardHeight) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 reading("\(battery.percent)%")
                 Spacer(minLength: 2)
@@ -760,7 +839,7 @@ struct MenuBarPanel: View {
                     }
                     .padding(.trailing, 2)
                 }
-                .frame(height: isTopConsumersExpanded ? 260 : 126)
+                .frame(height: isTopConsumersExpanded ? 260 : menuBarSize.consumerListHeight)
             }
         }
         .padding(14)
@@ -784,6 +863,190 @@ struct MenuBarPanel: View {
                     lineWidth: 0.75
                 )
         )
+    }
+
+    private var localModelsBox: some View {
+        let loaded = localModels.groups.flatMap { group in
+            group.models.filter(\.loaded).map { (group.runtime.title, $0) }
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "cpu")
+                    .zoomSystemFont(size: 11, weight: .semibold)
+                    .foregroundStyle(HousekeepingInk.redLifted)
+                Text("LOCAL AI MODELS")
+                    .zoomSystemFont(size: 10.5, weight: .bold)
+                    .tracking(1.0)
+                    .foregroundStyle(HousekeepingInk.secondaryText)
+                Spacer()
+                if localModels.isReading {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Button {
+                        Task { await localModels.read() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .zoomSystemFont(size: 10, weight: .semibold)
+                            .foregroundStyle(HousekeepingInk.secondaryText)
+                    }
+                    .buttonStyle(.plain)
+                    .focusable(false)
+                    .help("Refresh loaded local AI models")
+                }
+                if let onLocalModels {
+                    Button("Manage") {
+                        leaving(onLocalModels)()
+                    }
+                    .buttonStyle(.plain)
+                    .zoomSystemFont(size: 10.5, weight: .semibold, design: .rounded)
+                    .foregroundStyle(HousekeepingInk.redLifted)
+                    .focusable(false)
+                }
+            }
+
+            if loaded.isEmpty {
+                Text(localModels.hasRead ? "No local models loaded in memory." : "Checking local model runtimes…")
+                    .zoomSystemFont(size: 11, design: .rounded)
+                    .foregroundStyle(HousekeepingInk.secondaryText)
+            } else {
+                ForEach(loaded.prefix(3), id: \.1.id) { runtimeTitle, model in
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(model.name)
+                                .zoomSystemFont(size: 11.5, weight: .semibold, design: .rounded)
+                                .foregroundStyle(HousekeepingInk.text)
+                                .lineLimit(1)
+                            let memText = model.residentBytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .memory) } ?? "loaded"
+                            Text("\(runtimeTitle) · \(memText)")
+                                .zoomSystemFont(size: 10, design: .rounded)
+                                .foregroundStyle(HousekeepingInk.secondaryText)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        Button {
+                            Task { await localModels.unload(model) }
+                        } label: {
+                            Text(localModels.busy == model.id ? "…" : "Unload")
+                                .zoomSystemFont(size: 10, weight: .semibold, design: .rounded)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(HousekeepingInk.redLifted.opacity(0.18)))
+                                .foregroundStyle(HousekeepingInk.redLifted)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(localModels.busy != nil)
+                        .focusable(false)
+                    }
+                }
+                if loaded.count > 3 {
+                    Text("+ \(loaded.count - 3) more loaded")
+                        .zoomSystemFont(size: 10, design: .rounded)
+                        .foregroundStyle(HousekeepingInk.secondaryText)
+                }
+            }
+        }
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(HousekeepingInk.surface.opacity(0.42))
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .liquidGlassChrome(
+            in: RoundedRectangle(cornerRadius: 24, style: .continuous),
+            tint: HousekeepingInk.red.opacity(0.40)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.26), HousekeepingInk.redLifted.opacity(0.16), Color.white.opacity(0.06)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 0.75
+                )
+        )
+    }
+
+    private var quickChatBox: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "bubble.left.and.text.bubble.right")
+                    .zoomSystemFont(size: 11, weight: .semibold)
+                    .foregroundStyle(HousekeepingInk.redLifted)
+                Text("HOUSEKEEPER CHAT")
+                    .zoomSystemFont(size: 10.5, weight: .bold)
+                    .tracking(1.0)
+                    .foregroundStyle(HousekeepingInk.secondaryText)
+                Spacer()
+                Button {
+                    onClose()
+                    FloatingChatController.shared.open()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .zoomSystemFont(size: 9.5, weight: .semibold)
+                        Text("Pop Out")
+                            .zoomSystemFont(size: 10.5, weight: .semibold, design: .rounded)
+                    }
+                    .foregroundStyle(HousekeepingInk.redLifted)
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .help("Open a floating, draggable chat window that stays open until you close it.")
+            }
+
+            HStack(spacing: 6) {
+                TextField("Ask Housekeeper…", text: $quickChatDraft)
+                    .textFieldStyle(.plain)
+                    .zoomSystemFont(size: 11.5, design: .rounded)
+                    .foregroundStyle(HousekeepingInk.text)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Color.white.opacity(0.07))
+                    )
+                    .onSubmit(sendQuickChat)
+
+                Button(action: sendQuickChat) {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .zoomSystemFont(size: 20)
+                        .foregroundStyle(HousekeepingInk.redLifted)
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .help("Send in floating chat window")
+            }
+        }
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(HousekeepingInk.surface.opacity(0.42))
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .liquidGlassChrome(
+            in: RoundedRectangle(cornerRadius: 24, style: .continuous),
+            tint: HousekeepingInk.red.opacity(0.40)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.26), HousekeepingInk.redLifted.opacity(0.16), Color.white.opacity(0.06)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 0.75
+                )
+        )
+    }
+
+    private func sendQuickChat() {
+        let prompt = quickChatDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        quickChatDraft = ""
+        onClose()
+        FloatingChatController.shared.open(prompt: prompt.isEmpty ? nil : prompt)
     }
 
     private func consumerRow(_ process: ProcessLoad, value: String, isCPU: Bool) -> some View {
@@ -1876,14 +2139,16 @@ struct MenuBarPanel: View {
                 )
             }
 
-            HStack(spacing: 6) {
-                DoorButton(title: "Open App", icon: "macwindow", action: leaving(onOpen))
-                DoorButton(title: "Free RAM", icon: "memorychip", action: { _ = vitals.freeRAM() })
-                if let onRouteSweep {
-                    DoorButton(title: "Route Sweep", icon: "network", action: leaving(onRouteSweep))
-                }
-                if let onSpeedTest {
-                    DoorButton(title: "Speed Test", icon: "speedometer", action: leaving(onSpeedTest))
+            if menuBarPrefs.isVisible(.quickActions) {
+                HStack(spacing: 6) {
+                    DoorButton(title: "Open App", icon: "macwindow", action: leaving(onOpen))
+                    DoorButton(title: "Free RAM", icon: "memorychip", action: { _ = vitals.freeRAM() })
+                    if let onRouteSweep {
+                        DoorButton(title: "Route Sweep", icon: "network", action: leaving(onRouteSweep))
+                    }
+                    if let onSpeedTest {
+                        DoorButton(title: "Speed Test", icon: "speedometer", action: leaving(onSpeedTest))
+                    }
                 }
             }
 
@@ -2019,10 +2284,12 @@ struct MenuBarPanel: View {
 
     private func reading(_ text: String) -> some View {
         Text(text)
-            .zoomSystemFont(size: 22, weight: .bold, design: .rounded)
+            .zoomSystemFont(size: menuBarSize.readingFontSize, weight: .bold, design: .rounded)
             .foregroundStyle(HousekeepingInk.text)
             .monospacedDigit()
             .lineLimit(1)
+            .minimumScaleFactor(0.65)
+            .layoutPriority(2)
     }
 
     private var hairline: some View {
@@ -2045,23 +2312,43 @@ private struct PanelHeightKey: PreferenceKey {
 
 struct VitalsCard<Content: View>: View {
     let title: String
+    let padding: CGFloat
+    let minHeight: CGFloat
+    let headerTrailing: AnyView?
     let content: Content
 
-    init(title: String, @ViewBuilder content: () -> Content) {
+    init(
+        title: String,
+        padding: CGFloat = 14,
+        minHeight: CGFloat = 94,
+        headerTrailing: AnyView? = nil,
+        @ViewBuilder content: () -> Content
+    ) {
         self.title = title
+        self.padding = padding
+        self.minHeight = minHeight
+        self.headerTrailing = headerTrailing
         self.content = content()
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .zoomSystemFont(size: 10.5, weight: .semibold, design: .rounded)
-                .tracking(0.6)
-                .foregroundStyle(HousekeepingInk.secondaryText)
+            HStack(spacing: 4) {
+                Text(title)
+                    .zoomSystemFont(size: 10.5, weight: .semibold, design: .rounded)
+                    .tracking(0.6)
+                    .foregroundStyle(HousekeepingInk.secondaryText)
+                    .lineLimit(1)
+                Spacer(minLength: 2)
+                if let headerTrailing {
+                    headerTrailing
+                        .padding(.trailing, 14)
+                }
+            }
             content
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 94, alignment: .topLeading)
+        .padding(padding)
+        .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
         .background(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .fill(HousekeepingInk.surface.opacity(0.42))

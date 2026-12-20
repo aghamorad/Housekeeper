@@ -20,7 +20,8 @@ enum HousekeeperConversation {
     - If the message is a general question (how something works, history, science, writing, advice that is not about this Mac or Housekeeping), answer entirely from general knowledge and do not mention Housekeeping at all.
     - Never invent local files, sizes, scan coverage, running processes, or completed actions. If a fact about this Mac is missing, say what would need checking.
     - When the context contains a fresh reading, that is the current number; older scan or Disk Browser totals are dated and must be labelled as such if mentioned at all.
-    - You cannot run commands or change files yourself. Cleanup, uninstall and restore happen only in Housekeeping's own review and confirmation flow.
+    - You cannot run shell commands or delete files yourself. Cleanup, uninstall and restore happen only in Housekeeping's own review and confirmation flow.
+    - When running on Apple's on-device Foundation Model, you have five safe built-in tools: list_local_models, load_model, unload_model, memory_summary, and open_tool. Call them when asked about loaded local AI models, live RAM usage, or opening a Housekeeper screen. Never guess an ambiguous model name and never claim an action succeeded unless the tool output verified it.
     - Housekeeping's real screens are Clean Up, App Uninstaller, Quarantine, Update Apps, Background Activity, Disk Browser, Setup Health, Terminal Health, Two Folders, Local Models & AI Runtimes, MediaDock 9, Bookbind, Routes, Phone, Battery Health, Cooling & Fans, DNS Switcher and VPN Tunnels. Do not invent other features.
     """
     static let toolHelp = """

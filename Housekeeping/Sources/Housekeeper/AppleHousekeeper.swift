@@ -44,7 +44,11 @@ enum AppleHousekeeper {
                 default: return nil
                 }
             }
-            let session = LanguageModelSession(model: SystemLanguageModel.default, transcript: Transcript(entries: entries))
+            let session = LanguageModelSession(
+                model: SystemLanguageModel.default,
+                tools: HousekeeperAppleTools.all,
+                transcript: Transcript(entries: entries)
+            )
             try Task.checkCancellation()
             let response = try await session.respond(to: messages.last?["content"] ?? "", options: GenerationOptions(temperature: 0.4, maximumResponseTokens: 512))
             try Task.checkCancellation()
@@ -75,7 +79,11 @@ enum AppleHousekeeper {
                             default: return nil
                             }
                         }
-                        let session = LanguageModelSession(model: SystemLanguageModel.default, transcript: Transcript(entries: entries))
+                        let session = LanguageModelSession(
+                model: SystemLanguageModel.default,
+                tools: HousekeeperAppleTools.all,
+                transcript: Transcript(entries: entries)
+            )
                         try Task.checkCancellation()
                         var latest = ""
                         for try await snapshot in session.streamResponse(

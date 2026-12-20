@@ -160,6 +160,9 @@
 		F1000015 /* UninstallerModernView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000015; };
 		F10000A1 /* UninstallActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000A1; };
 		F1000016 /* VPNTunnelsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000016; };
+		F10000B1 /* FloatingChatController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000B1; };
+		F10000B2 /* HousekeeperTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000B2; };
+		F10000B3 /* MenuBarPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000B3; };
 		F1100000 /* BackgroundActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2100000; };
 		F1100001 /* BackgroundActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2100001; };
 		F1200000 /* BackgroundReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2200000; };
@@ -347,6 +350,9 @@
 		F2000015 /* UninstallerModernView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UI/UninstallerModernView.swift; sourceTree = "<group>"; };
 		F20000A1 /* UninstallActivityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UI/UninstallActivityView.swift; sourceTree = "<group>"; };
 		F2000016 /* VPNTunnelsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UI/VPNTunnelsView.swift; sourceTree = "<group>"; };
+		F20000B1 /* FloatingChatController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Housekeeper/FloatingChatController.swift; sourceTree = "<group>"; };
+		F20000B2 /* HousekeeperTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Housekeeper/HousekeeperTools.swift; sourceTree = "<group>"; };
+		F20000B3 /* MenuBarPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/MenuBar/MenuBarPreferences.swift; sourceTree = "<group>"; };
 		F2100000 /* BackgroundActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/Network/BackgroundActivity.swift"; sourceTree = "<group>"; };
 		F2100001 /* BackgroundActivityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/UI/BackgroundActivityView.swift"; sourceTree = "<group>"; };
 		F2200000 /* BackgroundReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/Network/BackgroundReview.swift"; sourceTree = "<group>"; };
@@ -425,6 +431,9 @@
 				F2000231,
 				F2000232,
 				F2000016,
+				F20000B1,
+				F20000B2,
+				F20000B3,
 				F2000015,
 				F20000A1,
 				F2000014,
@@ -661,6 +670,9 @@
 				F1000231,
 				F1000232,
 				F1000016,
+				F10000B1,
+				F10000B2,
+				F10000B3,
 				F1000015,
 				F10000A1,
 				F1000014,

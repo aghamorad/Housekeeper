@@ -21,6 +21,9 @@ struct HousekeepingApp: App {
         WindowGroup(id: "main") {
             ContentView()
                 .environmentObject(appState)
+                .onAppear {
+                    FloatingChatController.shared.configure(appState: appState)
+                }
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.automatic)

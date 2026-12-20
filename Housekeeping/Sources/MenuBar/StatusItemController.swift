@@ -463,7 +463,7 @@ final class StatusItemController: NSObject {
         let panel = ensureGlassPanel()
 
         hostingController?.view.layoutSubtreeIfNeeded()
-        let targetWidth = Self.currentPanelWidth
+        let targetWidth = clampedPanelWidth(for: button)
         let fitting = hostingController?.view.fittingSize ?? NSSize(width: targetWidth, height: 640)
         let width = targetWidth
         let height = max(240, min(fitting.height, maxAllowedPanelHeight(for: button)))
@@ -535,7 +535,15 @@ final class StatusItemController: NSObject {
     private func maxAllowedPanelHeight(for button: NSStatusBarButton) -> CGFloat {
         let screen = button.window?.screen ?? NSScreen.main
         let visibleHeight = screen?.visibleFrame.height ?? 860
-        return max(420, visibleHeight - 24)
+        // Cap at 80% of the visible screen height so the panel never eats the display.
+        return max(360, min(floor(visibleHeight * 0.80), visibleHeight - 40))
+    }
+
+    private func clampedPanelWidth(for button: NSStatusBarButton) -> CGFloat {
+        let screen = button.window?.screen ?? NSScreen.main
+        let visibleWidth = screen?.visibleFrame.width ?? 1440
+        let maxWidth = max(280, min(floor(visibleWidth * 0.46), visibleWidth - 24))
+        return min(Self.currentPanelWidth, maxWidth)
     }
 
     private func position(_ panel: NSPanel, relativeTo button: NSStatusBarButton, size: NSSize) {
@@ -613,19 +621,27 @@ final class StatusItemController: NSObject {
     }
 
     private func resize(to height: CGFloat) {
-        guard let panel = glassPanel, panel.isVisible, height > 0 else { return }
-        let maxHeight = item?.button.map { maxAllowedPanelHeight(for: $0) } ?? 860
-        let targetHeight = min(ceil(height), maxHeight)
-        guard abs(panel.frame.height - targetHeight) > 1 else { return }
+        guard let panel = glassPanel, panel.isVisible else { return }
+        let targetWidth = item?.button.map { clampedPanelWidth(for: $0) } ?? Self.currentPanelWidth
+        let maxHeight = item?.button.map { maxAllowedPanelHeight(for: $0) } ?? 720
+        let targetHeight = height > 0 ? min(ceil(height), maxHeight) : min(panel.frame.height, maxHeight)
+        guard abs(panel.frame.height - targetHeight) > 1 || abs(panel.frame.width - targetWidth) > 1 else { return }
 
         pendingResize?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, let panel = self.glassPanel, panel.isVisible else { return }
-            guard abs(panel.frame.height - targetHeight) > 1 else { return }
+            let screen = self.item?.button?.window?.screen ?? NSScreen.main
+            let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+            let width = self.item?.button.map { self.clampedPanelWidth(for: $0) } ?? Self.currentPanelWidth
+            let clampedHeight = min(targetHeight, self.item?.button.map { self.maxAllowedPanelHeight(for: $0) } ?? maxHeight)
+            guard abs(panel.frame.height - clampedHeight) > 1 || abs(panel.frame.width - width) > 1 else { return }
             var frame = panel.frame
-            let topEdge = frame.maxY
-            frame.size.height = targetHeight
-            frame.origin.y = max(10, topEdge - targetHeight)
+            let topEdge = min(frame.maxY, visible.maxY - 6)
+            let rightEdge = min(frame.maxX, visible.maxX - 12)
+            frame.size.width = width
+            frame.size.height = clampedHeight
+            frame.origin.x = min(max(visible.minX + 12, rightEdge - width), visible.maxX - width - 12)
+            frame.origin.y = max(visible.minY + 12, topEdge - clampedHeight)
             panel.setFrame(frame, display: true, animate: false)
         }
         pendingResize = work

@@ -260,6 +260,115 @@
         "Use Clean Up -> AI Junk to quarantine or clean ~/.omlx/cache and failed partial downloads while keeping completed weights intact.",
         "Check Model Details in Local Models & AI Runtimes before downloading another multi-gigabyte model."
       ]
+    },
+    {
+      "id": "ssd-smart-health-and-external-drives",
+      "title": "SSD Health, SMART Readings & External Drive Disconnects",
+      "summary": "How to interpret SSD wear percentage, temperature, media errors, and unexpected external drive ejections or USB link resets.",
+      "keywords": [
+        "ssd",
+        "smart",
+        "smartctl",
+        "drive health",
+        "external drive",
+        "disk disconnect",
+        "usb reset",
+        "wear",
+        "diskutil"
+      ],
+      "whyItHappens": "Internal NVMe SSDs report wear, spare blocks, and temperature via macOS diskutil, while external USB/Thunderbolt SSDs sometimes drop when a cable, hub, or sleep setting resets the link.",
+      "checks": [
+        "Open Drive Health in Housekeeper to read temperature, percentage used, available spare, and media/link error counters.",
+        "Check whether an external drive is plugged through an unpowered hub or worn cable if link-error counters rise.",
+        "Optionally install smartmontools via Homebrew (smartctl) for deeper SMART detail on external enclosures."
+      ],
+      "fixes": [
+        "Use Housekeeper > Drive Health to inspect internal and external SSD readings and safely eject drives before unplugging.",
+        "If an external SSD disconnects under heavy writes, try a direct port and a shorter certified USB4/Thunderbolt or USB 3.2 Gen 2 cable.",
+        "Keep at least 10-15% free space on SSDs so wear leveling and sustained writes stay healthy."
+      ]
+    },
+    {
+      "id": "mediadock-ytdlp-browser-permissions",
+      "title": "MediaDock / yt-dlp Missing Tools, JS Challenges & Browser Permissions",
+      "summary": "Fixes for yt-dlp not found, Deno challenge errors, or misleading cookie-database errors caused by macOS App Data permissions.",
+      "keywords": [
+        "mediadock",
+        "yt-dlp",
+        "ytdlp",
+        "deno",
+        "ffmpeg",
+        "spotdl",
+        "gamdl",
+        "cookies",
+        "browser profile",
+        "chrome cookies"
+      ],
+      "whyItHappens": "Modern video downloads rely on yt-dlp, FFmpeg, and Deno working together. When macOS blocks an app from reading a browser profile folder (EPERM), yt-dlp can print a misleading message saying the cookies database could not be found.",
+      "checks": [
+        "Open MediaDock Setup inside Housekeeper and verify Homebrew, FFmpeg, Deno, yt-dlp, Gamdl, and SpotDL are all detected.",
+        "Check whether macOS privacy/Full Disk Access is blocking access to your browser profile if cookies fail with EPERM.",
+        "Confirm the selected browser profile is the one actually signed in to the site."
+      ],
+      "fixes": [
+        "Run MediaDock Setup or Update All to install or refresh yt-dlp, FFmpeg, Deno, Gamdl (via Homebrew), and SpotDL (via uv or the private app venv).",
+        "If cookies are blocked by macOS permissions, grant Full Disk Access in System Settings and relaunch Housekeeper.",
+        "Avoid copying or exporting raw cookie files into project folders; use the explicit profile picker in MediaDock."
+      ]
+    },
+    {
+      "id": "menu-bar-only-dock-and-text-zoom",
+      "title": "Menu-Bar-Only Mode, Custom Boxes, Floating Chat & Text Zoom",
+      "summary": "How to keep Housekeeper quiet in the menu bar, choose which boxes appear, pop out a draggable Chat window, and resize text.",
+      "keywords": [
+        "menu bar",
+        "dock",
+        "dock recents",
+        "floating chat",
+        "pop out",
+        "text zoom",
+        "font size",
+        "panel size",
+        "small medium large",
+        "preset"
+      ],
+      "whyItHappens": "Housekeeper starts as a background utility when Show in Dock is off, so it stays out of the Dock, Dock Recents, and Command-Tab while keeping your menu bar tools one click away.",
+      "checks": [
+        "Open Settings > Startup to check Show in Dock and Open in menu bar only at login.",
+        "Open Settings > Menu Bar to see which boxes and size preset (Small, Medium, Large) are active."
+      ],
+      "fixes": [
+        "Choose Small (320 pt), Medium (420 pt), or Large (540 pt) in the menu bar footer or Settings > Menu Bar.",
+        "Toggle individual boxes (CPU/Memory/Disk, Network & Graphics, Top Consumers, Local AI Models, Housekeeper Chat, Quick Actions) or pick Minimal, AI Workstation, or Full presets.",
+        "Click Pop Out in the menu bar Chat box to open a draggable, resizable floating Chat window with Pin on Top and Dock controls.",
+        "Use Command-+ / Command-- to scale text and Option-Command-S to show or hide the sidebar."
+      ]
+    },
+    {
+      "id": "local-ai-runtimes-and-loading",
+      "title": "Loading & Unloading Local AI Models Across Runtimes",
+      "summary": "How to see which local AI models are resident in memory across oMLX, Ollama, LM Studio, MLX, and Hermes, and unload them cleanly.",
+      "keywords": [
+        "local model",
+        "load model",
+        "unload model",
+        "lm studio",
+        "muse",
+        "hermes",
+        "mlx",
+        "model runtime",
+        "resident memory"
+      ],
+      "whyItHappens": "Each local AI runtime manages its own server and memory cache. Loading two large models at once can quickly exhaust unified RAM and trigger heavy swap or thermal throttling.",
+      "checks": [
+        "Check the Local AI Models box in the menu bar or ask Housekeeper chat (on Apple Intelligence): What local models are loaded?",
+        "Check total resident memory held by loaded models before loading another large model."
+      ],
+      "fixes": [
+        "Click Unload next to an active model in the menu bar or Local AI Models screen, or ask Housekeeper chat to unload it by exact name.",
+        "Housekeeper verifies the model state after loading or unloading and will ask you to clarify if more than one model name matches.",
+        "Unload idle models before gaming, video rendering, or running heavy builds to free unified GPU/RAM immediately."
+      ]
     }
   ]
 }

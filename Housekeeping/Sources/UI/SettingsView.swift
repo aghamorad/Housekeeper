@@ -6,6 +6,8 @@ struct SettingsView: View {
     @EnvironmentObject private var appState: AppState
     @ObservedObject private var loginItem = LoginItem.shared
     @ObservedObject private var helper = PrivilegedHelper.shared
+    @ObservedObject private var menuBarPrefs = MenuBarPreferences.shared
+    @AppStorage(MenuBarPanel.menuBarSizeDefaultsKey) private var menuBarSizeRaw = MenuBarPanel.MenuBarSize.standard.rawValue
     @State private var helperNotice: String?
     @State private var installingHelper = false
     @State private var hasFullDiskAccess = PermissionProbe.hasFullDiskAccess()
@@ -111,6 +113,60 @@ struct SettingsView: View {
                         .font(.callout)
                         .foregroundStyle(HousekeepingInk.negative)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            Section("Menu Bar") {
+                Picker("Panel Size", selection: $menuBarSizeRaw) {
+                    ForEach(MenuBarPanel.MenuBarSize.allCases) { size in
+                        Text(size.title).tag(size.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                HStack(spacing: 8) {
+                    Text("Presets")
+                        .font(.callout)
+                        .foregroundStyle(style.secondaryText)
+                    ForEach(MenuBarPreset.allCases) { preset in
+                        Button(preset.title) {
+                            menuBarPrefs.applyPreset(preset)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(menuBarPrefs.activePreset == preset ? HousekeepingInk.redLifted : nil)
+                    }
+                    Spacer()
+                    Button("Reset") {
+                        menuBarPrefs.resetDefaults()
+                    }
+                }
+
+                ForEach(MenuBarBox.allCases) { box in
+                    Toggle(isOn: menuBarPrefs.binding(for: box)) {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: box.icon)
+                                .foregroundStyle(HousekeepingInk.redLifted)
+                                .frame(width: 16)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(box.title)
+                                Text(box.subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(style.secondaryText)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                }
+
+                HStack {
+                    Text("Housekeeper Chat can also float in its own draggable window that stays open until you click ×.")
+                        .font(.callout)
+                        .foregroundStyle(style.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Open Floating Chat") {
+                        FloatingChatController.shared.open()
+                    }
                 }
             }
 

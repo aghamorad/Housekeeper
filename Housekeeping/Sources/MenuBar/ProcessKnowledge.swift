@@ -518,26 +518,108 @@ public enum ProcessKnowledge {
 
         // Try exact match or base executable match in encyclopedia
         let baseExec = URL(fileURLWithPath: execPath).lastPathComponent
-        let profile = encyclopedia[name]
+        let baseProfile = encyclopedia[name]
             ?? encyclopedia[name.lowercased()]
             ?? encyclopedia[baseExec]
             ?? fallbackProfile(name: name, execPath: execPath, effectiveApp: effectiveApp)
 
+        // Upgrade generic Python / server labels to the real loaded model name when detectable.
+        let modelLabel = detectModelName(name: name, baseExec: baseExec, args: args)
+        let displayName = modelLabel ?? baseProfile.displayName
+        let category = modelLabel != nil ? "Artificial Intelligence" : baseProfile.category
+        let icon = modelLabel != nil ? "sparkles" : baseProfile.icon
+
         return ProcessIdentity(
             pid: pid,
             name: name,
-            displayName: profile.displayName,
-            category: profile.category,
-            summary: profile.summary,
+            displayName: displayName,
+            category: category,
+            summary: baseProfile.summary,
             parentPid: parentPid,
             parentName: parentName,
             parentApp: effectiveApp,
             workingOn: work,
             executablePath: execPath.isEmpty ? nil : execPath,
-            safetyLevel: profile.safetyLevel,
-            safetyAdvice: profile.safetyAdvice,
-            icon: profile.icon
+            safetyLevel: baseProfile.safetyLevel,
+            safetyAdvice: baseProfile.safetyAdvice,
+            icon: icon
         )
+    }
+
+    /// Extracts a human-readable AI model name from launch arguments for python / local model servers.
+    static func detectModelName(name: String, baseExec: String, args: [String]) -> String? {
+        let lowerName = name.lowercased()
+        let lowerExec = baseExec.lowercased()
+        let isCandidate = lowerName.contains("python") || lowerExec.contains("python")
+            || lowerName.contains("omlx") || lowerExec.contains("omlx")
+            || lowerName.contains("mlx") || lowerExec.contains("mlx")
+            || lowerName.contains("llama-server") || lowerExec.contains("llama-server")
+            || lowerName.contains("ollama") || lowerExec.contains("ollama")
+            || lowerName.contains("vllm") || lowerExec.contains("vllm")
+            || lowerName.contains("muse") || lowerExec.contains("muse")
+        guard isCandidate else { return nil }
+
+        // 1. Explicit --model / -m / --model-path / --model_path / --ckpt flags.
+        let modelFlags = ["--model", "-m", "--model-path", "--model_path", "--model-dir", "--model_dir", "--ckpt", "--weights"]
+        for (idx, arg) in args.enumerated() {
+            if modelFlags.contains(arg), idx + 1 < args.count {
+                let candidate = args[idx + 1]
+                if !candidate.hasPrefix("-"), let cleaned = prettifyModelIdentifier(candidate) {
+                    return cleaned
+                }
+            }
+            for flag in modelFlags where arg.hasPrefix(flag + "=") {
+                let value = String(arg.dropFirst(flag.count + 1))
+                if let cleaned = prettifyModelIdentifier(value) {
+                    return cleaned
+                }
+            }
+        }
+
+        // 2. Direct model artifact file paths in arguments (.gguf, .pte, .safetensors, .mlx).
+        for arg in args {
+            let lower = arg.lowercased()
+            if lower.hasSuffix(".gguf") || lower.hasSuffix(".pte") || lower.hasSuffix(".safetensors") || lower.hasSuffix(".bin") {
+                if let cleaned = prettifyModelIdentifier(arg) {
+                    return cleaned
+                }
+            }
+        }
+
+        // 3. Recognize common runtime module markers when launched via `python -m <runtime>`.
+        let joined = args.joined(separator: " ").lowercased()
+        if joined.contains("omlx") { return "oMLX Local AI Server" }
+        if joined.contains("mlx_lm") { return "MLX Local Model" }
+        if joined.contains("vllm") { return "vLLM Local Model" }
+        if joined.contains("muse_glimmer") || joined.contains("muse-inference") { return "Muse Glimmer 1.5" }
+        if joined.contains("comfyui") { return "ComfyUI" }
+        if joined.contains("whisper") { return "Whisper Speech Model" }
+        if joined.contains("kokoro") { return "Kokoro Voice Model" }
+        return nil
+    }
+
+    private static func prettifyModelIdentifier(_ raw: String) -> String? {
+        var value = raw.trimmingCharacters(in: CharacterSet(charactersIn: "\"' "))
+        guard !value.isEmpty, value.count >= 2 else { return nil }
+        // Ignore short python module invocations like `-m mlx_lm.server` or `-m http.server`.
+        if value.hasSuffix(".server") || value.hasSuffix(".cli") || value == "venv" || value == "pip" {
+            return nil
+        }
+        // Take the last path component (or repo name after `/`) for clean display.
+        if value.contains("/") {
+            let parts = value.split(separator: "/").map(String.init).filter { !$0.isEmpty }
+            if let last = parts.last {
+                value = last
+            }
+        }
+        for suffix in [".gguf", ".pte", ".safetensors", ".bin"] {
+            if value.lowercased().hasSuffix(suffix) {
+                value = String(value.dropLast(suffix.count))
+            }
+        }
+        // Trim noisy trailing quantization tags for readability if long.
+        value = value.replacingOccurrences(of: "_", with: " ")
+        return value.isEmpty ? nil : value
     }
 
     // MARK: - Parent Hierarchy Resolution

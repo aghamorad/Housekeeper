@@ -443,6 +443,26 @@ private struct ToolNotificationsModifier: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: .housekeepingOpenBookbind)) { _ in
                 appState.showBookbind = true
             }
+            .onReceive(NotificationCenter.default.publisher(for: .housekeepingToolNavigate)) { note in
+                guard let raw = note.userInfo?["target"] as? String,
+                      let target = HousekeeperToolRouter.NavigationTarget(rawValue: raw) else { return }
+                WindowOpener.shared.withWindow {
+                    switch target {
+                    case .cleanUp: appState.screen = .clean
+                    case .diskBrowser: appState.screen = .diskBrowser
+                    case .localModels: appState.screen = .localModels
+                    case .quarantine: appState.screen = .quarantine
+                    case .updateApps: appState.screen = .updateList
+                    case .backgroundActivity: appState.screen = .backgroundActivity
+                    case .driveHealth: appState.screen = .driveHealth
+                    case .batteryHealth: appState.screen = .batteryHealth
+                    case .routeSweep: appState.screen = .routes
+                    case .speedTest: appState.screen = .speedTest
+                    case .settings:
+                        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+                    }
+                }
+            }
             .onReceive(NotificationCenter.default.publisher(for: .housekeepingOpenVPNTunnels)) { _ in
                 appState.showVPNTunnels = true
             }

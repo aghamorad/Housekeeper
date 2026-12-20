@@ -136,6 +136,7 @@ struct ModelGroup: Identifiable {
 
 @MainActor
 final class LocalModelInventory: ObservableObject {
+    static let shared = LocalModelInventory()
     @Published private(set) var groups: [ModelGroup] = []
     @Published private(set) var memory = ModelMemory()
     @Published private(set) var isReading = false
