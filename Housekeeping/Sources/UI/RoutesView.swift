@@ -555,19 +555,21 @@ struct RoutesView: View {
             ForEach(ProviderKind.allCases) { kind in
                 let st = model.providerStatuses[kind]
                 let isSelected = model.providerKind == kind
+                let isSafeDirect = kind == .surfshark
+                let modeColor: Color = isSafeDirect ? style.positive : style.caution
                 let dotColor: Color = {
                     guard let st else { return style.secondaryText.opacity(0.4) }
                     if st.tunnel == .connected { return style.positive }
-                    if st.isDrivable { return style.positive }
+                    if st.isDrivable { return modeColor }
                     if st.installed { return style.caution }
                     return style.secondaryText.opacity(0.4)
                 }()
                 let subtitle: String = {
                     guard let st else { return "Checking…" }
                     if !st.installed { return "Missing" }
-                    if kind == .surfshark { return "Direct" }
+                    if isSafeDirect { return "Safe · Direct" }
                     if st.tunnel == .connected { return "Active" }
-                    if st.loggedIn { return "Ready" }
+                    if st.loggedIn { return "Live Tunnel" }
                     if st.detail.lowercased().contains("signing in") { return "Signing in" }
                     return "Sign in"
                 }()
@@ -576,7 +578,7 @@ struct RoutesView: View {
                     guard !model.engine.isRunning else { return }
                     model.providerKind = kind
                 } label: {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 5) {
                             Circle()
                                 .fill(dotColor)
@@ -588,8 +590,11 @@ struct RoutesView: View {
                         }
                         HStack(spacing: 4) {
                             Text(subtitle)
-                                .zoomSystemFont(size: 10, weight: .medium)
-                                .foregroundColor(isSelected ? style.accent : style.secondaryText)
+                                .zoomSystemFont(size: 9.5, weight: .semibold)
+                                .foregroundColor(st?.installed == true ? modeColor : style.secondaryText)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill((st?.installed == true ? modeColor : style.secondaryText).opacity(0.14)))
                                 .lineLimit(1)
                             if let ver = st?.appVersion, !ver.isEmpty {
                                 Text("v\(ver)")
@@ -599,16 +604,16 @@ struct RoutesView: View {
                             }
                         }
                     }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 9)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(isSelected ? style.rowSelection : style.groupingBackground.opacity(0.65))
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(isSelected ? modeColor.opacity(0.12) : style.groupingBackground.opacity(0.65))
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(isSelected ? style.accent.opacity(0.75) : style.border, lineWidth: isSelected ? 1.1 : 0.6)
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(isSelected ? modeColor.opacity(0.75) : style.border, lineWidth: isSelected ? 1.2 : 0.6)
                     )
                 }
                 .buttonStyle(.plain)
@@ -661,16 +666,13 @@ struct RoutesView: View {
             }
 
             HStack(spacing: 6) {
-                ThemeButton(title: "Top 3 Nearby", help: "Fastest starting set: Turkey, UAE, and Germany.") {
-                    model.simpleCountries = Set(["Turkey", "United Arab Emirates", "Germany"].filter(Set(model.countries).contains))
-                }
-                ThemeButton(title: "Nearby (5)", help: "Add nearby countries around the region.") {
+                routePresetChip("Nearby", tint: routeTeal, help: "Fast starting set: Turkey, UAE, Germany, Armenia, Georgia.") {
                     pick(simpleNearby)
                 }
-                ThemeButton(title: "Popular", help: "Add major European and North American hubs.") {
+                routePresetChip("Europe & US", tint: routeBlue, help: "Major European and North American hubs.") {
                     pick(simplePopular)
                 }
-                ThemeButton(title: "Clear", isEnabled: !model.simpleCountries.isEmpty, help: "Clear picked countries.") {
+                routePresetChip("Clear", tint: style.negative, enabled: !model.simpleCountries.isEmpty, help: "Clear picked countries.") {
                     model.simpleCountries.removeAll()
                 }
             }
@@ -780,11 +782,19 @@ struct RoutesView: View {
     }
 
     private func stickyRunBar(compact: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let runTint: Color = model.providerManagesSystemTunnel ? style.caution : style.positive
+        let modeTag = model.providerManagesSystemTunnel ? "Live Tunnel" : "Safe Direct Check"
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Text(model.uiMode == .simple ? targetCountWording : routeBreakdownWording)
                     .font(style.labelFont)
                     .foregroundColor(style.text)
+                Text(modeTag)
+                    .zoomSystemFont(size: 9.5, weight: .semibold)
+                    .foregroundColor(runTint)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(runTint.opacity(0.14)))
                 Spacer()
                 if !model.targets.isEmpty {
                     Text(estimate(model.estimatedSeconds))
@@ -800,25 +810,74 @@ struct RoutesView: View {
             }
             keepLogQuestion(compact: compact)
             if model.engine.isRunning {
-                ThemeButton(title: "Stop Sweep", isPrimary: true, help: "Stop the test and keep what has been tried so far.") {
+                Button {
                     model.stopTest()
+                } label: {
+                    Label("Stop Sweep", systemImage: "stop.fill")
+                        .zoomSystemFont(size: 13, weight: .semibold)
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity, minHeight: 38)
+                        .background(Capsule().fill(style.negative))
                 }
+                .buttonStyle(.plain)
+                .help("Stop the test and keep what has been tried so far.")
             } else {
-                ThemeButton(
-                    title: model.uiMode == .simple ? "Find My Best Route" : "Start Sweep",
-                    systemImage: model.uiMode == .simple ? "magnifyingglass" : "play.fill",
-                    isPrimary: true,
-                    isEnabled: canRun,
-                    help: runHelp
-                ) {
+                Button {
                     if model.providerManagesSystemTunnel && model.activeConnectedVPN != nil {
                         showLiveTunnelWarning = true
                     } else {
                         model.startTest()
                     }
+                } label: {
+                    Label(
+                        model.uiMode == .simple ? "Find My Best Route" : "Start Sweep",
+                        systemImage: model.providerManagesSystemTunnel ? "bolt.fill" : "checkmark.shield.fill"
+                    )
+                    .zoomSystemFont(size: 13, weight: .semibold)
+                    .foregroundColor(canRun ? .white : style.secondaryText)
+                    .frame(maxWidth: .infinity, minHeight: 38)
+                    .background(Capsule().fill(canRun ? runTint : style.groupingBackground))
+                    .overlay(Capsule().strokeBorder(canRun ? runTint.opacity(0.8) : style.border, lineWidth: 0.7))
                 }
+                .buttonStyle(.plain)
+                .disabled(!canRun)
+                .help(runHelp)
             }
         }
+    }
+
+    // Semantic colors aligned with standalone RouteSweep.
+    private var routeTeal: Color { Color(red: 0.12, green: 0.72, blue: 0.64) }
+    private var routeBlue: Color { Color(red: 0.20, green: 0.50, blue: 0.88) }
+
+    private func routePresetChip(
+        _ title: String,
+        tint: Color,
+        enabled: Bool = true,
+        active: Bool = false,
+        help: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Text(title)
+                .zoomSystemFont(size: 11.5, weight: .semibold)
+                .foregroundColor(!enabled ? style.secondaryText.opacity(0.5) : (active ? .white : tint))
+                .frame(maxWidth: .infinity, minHeight: 32)
+                .background(
+                    Capsule().fill(
+                        active ? tint : tint.opacity(enabled ? 0.13 : 0.05)
+                    )
+                )
+                .overlay(
+                    Capsule().strokeBorder(
+                        tint.opacity(enabled ? (active ? 0.9 : 0.35) : 0.12),
+                        lineWidth: 0.75
+                    )
+                )
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .help(help)
     }
 
     private var routeBreakdownWording: String {
@@ -919,29 +978,24 @@ struct RoutesView: View {
 
                 searchField
 
-                // These four chips used to sit in one fixed row and got crushed
-                // to unreadable slivers on a narrow window. An adaptive grid
-                // wraps them into a second row instead of squeezing their words.
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 132), spacing: 6, alignment: .leading)],
-                    alignment: .leading,
-                    spacing: 6
-                ) {
-                    ThemeButton(title: "Select all shown", isEnabled: !model.rows.isEmpty,
-                                help: "Tick every location currently shown in the list.") {
+                // Single calm row of color-coded selection pills.
+                HStack(spacing: 6) {
+                    routePresetChip("All", tint: routeTeal, enabled: !model.rows.isEmpty,
+                                    help: "Tick every location currently shown in the list.") {
                         model.selectAllVisible()
                     }
-                    ThemeButton(title: "First per country", isEnabled: !model.rows.isEmpty,
-                                help: "Tick one representative server for each visible country.") {
+                    routePresetChip("1 / Country", tint: routeBlue, enabled: !model.rows.isEmpty,
+                                    help: "Tick one representative server for each visible country.") {
                         model.selectOnePerVisibleCountry()
                     }
-                    ThemeButton(title: showSelectedOnly ? "Showing picked" : "Only picked",
-                                isEnabled: !model.selectedKeys.isEmpty || showSelectedOnly,
-                                help: "Show only the locations you have ticked.") {
+                    routePresetChip("Picked", tint: style.accent,
+                                    enabled: !model.selectedKeys.isEmpty || showSelectedOnly,
+                                    active: showSelectedOnly,
+                                    help: "Show only the locations you have ticked.") {
                         showSelectedOnly.toggle()
                     }
-                    ThemeButton(title: "Clear picks", isEnabled: !model.selectedKeys.isEmpty,
-                                help: "Untick every selected location.") {
+                    routePresetChip("Clear", tint: style.negative, enabled: !model.selectedKeys.isEmpty,
+                                    help: "Untick every selected location.") {
                         model.clearSelection()
                         showSelectedOnly = false
                     }

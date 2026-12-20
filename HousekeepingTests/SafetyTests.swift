@@ -2058,6 +2058,16 @@ struct SafetyTests {
         try expect(!approved.unapproved, "01c1 quarantine flag (0x0040 set) must be recognized as already approved.")
         let extracted = BlockedAppWatcher.extractAppPath(fromGatekeeperLog: "2026-12-16 syspolicyd: GK assessment failed for /Applications/Housekeeper.app")
         try expect(extracted == "/Applications/Housekeeper.app", "Gatekeeper log parser must extract existing .app paths cleanly.")
+        let extractedFileURL = BlockedAppWatcher.extractAppPath(
+            fromGatekeeperLog: "2026-12-20 syspolicyd: rejected url=file:///Applications/My%20Test%20App.app reason=unnotarized",
+            fileExists: { $0 == "/Applications/My Test App.app" }
+        )
+        try expect(extractedFileURL == "/Applications/My Test App.app", "Gatekeeper log parser must decode file:// URLs with %20 spaces.")
+        let extractedQuoted = BlockedAppWatcher.extractAppPath(
+            fromGatekeeperLog: "CoreServicesUIAgent: presenting dialog for \"/Users/demo/Downloads/Adobe Activation Tool.app\"",
+            fileExists: { $0 == "/Users/demo/Downloads/Adobe Activation Tool.app" }
+        )
+        try expect(extractedQuoted == "/Users/demo/Downloads/Adobe Activation Tool.app", "Gatekeeper log parser must extract quoted .app paths with spaces.")
     }
 
     @MainActor

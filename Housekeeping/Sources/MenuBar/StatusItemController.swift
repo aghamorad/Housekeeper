@@ -282,6 +282,7 @@ final class StatusItemController: NSObject {
     private var outsideClickMonitor: Any?
     private var escapeKeyMonitor: Any?
     private var lastClose = Date.distantPast
+    private var autoPopupGraceUntil = Date.distantPast
 
     private override init() { super.init() }
 
@@ -313,8 +314,9 @@ final class StatusItemController: NSObject {
             .sink { [weak self] _ in self?.updateStatusItemIndicator() }
         BlockedAppWatcher.shared.onBlockedAppDetected = { [weak self] _ in
             guard let self else { return }
+            self.autoPopupGraceUntil = Date().addingTimeInterval(1.8)
             if !self.isPanelVisible {
-                DispatchQueue.main.async { [weak self] in self?.showPanel() }
+                DispatchQueue.main.async { [weak self] in self?.showPanel(autoPopup: true) }
             }
         }
         BlockedAppWatcher.shared.start()
@@ -448,10 +450,13 @@ final class StatusItemController: NSObject {
         DispatchQueue.main.async { [weak self] in self?.showPanel() }
     }
 
-    private func showPanel() {
+    private func showPanel(autoPopup: Bool = false) {
         guard let button = item?.button, !isPanelVisible else { return }
 
         LoginItem.shared.refresh()
+        if !autoPopup {
+            BlockedAppWatcher.shared.refreshPendingIfNeeded()
+        }
         let panel = ensureGlassPanel()
 
         hostingController?.view.layoutSubtreeIfNeeded()
@@ -463,6 +468,9 @@ final class StatusItemController: NSObject {
 
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+        if !NSApp.isActive || autoPopup {
+            panel.orderFrontRegardless()
+        }
         button.highlight(true)
         installDismissMonitors()
 
@@ -492,7 +500,8 @@ final class StatusItemController: NSObject {
         removeDismissMonitors()
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             Task { @MainActor in
-                self?.closePanel()
+                guard let self, Date() >= self.autoPopupGraceUntil else { return }
+                self.closePanel()
             }
         }
         escapeKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [weak self] event in

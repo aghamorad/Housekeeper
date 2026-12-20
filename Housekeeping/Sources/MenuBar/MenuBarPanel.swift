@@ -1719,14 +1719,28 @@ struct MenuBarPanel: View {
                 detailButton(
                     blockedWatcher.isApproving ? "Approving…" : "Approve & Open",
                     icon: "checkmark.shield.fill",
-                    primary: true
+                    primary: !blockedWatcher.showPrivacyFallback
                 ) {
                     blockedWatcher.approveAndOpen(candidate)
                 }
                 .disabled(blockedWatcher.isApproving)
 
-                detailButton("Dismiss", icon: "xmark.circle") {
-                    blockedWatcher.dismissPending()
+                detailButton(
+                    "Privacy & Security",
+                    icon: "gearshape.fill",
+                    primary: blockedWatcher.showPrivacyFallback
+                ) {
+                    blockedWatcher.openPrivacySettings()
+                }
+
+                if blockedWatcher.showPrivacyFallback {
+                    detailButton("Finder", icon: "folder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([candidate.url])
+                    }
+                } else {
+                    detailButton("Dismiss", icon: "xmark.circle") {
+                        blockedWatcher.dismissPending()
+                    }
                 }
             }
         }

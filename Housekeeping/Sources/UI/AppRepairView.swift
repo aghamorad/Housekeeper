@@ -145,15 +145,32 @@ struct AppRepairView: View {
 
             Spacer(minLength: 8)
 
-            if let url = Optional(outcome.url) {
+            HStack(spacing: 8) {
+                if outcome.succeeded, FileManager.default.fileExists(atPath: outcome.url.path) {
+                    ThemeButton(title: "Open App", systemImage: "arrow.up.forward.app", isPrimary: true) {
+                        let config = NSWorkspace.OpenConfiguration()
+                        config.activates = true
+                        NSWorkspace.shared.openApplication(at: outcome.url, configuration: config)
+                    }
+                }
+
+                ThemeButton(
+                    title: "Privacy & Security",
+                    systemImage: "gearshape",
+                    isPrimary: !outcome.succeeded
+                ) {
+                    watcher.openPrivacySettings()
+                }
+
                 Button {
-                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                    NSWorkspace.shared.activateFileViewerSelecting([outcome.url])
                 } label: {
                     Image(systemName: "folder")
+                        .frame(minWidth: 28, minHeight: 28)
                 }
                 .buttonStyle(.plain)
                 .help("Show the app in Finder")
-                .disabled(!FileManager.default.fileExists(atPath: url.path))
+                .disabled(!FileManager.default.fileExists(atPath: outcome.url.path))
             }
         }
         .padding(16)

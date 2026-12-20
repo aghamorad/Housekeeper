@@ -1,3 +1,19 @@
+## 2026-12-20 — Gatekeeper "Approve & Open" Fix & Color-Coded Route Sweep
+
+- **Gatekeeper watcher & approval fix (`AppRepair/BlockedAppWatcher.swift`, `AppRepair/AppRepairEngine.swift`, `MenuBar/StatusItemController.swift`, `MenuBar/MenuBarPanel.swift`, `UI/AppRepairView.swift`):**
+  - Observes both `didActivateApplicationNotification` and `didLaunchApplicationNotification` for `com.apple.coreservices.uiagent`, retries log detection (`250ms` + `1.1s`), refreshes on panel open (`refreshPendingIfNeeded()`), and limits fallback scanning to apps touched in the last 180s (including `~/Desktop`) so it never picks unrelated old apps.
+  - `extractAppPath(fromGatekeeperLog:fileExists:)` now decodes `file://` URLs with `%20` and quoted paths with spaces (regression-tested in `HousekeepingTests/SafetyTests.swift`).
+  - `AppRepairEngine` uses `xattr -dr com.apple.quarantine` and verifies both the `.app` root and direct `Contents/MacOS/` executables (`hasQuarantineRecursive`). Never touches code signatures or disables Gatekeeper.
+  - `StatusItemController` keeps a `1.8s` grace period on auto-popups and uses `orderFrontRegardless()` when inactive.
+  - Wired dead `BlockedAppWatcher.openPrivacySettings()` to a 1-click **Privacy & Security** button (plus **Finder** / **Open App**) in both `MenuBarPanel` and `AppRepairView`.
+  - Failure memory: `docs/failures/015-blocked-app-watcher-and-open-anyway.md`.
+- **Route Sweep UX & semantic color coding (`UI/RoutesView.swift`):**
+  - Color-coded provider cards (`Safe · Direct` emerald for Surfshark vs `Live Tunnel` amber for Windscribe/ExpressVPN).
+  - Simplified Simple-mode country presets from 4 buttons to 3 color-coded pills (`Nearby`, `Europe & US`, `Clear`).
+  - Simplified Advanced selection controls from a tall wrapped 4-button grid to one clean color-coded pill row (`All`, `1 / Country`, `Picked`, `Clear`).
+  - Color-coded sticky run button (emerald for Safe Direct Check, amber for Live Tunnel, crimson for Stop Sweep) with matching mode tag.
+- **Verified:** `script/check_harness.py` `30/30`, `script/typecheck.sh` PASS (`-warnings-as-errors`), `script/test_background_mcp.py` `92` assertions, `script/audit_ui_controls.py` `0` inert, `scan_ui_slop.py` `0 BAN / 0 WARN`.
+
 ## 2026-12-19 — Housekeeper 0.38.23 (99): One Sidebar Disclosure — Right Chevron, Whole Row Clickable
 
 - **Fix:** replaced the native `DisclosureGroup` behind **Network and system** with the same `sidebarDisclosure` already used by **More Tools**: trailing chevron (rotates 90° when open), full-row `contentShape(Rectangle())` Button, `guidedHome` 44/32pt height, hover-free but consistent look, and `accessibilityValue("Expanded"/"Collapsed")`. The label, the blank space and the chevron all toggle it. Saved preference keys unchanged (`housekeeper.networkExpanded`, `housekeeper.sidebarMoreTools`).

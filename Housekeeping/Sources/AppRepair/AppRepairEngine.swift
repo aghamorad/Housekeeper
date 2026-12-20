@@ -32,18 +32,22 @@ final class AppRepairEngine: ObservableObject {
         defer { isWorking = false }
 
         let (status, output) = await Task.detached { Self.runXattr(on: url) }.value
-        let stillFlagged = Self.hasQuarantine(url)
+        let stillFlagged = await Task.detached { Self.hasQuarantineRecursive(url) }.value
         let name = url.deletingPathExtension().lastPathComponent
 
-        let succeeded = status == 0 && !stillFlagged
+        // On macOS, `xattr -dr` exits non-zero only if a real permission/filesystem
+        // error occurred (or on rare read-only nested files). Verify actual xattr
+        // removal on the bundle root and Contents/MacOS executables before failing.
+        let trimmedOutput = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        let succeeded = !stillFlagged && (status == 0 || trimmedOutput.isEmpty || trimmedOutput.lowercased().contains("no such xattr"))
         let message: String
         if succeeded {
-            message = "\(name) has no download flag now. macOS will open it without the downloaded-app prompt."
+            message = "\(name) has no download flag now. If macOS still asks (for example, an unsigned app), use Open Privacy & Security."
         } else if status != 0 {
-            let detail = output.trimmingCharacters(in: .whitespacesAndNewlines)
-            message = "macOS would not clear the flag on \(name). \(detail.isEmpty ? "The app may live in a folder this account cannot write to." : detail)"
+            let detail = trimmedOutput
+            message = "macOS would not clear the download flag on \(name). \(detail.isEmpty ? "The app may live in a folder this account cannot write to." : detail)"
         } else {
-            message = "The flag is still on \(name). Nothing else was changed."
+            message = "The download flag is still on \(name) or its helper executable. Nothing else was changed."
         }
 
         latestOutcome = AppRepairOutcome(
@@ -57,7 +61,7 @@ final class AppRepairEngine: ObservableObject {
     nonisolated private static func runXattr(on url: URL) -> (Int32, String) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
-        process.arguments = ["-r", "-d", "com.apple.quarantine", url.path]
+        process.arguments = ["-dr", "com.apple.quarantine", url.path]
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
@@ -73,5 +77,18 @@ final class AppRepairEngine: ObservableObject {
 
     nonisolated private static func hasQuarantine(_ url: URL) -> Bool {
         getxattr(url.path, "com.apple.quarantine", nil, 0, 0, 0) >= 0
+    }
+
+    /// Checks the app bundle root and every direct executable under `Contents/MacOS/`
+    /// so we never report success when a helper binary still carries `com.apple.quarantine`.
+    nonisolated static func hasQuarantineRecursive(_ url: URL) -> Bool {
+        if hasQuarantine(url) { return true }
+        let macOSDir = url.appendingPathComponent("Contents/MacOS", isDirectory: true)
+        guard let items = try? FileManager.default.contentsOfDirectory(
+            at: macOSDir,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else { return false }
+        return items.contains { hasQuarantine($0) }
     }
 }
