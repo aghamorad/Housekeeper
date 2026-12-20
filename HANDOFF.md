@@ -1,4 +1,4 @@
-## 2026-12-20 — Gatekeeper "Approve & Open" Fix & Color-Coded Route Sweep
+## 2026-12-20 — Housekeeper 0.38.25 (101): Gatekeeper Approve & Open Fix, Dausos, Color-Coded Route Sweep & 10-Minute Lazy Mode
 
 - **Gatekeeper watcher & approval fix (`AppRepair/BlockedAppWatcher.swift`, `AppRepair/AppRepairEngine.swift`, `MenuBar/StatusItemController.swift`, `MenuBar/MenuBarPanel.swift`, `UI/AppRepairView.swift`):**
   - Observes both `didActivateApplicationNotification` and `didLaunchApplicationNotification` for `com.apple.coreservices.uiagent`, retries log detection (`250ms` + `1.1s`), refreshes on panel open (`refreshPendingIfNeeded()`), and limits fallback scanning to apps touched in the last 180s (including `~/Desktop`) so it never picks unrelated old apps.

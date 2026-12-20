@@ -470,7 +470,7 @@ public final class DriveHealthEngine: ObservableObject {
         )
     }
 
-    private nonisolated static func collectDriveReports(smartctlPath: String?) -> [DriveReport] {
+    nonisolated static func collectDriveReports(smartctlPath: String?) -> [DriveReport] {
         let listRes = runCommand(executable: "/usr/sbin/diskutil", arguments: ["list", "-plist"], timeout: 5)
         guard listRes.status == 0, let listData = listRes.output.data(using: .utf8) else {
             return []

@@ -1,3 +1,12 @@
+## 0.38.25 — Gatekeeper Approve & Open Fix, Surfshark Dausos, Color-Coded Route Sweep & 10-Minute Lazy Mode
+
+- **Gatekeeper "Approve & Open" fix:** `BlockedAppWatcher` now observes both `didActivateApplicationNotification` and `didLaunchApplicationNotification` for `CoreServicesUIAgent`, retries `syspolicyd` log reads (`250ms` + `1.1s`), refreshes when opening the menu bar panel, decodes `file://` `%20` URLs and quoted paths, and limits fallback scanning to apps touched in the last 3 minutes (never surfacing unrelated old apps). `AppRepairEngine` verifies `com.apple.quarantine` removal on both the `.app` root and direct `Contents/MacOS/` executables, adds a `1.8s` auto-popup dismiss grace period, and exposes a 1-click **Privacy & Security** fallback button in both the menu bar banner and **Open a Downloaded App**.
+- **Surfshark Dausos protocol:** Added Surfshark's post-quantum `Dausos` protocol (`dausos`, probing TCP port `443` + live ping/jitter without touching your active VPN).
+- **10-Minute Lazy Mode (`Lazy 10m`):** One-click automatic worldwide sweep inside Route Sweep that picks smart routes within a 10-minute wall-clock cap and strictly excludes Israel (`IL`).
+- **Cleaner, color-coded Route Sweep UI:** Balanced 3-up client bar, inline color-coded protocol chips, color-coded preset icons, and 1-click Quick Start cards replacing the empty results stage.
+- **Full robot-ready CLI & MCP access (`housekeeper`):** Added `--json`-capable CLI commands for every core Housekeeper subsystem (`vitals`, `drives`, `battery`, `routes [status|lazy-plan]`, `gatekeeper [list|clear]`, `diagnose`, `dns`, `apps`) and expanded `housekeeper mcp` from 3 to 11 tools (`list_models`, `load_model`, `unload_model`, `system_vitals`, `drive_health`, `battery_health`, `explain_path`, `list_blocked_apps`, `clear_download_flag`, `route_status`, `run_diagnostic`) so AI agents can query and operate Housekeeper cleanly.
+- **Regression guards:** `docs/failures/015-blocked-app-watcher-and-open-anyway.md`, Gatekeeper log-parser tests, and Lazy Mode Israel-exclusion / 600s-budget tests in `HousekeepingTests/SafetyTests.swift`.
+
 ## 0.38.24 — Safer Storage Actions and a Reliable Xcode Build
 
 - **Home Trash:** If Housekeeper cannot verify or read the Trash, it stops and reports the problem. It no longer reports estimated file sizes as space actually freed.

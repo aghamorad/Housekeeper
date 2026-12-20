@@ -82,6 +82,14 @@ enum HousekeepingCLI {
         case "version":    return version(rest)
         case "quarantine": return try await quarantine(rest)
         case "models":     return try await models(rest)
+        case "vitals", "health": return vitals(rest)
+        case "drives":     return await drives(rest)
+        case "battery":    return await battery(rest)
+        case "routes":     return await routes(rest)
+        case "gatekeeper", "blocked": return try await gatekeeper(rest)
+        case "diagnose":   return await diagnose(rest)
+        case "dns":        return await dns(rest)
+        case "apps":       return apps(rest)
         case "mcp":        return await runMCPServer()
         case "help":       return help()
         default:
@@ -123,9 +131,35 @@ enum HousekeepingCLI {
           housekeeper models [list|load <name>|unload [<name>]] [--json]
               Inspect, load, or unload local models (MLX, Ollama, LM Studio, Housekeeper).
 
+          housekeeper vitals [--json]
+              Live RAM breakdown, memory pressure, swap, disk free space, and Full Disk Access.
+
+          housekeeper drives [--json]
+              Internal & external SSD SMART health, temperature, wear %, and USB link errors.
+
+          housekeeper battery [--json]
+              Battery charge, health %, cycle count, condition, and charger status.
+
+          housekeeper routes [status|lazy-plan] [--provider surfshark|windscribe|expressvpn] [--json]
+              Detected VPN clients, protocols (including Surfshark Dausos), and 10-minute
+              Lazy Mode plan (excludes Israel). Read-only; never touches your active VPN.
+
+          housekeeper gatekeeper [list|clear <app-path>] [--json]
+              List apps with unapproved macOS download flags, or clear only `com.apple.quarantine`
+              on an explicit .app bundle (never modifies code signatures or Gatekeeper).
+
+          housekeeper diagnose [universal-control|sleep|memory|audio|fda|all] [--json]
+              Run read-only live Mac diagnostic probes.
+
+          housekeeper dns [--json]
+              Inspect active macOS DNS resolvers.
+
+          housekeeper apps [--json]
+              List installed applications in /Applications and ~/Applications.
+
           housekeeper mcp
-              Run a local stdio MCP server so AI agents can list, load, and unload
-              models or explain paths on this Mac.
+              Run a local stdio MCP server so AI agents can query vitals, drives, battery,
+              routes, diagnostics, blocked apps, explain paths, and manage local AI models.
 
           housekeeper where [--json]
               Where Housekeeper keeps what it keeps.
@@ -955,21 +989,15 @@ enum HousekeepingCLI {
             [
                 "name": "list_models",
                 "description": "List all detected local AI models on this Mac (MLX, Ollama, LM Studio, Housekeeper) with loaded status, free RAM, and disk sizes.",
-                "inputSchema": [
-                    "type": "object",
-                    "properties": [:]
-                ]
+                "inputSchema": ["type": "object", "properties": [:]]
             ],
             [
                 "name": "load_model",
-                "description": "Load a local AI model into memory on this Mac (for example 'Qwen3.5-9B-Distilled-OPUS-Heretic-MLX-VLM-4bit' or 'Qwen3.5-4B-Claude-Heretic-4bit').",
+                "description": "Load a local AI model into memory on this Mac.",
                 "inputSchema": [
                     "type": "object",
                     "properties": [
-                        "model": [
-                            "type": "string",
-                            "description": "Model name, path, or id from list_models."
-                        ]
+                        "model": ["type": "string", "description": "Model name, path, or id from list_models."]
                     ],
                     "required": ["model"]
                 ]
@@ -980,10 +1008,69 @@ enum HousekeepingCLI {
                 "inputSchema": [
                     "type": "object",
                     "properties": [
-                        "model": [
-                            "type": "string",
-                            "description": "Optional model name, path, or id. If omitted, unloads all loaded models."
-                        ]
+                        "model": ["type": "string", "description": "Optional model name, path, or id."]
+                    ]
+                ]
+            ],
+            [
+                "name": "system_vitals",
+                "description": "Read live Mac RAM breakdown (Activity Monitor accurate), memory pressure, swap used, disk free space, and Full Disk Access status.",
+                "inputSchema": ["type": "object", "properties": [:]]
+            ],
+            [
+                "name": "drive_health",
+                "description": "Read internal and external SSD SMART health, temperature, wear percentage, and USB link errors.",
+                "inputSchema": ["type": "object", "properties": [:]]
+            ],
+            [
+                "name": "battery_health",
+                "description": "Read Mac battery charge percentage, health percentage, cycle count, condition, and power adapter watts.",
+                "inputSchema": ["type": "object", "properties": [:]]
+            ],
+            [
+                "name": "explain_path",
+                "description": "Explain a file or folder path on this Mac with Housekeeper's safety verdict and classification.",
+                "inputSchema": [
+                    "type": "object",
+                    "properties": [
+                        "path": ["type": "string", "description": "Absolute or ~-prefixed path to inspect."]
+                    ],
+                    "required": ["path"]
+                ]
+            ],
+            [
+                "name": "list_blocked_apps",
+                "description": "List installed or downloaded .app bundles carrying an unapproved macOS com.apple.quarantine flag.",
+                "inputSchema": ["type": "object", "properties": [:]]
+            ],
+            [
+                "name": "clear_download_flag",
+                "description": "Clear ONLY com.apple.quarantine on an explicit .app path (never modifies code signatures or disables Gatekeeper).",
+                "inputSchema": [
+                    "type": "object",
+                    "properties": [
+                        "path": ["type": "string", "description": "Absolute path to an .app bundle."]
+                    ],
+                    "required": ["path"]
+                ]
+            ],
+            [
+                "name": "route_status",
+                "description": "Inspect detected VPN clients (Surfshark, Windscribe, ExpressVPN), available protocols (including Surfshark Dausos), server counts, and the 10-minute Lazy Mode plan (excludes Israel). Read-only; never touches active VPN.",
+                "inputSchema": [
+                    "type": "object",
+                    "properties": [
+                        "provider": ["type": "string", "description": "Optional provider id: surfshark, windscribe, or expressvpn."]
+                    ]
+                ]
+            ],
+            [
+                "name": "run_diagnostic",
+                "description": "Run a read-only live Mac diagnostic probe: universal-control, sleep, memory, audio, fda, or all.",
+                "inputSchema": [
+                    "type": "object",
+                    "properties": [
+                        "probe": ["type": "string", "description": "Probe name: universal-control, sleep, memory, audio, fda, or all."]
                     ]
                 ]
             ]
@@ -998,12 +1085,7 @@ enum HousekeepingCLI {
         switch name {
         case "list_models":
             await inventory.read()
-            let payload = modelsJSONPayload(inventory)
-            if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]),
-               let text = String(data: data, encoding: .utf8) {
-                return (text, false)
-            }
-            return (formatModelsSummary(inventory), false)
+            return (encodeJSON(modelsJSONPayload(inventory)) ?? formatModelsSummary(inventory), false)
 
         case "load_model":
             guard let query = arguments["model"] as? String, !query.isEmpty else {
@@ -1041,9 +1123,458 @@ enum HousekeepingCLI {
                 return ("Unloaded all loaded local models.", false)
             }
 
+        case "system_vitals":
+            return (encodeJSON(vitalsPayload()) ?? "Unable to encode system vitals.", false)
+
+        case "drive_health":
+            let payload = await drivesPayload()
+            return (encodeJSON(payload) ?? "Unable to encode drive health.", false)
+
+        case "battery_health":
+            let payload = await batteryPayload()
+            return (encodeJSON(payload) ?? "Unable to encode battery health.", false)
+
+        case "explain_path":
+            guard let rawPath = arguments["path"] as? String, !rawPath.isEmpty else {
+                return ("Missing required 'path' argument.", true)
+            }
+            let expanded = (rawPath as NSString).expandingTildeInPath
+            let url = URL(fileURLWithPath: expanded).standardizedFileURL.resolvingSymlinksInPath()
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                return ("Path does not exist: \(url.path)", true)
+            }
+            loadRules()
+            let item = explainItem(for: url)
+            let assessment = CleanupSafetyPolicy(protectedPaths: ProtectionList().entries.map(\.path)).assess(item)
+            let row = Row(item: item, assessment: assessment)
+            return (encodeJSON(row.document) ?? row.item.explanation ?? url.path, false)
+
+        case "list_blocked_apps":
+            let payload = blockedAppsPayload()
+            return (encodeJSON(payload) ?? "Unable to encode blocked apps.", false)
+
+        case "clear_download_flag":
+            guard let rawPath = arguments["path"] as? String, !rawPath.isEmpty else {
+                return ("Missing required 'path' argument.", true)
+            }
+            let url = URL(fileURLWithPath: (rawPath as NSString).expandingTildeInPath).standardizedFileURL
+            await AppRepairEngine.shared.clearDownloadFlag(url: url)
+            if let outcome = AppRepairEngine.shared.latestOutcome {
+                let payload: [String: Any] = [
+                    "appName": outcome.appName,
+                    "path": outcome.url.path,
+                    "succeeded": outcome.succeeded,
+                    "message": outcome.message
+                ]
+                return (encodeJSON(payload) ?? outcome.message, !outcome.succeeded)
+            }
+            return ("No outcome returned from AppRepairEngine.", true)
+
+        case "route_status":
+            let filter = (arguments["provider"] as? String)?.lowercased()
+            let payload = await routesPayload(providerFilter: filter, includeLazyPlan: true)
+            return (encodeJSON(payload) ?? "Unable to encode route status.", false)
+
+        case "run_diagnostic":
+            let target = (arguments["probe"] as? String)?.lowercased() ?? "all"
+            let payload = await diagnosticsPayload(target: target)
+            return (encodeJSON(payload) ?? "Unable to encode diagnostic report.", false)
+
         default:
             return ("Unknown tool: \(name)", true)
         }
+    }
+
+    // MARK: - Robot-Ready Feature Subcommands
+
+    private static func encodeJSON(_ object: Any) -> String? {
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]) else {
+            return nil
+        }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private static func vitalsPayload() -> [String: Any] {
+        let mem = MemoryBreakdown.readLive()
+        let attrs = try? FileManager.default.attributesOfFileSystem(forPath: "/")
+        let diskTotal = (attrs?[.systemSize] as? NSNumber)?.int64Value ?? 0
+        let diskFree = (attrs?[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
+        let fda = PermissionProbe.hasFullDiskAccess()
+        let freeMem = mem.totalBytes > mem.usedBytes ? mem.totalBytes - mem.usedBytes : 0
+        return [
+            "memory": [
+                "totalBytes": mem.totalBytes,
+                "usedBytes": mem.usedBytes,
+                "freeBytes": freeMem,
+                "appBytes": mem.appBytes,
+                "wiredBytes": mem.wiredBytes,
+                "compressedBytes": mem.compressedBytes,
+                "cachedFilesBytes": mem.cachedFilesBytes,
+                "swapUsedBytes": mem.swapUsedBytes,
+                "pressure": mem.pressure.label
+            ],
+            "diskRoot": [
+                "totalBytes": diskTotal,
+                "freeBytes": diskFree
+            ],
+            "fullDiskAccess": fda
+        ]
+    }
+
+    private static func vitals(_ arguments: [String]) -> Int32 {
+        let options = Options(arguments)
+        let payload = vitalsPayload()
+        if options.json {
+            printJSON(payload)
+            return 0
+        }
+        let mem = MemoryBreakdown.readLive()
+        let fmt = ByteCountFormatter()
+        fmt.countStyle = .binary
+        Section.head("Mac Vitals")
+        say("  Memory used:       \(fmt.string(fromByteCount: Int64(mem.usedBytes))) / \(fmt.string(fromByteCount: Int64(mem.totalBytes))) (\(mem.pressure.label))")
+        say("  Swap used:         \(fmt.string(fromByteCount: Int64(mem.swapUsedBytes)))")
+        if let root = payload["diskRoot"] as? [String: Any],
+           let free = root["freeBytes"] as? Int64,
+           let total = root["totalBytes"] as? Int64 {
+            let dec = ByteCountFormatter()
+            dec.countStyle = .file
+            say("  Disk free (/):     \(dec.string(fromByteCount: free)) / \(dec.string(fromByteCount: total))")
+        }
+        say("  Full Disk Access:  \((payload["fullDiskAccess"] as? Bool) == true ? "Granted" : "Not granted")")
+        return 0
+    }
+
+    private static func drivesPayload() async -> [String: Any] {
+        let smartctl = DriveHealthEngine.findSmartctlBinary()
+        let reports = await Task.detached(priority: .userInitiated) {
+            DriveHealthEngine.collectDriveReports(smartctlPath: smartctl)
+        }.value
+        let items: [[String: Any]] = reports.map { d in
+            var entry: [String: Any] = [
+                "bsdName": d.bsdName,
+                "name": d.displayName,
+                "model": d.modelName,
+                "protocol": d.protocolName,
+                "internal": d.isInternal,
+                "ssd": d.isSolidState,
+                "totalBytes": d.totalBytes,
+                "status": d.overallStatus.title,
+                "diskutilSmart": d.diskutilSmartStatus,
+                "summary": d.plainSummary
+            ]
+            if let free = d.freeBytes { entry["freeBytes"] = free }
+            if let mount = d.mountPath { entry["mountPath"] = mount }
+            if let smart = d.smart {
+                var s: [String: Any] = [:]
+                if let c = smart.temperatureCelsius { s["temperatureCelsius"] = c }
+                if let u = smart.percentageUsed { s["percentageUsed"] = u }
+                if let sp = smart.availableSparePercent { s["availableSparePercent"] = sp }
+                if let h = smart.powerOnHours { s["powerOnHours"] = h }
+                if let m = smart.mediaErrors { s["mediaErrors"] = m }
+                entry["smart"] = s
+            }
+            if let usb = d.usb {
+                entry["usb"] = [
+                    "linkErrors": usb.linkErrorCount,
+                    "ioReadErrors": usb.ioReadErrors,
+                    "ioWriteErrors": usb.ioWriteErrors
+                ]
+            }
+            return entry
+        }
+        return [
+            "smartctlInstalled": smartctl != nil,
+            "drives": items
+        ]
+    }
+
+    private static func drives(_ arguments: [String]) async -> Int32 {
+        let options = Options(arguments)
+        let payload = await drivesPayload()
+        if options.json {
+            printJSON(payload)
+            return 0
+        }
+        Section.head("Drive SMART Health")
+        if let list = payload["drives"] as? [[String: Any]] {
+            for d in list {
+                let name = d["name"] as? String ?? "Drive"
+                let status = d["status"] as? String ?? "Unknown"
+                let summary = d["summary"] as? String ?? ""
+                say("  \(name) [\(status)] — \(summary)")
+            }
+        }
+        return 0
+    }
+
+    private static func batteryPayload() async -> [String: Any] {
+        let t = await Task.detached(priority: .userInitiated) {
+            BatteryHealthEngine.readHardwareTelemetry(tempCelsius: nil)
+        }.value
+        var dict: [String: Any] = [
+            "hasBattery": t.hasBattery,
+            "chargePercent": t.chargePercent,
+            "healthPercent": t.healthPercent,
+            "condition": t.condition.title,
+            "cycleCount": t.cycleCount,
+            "designCycleCount": t.designCycleCount,
+            "isCharging": t.isCharging,
+            "isPluggedIn": t.isPluggedIn,
+            "isOptimizedHold": t.isOptimizedHold
+        ]
+        if let w = t.adapterWatts { dict["adapterWatts"] = w }
+        if let c = t.temperatureCelsius { dict["temperatureCelsius"] = c }
+        return dict
+    }
+
+    private static func battery(_ arguments: [String]) async -> Int32 {
+        let options = Options(arguments)
+        let payload = await batteryPayload()
+        if options.json {
+            printJSON(payload)
+            return 0
+        }
+        Section.head("Battery Health")
+        if (payload["hasBattery"] as? Bool) == true {
+            say("  Charge:     \(payload["chargePercent"] ?? 0)% (\((payload["isPluggedIn"] as? Bool) == true ? "Plugged in" : "On battery"))")
+            say("  Health:     \(payload["healthPercent"] ?? 0)% (\(payload["condition"] ?? "Unknown"))")
+            say("  Cycles:     \(payload["cycleCount"] ?? 0) / \(payload["designCycleCount"] ?? 1000)")
+        } else {
+            say("  No internal battery detected.")
+        }
+        return 0
+    }
+
+    private static func routesPayload(providerFilter: String?, includeLazyPlan: Bool) async -> [String: Any] {
+        var providersOut: [[String: Any]] = []
+        for provider in ProviderRegistry.all {
+            if let f = providerFilter, provider.kind.rawValue.lowercased() != f { continue }
+            let st = await provider.probeStatus()
+            let locs = await provider.loadLocations()
+            let protos = await provider.protocolOptions()
+            var entry: [String: Any] = [
+                "id": provider.kind.rawValue,
+                "name": provider.displayName,
+                "managesSystemTunnel": provider.managesSystemTunnel,
+                "installed": st.installed,
+                "loggedIn": st.loggedIn,
+                "tunnel": st.tunnel.rawValue,
+                "detail": st.detail,
+                "serverCount": locs.count,
+                "protocols": protos.map { ["id": $0.id, "title": $0.title, "ports": $0.ports] }
+            ]
+            if let ver = st.appVersion { entry["appVersion"] = ver }
+            if includeLazyPlan {
+                let plan = LazySweepPlanner.plan(
+                    locations: locs,
+                    protocols: protos,
+                    managesSystemTunnel: provider.managesSystemTunnel
+                )
+                entry["lazy10mPlan"] = [
+                    "countriesCount": plan.countryNames.count,
+                    "countries": plan.countryNames.sorted(),
+                    "protocols": plan.protocolIDs.sorted(),
+                    "estimatedSeconds": Int(plan.estimatedSeconds.rounded()),
+                    "excludesIsrael": true
+                ]
+            }
+            providersOut.append(entry)
+        }
+        return [
+            "readOnly": true,
+            "providers": providersOut
+        ]
+    }
+
+    private static func routes(_ arguments: [String]) async -> Int32 {
+        let options = Options(arguments)
+        var providerFilter: String?
+        if let idx = arguments.firstIndex(of: "--provider"), idx + 1 < arguments.count {
+            providerFilter = arguments[idx + 1].lowercased()
+        }
+        let sub = options.positional.first?.lowercased() ?? "status"
+        let payload = await routesPayload(providerFilter: providerFilter, includeLazyPlan: sub == "lazy-plan" || sub == "status")
+        if options.json {
+            printJSON(payload)
+            return 0
+        }
+        Section.head("Route Sweep (\(sub))")
+        if let list = payload["providers"] as? [[String: Any]] {
+            for p in list {
+                let name = p["name"] as? String ?? ""
+                let detail = p["detail"] as? String ?? ""
+                let count = p["serverCount"] as? Int ?? 0
+                let protos = (p["protocols"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }.joined(separator: ", ")
+                say("  \(name): \(detail) (\(count) servers · protocols: \(protos))")
+                if sub == "lazy-plan", let plan = p["lazy10mPlan"] as? [String: Any] {
+                    say("    Lazy 10m plan: \(plan["countriesCount"] ?? 0) countries, ~\(plan["estimatedSeconds"] ?? 0)s (Israel excluded)")
+                }
+            }
+        }
+        return 0
+    }
+
+    private static func blockedAppsPayload() -> [String: Any] {
+        let apps = BlockedAppWatcher.scanUnapprovedQuarantinedApps(limitToRecentSeconds: nil)
+        return [
+            "count": apps.count,
+            "apps": apps.map { [
+                "name": $0.name,
+                "path": $0.path,
+                "folder": $0.folderLabel,
+                "sourceApp": $0.sourceApp ?? ""
+            ] }
+        ]
+    }
+
+    private static func gatekeeper(_ arguments: [String]) async throws -> Int32 {
+        let options = Options(arguments)
+        let sub = options.positional.first?.lowercased() ?? "list"
+        switch sub {
+        case "list":
+            let payload = blockedAppsPayload()
+            if options.json {
+                printJSON(payload)
+                return 0
+            }
+            Section.head("Apps With Unapproved Download Flag")
+            let list = payload["apps"] as? [[String: Any]] ?? []
+            if list.isEmpty {
+                say("  None found in /Applications, ~/Applications, ~/Downloads, or ~/Desktop.")
+            } else {
+                for a in list {
+                    say("  \(a["name"] ?? "") — \(a["path"] ?? "")")
+                }
+            }
+            return 0
+
+        case "clear":
+            guard options.positional.count >= 2 else {
+                throw Failure(2, "Missing .app path for `gatekeeper clear`.", "housekeeper gatekeeper clear /Applications/SomeApp.app")
+            }
+            let url = URL(fileURLWithPath: (options.positional[1] as NSString).expandingTildeInPath).standardizedFileURL
+            await AppRepairEngine.shared.clearDownloadFlag(url: url)
+            guard let outcome = AppRepairEngine.shared.latestOutcome else { return 1 }
+            if options.json {
+                printJSON([
+                    "appName": outcome.appName,
+                    "path": outcome.url.path,
+                    "succeeded": outcome.succeeded,
+                    "message": outcome.message
+                ])
+            } else {
+                say(outcome.message)
+            }
+            return outcome.succeeded ? 0 : 1
+
+        default:
+            throw Failure(2, "Unknown gatekeeper subcommand \"\(sub)\".", "housekeeper gatekeeper [list|clear <app-path>] [--json]")
+        }
+    }
+
+    private static func diagnosticsPayload(target: String) async -> [String: Any] {
+        let kinds: [HousekeeperDiagnostics.ProbeKind]
+        switch target {
+        case "universal-control", "uc": kinds = [.universalControl]
+        case "sleep", "thermal":        kinds = [.sleepAndThermal]
+        case "memory", "ram", "ai":     kinds = [.memoryAndAI]
+        case "audio", "coreaudio":      kinds = [.audioCrackle]
+        case "fda", "permissions":      kinds = [.fullDiskAccess]
+        default:                        kinds = HousekeeperDiagnostics.ProbeKind.allCases
+        }
+        let reports = await Task.detached(priority: .userInitiated) {
+            kinds.map { HousekeeperDiagnostics.runProbe($0) }
+        }.value
+        return [
+            "probes": reports.map { [
+                "kind": $0.kind.rawValue,
+                "findings": $0.findings
+            ] }
+        ]
+    }
+
+    private static func diagnose(_ arguments: [String]) async -> Int32 {
+        let options = Options(arguments)
+        let target = options.positional.first?.lowercased() ?? "all"
+        let payload = await diagnosticsPayload(target: target)
+        if options.json {
+            printJSON(payload)
+            return 0
+        }
+        Section.head("Diagnostics (\(target))")
+        if let probes = payload["probes"] as? [[String: Any]] {
+            for p in probes {
+                say("  [\(p["kind"] ?? "")]")
+                for line in (p["findings"] as? [String] ?? []) {
+                    say("    - \(line)")
+                }
+            }
+        }
+        return 0
+    }
+
+    private static func dns(_ arguments: [String]) async -> Int32 {
+        let options = Options(arguments)
+        let raw = await Task.detached(priority: .userInitiated) {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/sbin/scutil")
+            p.arguments = ["--dns"]
+            let pipe = Pipe()
+            p.standardOutput = pipe
+            p.standardError = Pipe()
+            try? p.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            return String(data: data, encoding: .utf8) ?? ""
+        }.value
+        let nameservers = raw.split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { $0.hasPrefix("nameserver[") }
+            .compactMap { $0.components(separatedBy: ":").last?.trimmingCharacters(in: .whitespaces) }
+        let unique = Array(NSOrderedSet(array: nameservers).compactMap { $0 as? String })
+        if options.json {
+            printJSON(["nameservers": unique])
+        } else {
+            Section.head("Active DNS Resolvers")
+            say(unique.isEmpty ? "  None reported." : "  " + unique.joined(separator: ", "))
+        }
+        return 0
+    }
+
+    private static func apps(_ arguments: [String]) -> Int32 {
+        let options = Options(arguments)
+        let fm = FileManager.default
+        let roots = ["/Applications", fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path]
+        var list: [[String: Any]] = []
+        for root in roots {
+            guard let items = try? fm.contentsOfDirectory(atPath: root) else { continue }
+            for item in items.sorted() where item.lowercased().hasSuffix(".app") {
+                let path = "\(root)/\(item)"
+                let plist = NSDictionary(contentsOfFile: "\(path)/Contents/Info.plist")
+                let bid = plist?["CFBundleIdentifier"] as? String ?? ""
+                let ver = (plist?["CFBundleShortVersionString"] as? String) ?? (plist?["CFBundleVersion"] as? String) ?? ""
+                let quarantined = getxattr(path, "com.apple.quarantine", nil, 0, 0, 0) >= 0
+                list.append([
+                    "name": (item as NSString).deletingPathExtension,
+                    "path": path,
+                    "bundleId": bid,
+                    "version": ver,
+                    "quarantined": quarantined
+                ])
+            }
+        }
+        if options.json {
+            printJSON(["count": list.count, "apps": list])
+        } else {
+            Section.head("Installed Applications (\(list.count))")
+            for a in list {
+                let name = a["name"] as? String ?? ""
+                let ver = a["version"] as? String ?? ""
+                say("  \(name)\(ver.isEmpty ? "" : " (\(ver))")")
+            }
+        }
+        return 0
     }
 
     // MARK: - Arguments

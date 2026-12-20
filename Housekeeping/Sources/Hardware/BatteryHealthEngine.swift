@@ -76,7 +76,7 @@ public final class BatteryHealthEngine: ObservableObject {
 
     // MARK: - Hardware Reading Implementation
 
-    private nonisolated static func readHardwareTelemetry(tempCelsius: Double?) -> BatteryTelemetry {
+    nonisolated static func readHardwareTelemetry(tempCelsius: Double?) -> BatteryTelemetry {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
         guard service != 0 else {
             return BatteryTelemetry.empty
