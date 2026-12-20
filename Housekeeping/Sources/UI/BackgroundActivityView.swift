@@ -26,7 +26,7 @@ struct BackgroundActivityView: View {
         var id: String { rawValue }
     }
     private enum Order: String, CaseIterable, Identifiable {
-        case memory = "Most Memory", cpu = "Most Processor Use", disk = "Largest on Disk", name = "Name"
+        case memory = "Most Memory", cpu = "Most CPU Use", disk = "Largest on Disk", name = "Name"
         var id: String { rawValue }
     }
 
@@ -319,7 +319,7 @@ struct BackgroundActivityView: View {
             .contextMenu {
                 Button("Ask the Housekeeper") {
                     HousekeeperTopic.ask(HousekeeperTopic(id: "activity-" + app.id, title: app.name, label: "Background activity", tone: .plain,
-                        facts: [app.path, "Reported RAM: " + bytes(app.memoryBytes), "Processor: \(app.cpu)%", app.advice],
+                        facts: [app.path, "Reported RAM: " + bytes(app.memoryBytes), "CPU: \(app.cpu)%", app.advice],
                         opener: "What does this app or helper do, and what would I lose by disabling it?"))
                 }
             }

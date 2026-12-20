@@ -277,6 +277,17 @@ if ("parsePipxManagedPackages" in md_diag
 else:
     fail("MediaDock failure-016 guards incomplete (check MediaDockDiagnostics, MediaDockModels, AppModel, CommandRuntime, RootView, SafetyTests)")
 
+# Muse Glimmer 1.5 standalone RAM attribution & clear CPU label (2026-12-20)
+pk_src = read("Housekeeping/Sources/MenuBar/ProcessKnowledge.swift")
+sv_src = read("Housekeeping/Sources/MenuBar/SystemVitals.swift")
+mbp_src = read("Housekeeping/Sources/MenuBar/MenuBarPanel.swift")
+if ('"muse_glimmer_batching_worker"' in pk_src
+        and "pti_resident_size" in sv_src
+        and 'case cpu = "CPU"' in mbp_src):
+    ok("Muse Glimmer 1.5 standalone RSS/RAM attribution & clear CPU tab label verified")
+else:
+    fail("Missing Muse Glimmer 1.5 standalone ProcessKnowledge/RSS fix or CPU tab label")
+
 # Release scripts compile the Swift source tree, not just Xcode's target list.
 # Catch membership drift before it reaches someone opening the Xcode project.
 if sys.platform == "darwin":

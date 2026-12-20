@@ -73,9 +73,45 @@ struct MenuBarPanel: View {
     let onExplain: (HousekeeperTopic) -> Void
     let onResize: (CGFloat) -> Void
 
+    enum MenuBarSize: String, CaseIterable, Identifiable {
+        case compact
+        case standard
+        case large
+
+        var id: String { rawValue }
+        var shortLabel: String {
+            switch self {
+            case .compact: return "S"
+            case .standard: return "M"
+            case .large: return "L"
+            }
+        }
+        var width: CGFloat {
+            switch self {
+            case .compact: return 364
+            case .standard: return 412
+            case .large: return 480
+            }
+        }
+        var title: String {
+            switch self {
+            case .compact: return "Compact (364 pt)"
+            case .standard: return "Standard (412 pt)"
+            case .large: return "Large (480 pt)"
+            }
+        }
+    }
+
+    static let menuBarSizeDefaultsKey = "housekeeper.menuBarSize"
+
     private enum ConsumerTab: String, CaseIterable {
         case ram = "Memory"
-        case cpu = "Processor"
+        case cpu = "CPU"
+    }
+
+    @AppStorage(Self.menuBarSizeDefaultsKey) private var menuBarSizeRaw: String = MenuBarSize.standard.rawValue
+    private var menuBarSize: MenuBarSize {
+        MenuBarSize(rawValue: menuBarSizeRaw) ?? .standard
     }
 
     @State private var openRoom: Room?
@@ -173,7 +209,7 @@ struct MenuBarPanel: View {
             }
             .padding(10)
         }
-        .frame(width: 412)
+        .frame(width: menuBarSize.width)
         .background(Color.clear)
         // The panel is sized dynamically from the SwiftUI content height.
         .background(
@@ -482,7 +518,7 @@ struct MenuBarPanel: View {
     }
 
     private var cpuCard: some View {
-        VitalsCard(title: "PROCESSOR") {
+        VitalsCard(title: "CPU") {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 reading(VitalsFormat.percent(snapshot.cpu))
                 Spacer(minLength: 2)
@@ -1094,6 +1130,10 @@ struct MenuBarPanel: View {
         switch room {
         case .processor:
             VStack(alignment: .leading, spacing: 10) {
+                Text("CPU = your Mac’s main processor cores (100% = 1 full core). Apple Silicon GPU / Metal AI models are counted in Memory → Wired & GPU.")
+                    .zoomSystemFont(size: 10.5, weight: .medium)
+                    .foregroundStyle(HousekeepingInk.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
                 if !snapshot.processes.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
@@ -1857,6 +1897,33 @@ struct MenuBarPanel: View {
                 .zoomSystemFont(size: 11, weight: .medium, design: .rounded)
                 .foregroundStyle(HousekeepingInk.text.opacity(0.85))
                 .focusable(false)
+
+                HStack(spacing: 2) {
+                    ForEach(MenuBarSize.allCases) { size in
+                        let selected = menuBarSize == size
+                        Button {
+                            menuBarSizeRaw = size.rawValue
+                            onResize(0)
+                        } label: {
+                            Text(size.shortLabel)
+                                .zoomSystemFont(size: 9.5, weight: .bold, design: .rounded)
+                                .foregroundStyle(selected ? .white : HousekeepingInk.secondaryText)
+                                .frame(width: 18, height: 16)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .fill(selected ? HousekeepingInk.redLifted.opacity(0.85) : Color.clear)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .focusable(false)
+                        .help("Menu bar size: \(size.title)")
+                    }
+                }
+                .padding(2)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(HousekeepingInk.text.opacity(0.08))
+                )
 
                 Spacer(minLength: 4)
 

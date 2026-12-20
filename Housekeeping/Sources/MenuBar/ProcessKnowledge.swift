@@ -203,6 +203,30 @@ public enum ProcessKnowledge {
             safetyAdvice: "Unload models in oMLX's menu bar or quit to free held RAM and GPU memory right away.",
             icon: "cpu.fill"
         ),
+        "muse_glimmer_batching_worker": Profile(
+            displayName: "Muse Glimmer 1.5",
+            category: "Artificial Intelligence",
+            summary: "Meta’s local Muse Glimmer 1.5 (30B) model running on Apple Silicon Metal / ExecuTorch (port 8010).",
+            safetyLevel: .safeToQuit,
+            safetyAdvice: "Safe to quit. Unload in Housekeeper → Local Models (or stop here) to free unified RAM immediately.",
+            icon: "sparkles"
+        ),
+        "muse-inference": Profile(
+            displayName: "Muse Glimmer 1.5",
+            category: "Artificial Intelligence",
+            summary: "Meta’s muse-inference server hosting Muse Glimmer 1.5 on port 8010 (shared with sonmac).",
+            safetyLevel: .safeToQuit,
+            safetyAdvice: "Safe to quit. Unload in Housekeeper → Local Models (or stop here) to free unified RAM immediately.",
+            icon: "sparkles"
+        ),
+        "Muse Glimmer 1.5": Profile(
+            displayName: "Muse Glimmer 1.5",
+            category: "Artificial Intelligence",
+            summary: "Meta’s local Muse Glimmer 1.5 (30B) model running on Apple Silicon Metal / ExecuTorch (port 8010).",
+            safetyLevel: .safeToQuit,
+            safetyAdvice: "Safe to quit. Unload in Housekeeper → Local Models (or stop here) to free unified RAM immediately.",
+            icon: "sparkles"
+        ),
 
         // macOS System & Windowing Services
         "WindowServer": Profile(

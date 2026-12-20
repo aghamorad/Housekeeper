@@ -757,7 +757,7 @@ final class SystemVitals: NSObject, ObservableObject {
         var sleepInhibitorCandidate: ProcessLoad?
 
         for (pid, usage) in usages {
-            totalMemory &+= usage.memory
+            var effectiveMemory = usage.memory
             // The first reading of a process only establishes a baseline. Its
             // memory is real, though, so it still counts for the holders list.
             let share: Double
@@ -773,10 +773,24 @@ final class SystemVitals: NSObject, ObservableObject {
             var name = named > 0 ? String(cString: nameBuffer) : "pid \(pid)"
             var lowerName = name.lowercased()
 
-            // Identify heavy Python/runtime AI servers clearly instead of showing opaque "python3.11".
-            if (lowerName.hasPrefix("python") || lowerName == "node") && (usage.memory >= 64 * 1_048_576 || share > 0.05) {
+            // Identify heavy Python/runtime AI servers clearly instead of showing opaque "python3.11"
+            // or rolling a child AI worker into Housekeeper's own row.
+            if lowerName.hasPrefix("muse_glimmer") {
+                name = "Muse Glimmer 1.5"
+                lowerName = "muse-inference"
+                var taskInfo = proc_taskinfo()
+                let infoSize = proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &taskInfo, Int32(MemoryLayout<proc_taskinfo>.stride))
+                if infoSize == Int32(MemoryLayout<proc_taskinfo>.stride) {
+                    // ExecuTorch/Metal keeps model weights in resident memory (RSS) while ri_phys_footprint
+                    // only counts the smaller private heap (~3.4 GB vs ~19.4 GB actual hold).
+                    effectiveMemory = max(effectiveMemory, taskInfo.pti_resident_size)
+                }
+            } else if (lowerName.hasPrefix("python") || lowerName == "node") && (usage.memory >= 64 * 1_048_576 || share > 0.05) {
                 let pathAndArgs = (ProcessKnowledge.path(for: pid) + " " + ProcessKnowledge.commandLineArgs(for: pid).prefix(4).joined(separator: " ")).lowercased()
-                if pathAndArgs.contains("omlx-server") || pathAndArgs.contains("omlx.app") || pathAndArgs.contains("/omlx/") {
+                if pathAndArgs.contains("muse-inference") || pathAndArgs.contains("muse_inference") {
+                    name = "Muse Glimmer 1.5"
+                    lowerName = "muse-inference"
+                } else if pathAndArgs.contains("omlx-server") || pathAndArgs.contains("omlx.app") || pathAndArgs.contains("/omlx/") {
                     name = "oMLX Server"
                     lowerName = "omlx-server"
                 } else if pathAndArgs.contains("hermes_cli") || pathAndArgs.contains("hermes-agent") {
@@ -787,6 +801,7 @@ final class SystemVitals: NSObject, ObservableObject {
                     lowerName = "mlx-local-ai"
                 }
             }
+            totalMemory &+= effectiveMemory
 
             let totalSecs = Double(usage.cpu) / 1_000_000_000
             let isScript = ["python", "python3", "node", "ruby", "perl", "bash", "sh", "zsh", "swift"].contains { lowerName.contains($0) }
@@ -797,7 +812,7 @@ final class SystemVitals: NSObject, ObservableObject {
                 id: pid,
                 name: name,
                 cpu: share,
-                memory: usage.memory,
+                memory: effectiveMemory,
                 totalCPUTime: totalSecs,
                 isZombieCandidate: isZombie
             )

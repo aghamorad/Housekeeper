@@ -267,7 +267,10 @@ final class StatusItemController: NSObject {
     private static let frameCount = 24
     private static let frameInterval = 1.0 / 12
     private static let markSize: CGFloat = 18
-    private static let panelWidth: CGFloat = 412
+    private static var currentPanelWidth: CGFloat {
+        let raw = UserDefaults.standard.string(forKey: MenuBarPanel.menuBarSizeDefaultsKey) ?? ""
+        return (MenuBarPanel.MenuBarSize(rawValue: raw) ?? .standard).width
+    }
 
     private var item: NSStatusItem?
     private var timer: Timer?
@@ -460,8 +463,9 @@ final class StatusItemController: NSObject {
         let panel = ensureGlassPanel()
 
         hostingController?.view.layoutSubtreeIfNeeded()
-        let fitting = hostingController?.view.fittingSize ?? NSSize(width: Self.panelWidth, height: 640)
-        let width = max(Self.panelWidth, fitting.width)
+        let targetWidth = Self.currentPanelWidth
+        let fitting = hostingController?.view.fittingSize ?? NSSize(width: targetWidth, height: 640)
+        let width = targetWidth
         let height = max(240, min(fitting.height, maxAllowedPanelHeight(for: button)))
 
         position(panel, relativeTo: button, size: NSSize(width: width, height: height))
@@ -588,7 +592,7 @@ final class StatusItemController: NSObject {
         controller.view.layer?.backgroundColor = NSColor.clear.cgColor
 
         let panel = FloatingGlassPanel(
-            contentRect: NSRect(x: 0, y: 0, width: Self.panelWidth, height: 640),
+            contentRect: NSRect(x: 0, y: 0, width: Self.currentPanelWidth, height: 640),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
