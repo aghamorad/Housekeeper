@@ -148,7 +148,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             window.orderOut(nil)
             return
         }
-        let retro = isRetro ?? (UserDefaults.standard.string(forKey: "housekeeping.theme") == AppState.Theme.classic9.rawValue)
+        let retro = false
         let inFullScreen = window.styleMask.contains(.fullScreen)
 
         window.styleMask.insert([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])

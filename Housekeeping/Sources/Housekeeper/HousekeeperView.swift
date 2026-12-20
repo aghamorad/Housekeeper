@@ -31,20 +31,34 @@ struct HousekeeperView: View {
     /// as the sheet opens, from what is on screen at that moment.
     @State private var hasGrounding = false
 
+    /// When true, renders compact responsive chrome inside the floating maroon Liquid Glass chat window.
+    var isFloating: Bool = false
+
     /// Both the reader's turn and the "reading…" row scroll to here, so the
     /// newest thing is always the thing at the bottom edge.
     private static let bottomAnchor = "housekeeper-bottom"
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            rule
+            if !isFloating {
+                header
+                rule
+            }
             transcript
             rule
             footer
         }
-        .background { HousekeepingBackdrop(style: style) }
-        .frame(minWidth: 620, idealWidth: 680, minHeight: 540, idealHeight: 660)
+        .background {
+            if !isFloating {
+                HousekeepingBackdrop(style: style)
+            }
+        }
+        .frame(
+            minWidth: isFloating ? 340 : 620,
+            idealWidth: isFloating ? 460 : 680,
+            minHeight: isFloating ? 360 : 540,
+            idealHeight: isFloating ? 580 : 660
+        )
         .onAppear {
             // A screen that is not about a scanned path hands over its own topic
             // as it opens the window, and it is taken rather than remembered: the
@@ -335,8 +349,8 @@ struct HousekeeperView: View {
             DisclosureGroup("Optional local model", isExpanded: $showModelOptions) {
                 HousekeeperModelControls(onNotNow: { showModelOptions = false })
             }
-            HStack(spacing: 12) {
-                Menu("Run a check") {
+            HStack(spacing: isFloating ? 6 : 12) {
+                Menu(isFloating ? "Checks" : "Run a check") {
                     Button("Check my Mac") { ask("Check my Mac") }
                     Button("Universal Control") { ask("Check Universal Control why my pointer won't cross") }
                     Button("Sleep & Fans") { ask("Check sleep blockers and fan thermal state") }
@@ -346,8 +360,10 @@ struct HousekeeperView: View {
                     Button("Permissions") { ask("Check Housekeeper permissions") }
                     Button("Storage") { ask("Where did my disk space go?") }
                     Button("Startup and background apps") { ask("Review unnecessary background activity on this Mac.") }
-                }.disabled(housekeeper.isAnswering)
-                Menu("Open a tool") {
+                }
+                .disabled(housekeeper.isAnswering)
+                .fixedSize(horizontal: true, vertical: false)
+                Menu(isFloating ? "Tools" : "Open a tool") {
                     Button("Background Activity") { appState.screen = .backgroundActivity }
                     Button("Disk Browser") { appState.screen = .diskBrowser }
                     Button("Clean Up") { appState.screen = .clean }
@@ -356,9 +372,11 @@ struct HousekeeperView: View {
                     Button("Two Folders") { appState.screen = .reconcile }
                     Button("Quarantine") { appState.screen = .quarantine }
                 }
-                Spacer()
-                ThemeButton(title: "New conversation", isEnabled: !housekeeper.isAnswering) { housekeeper.clear() }
-            }.controlSize(.large)
+                .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 4)
+                ThemeButton(title: isFloating ? "New" : "New conversation", isEnabled: !housekeeper.isAnswering) { housekeeper.clear() }
+                    .fixedSize(horizontal: true, vertical: false)
+            }.controlSize(isFloating ? .small : .large)
             if !housekeeper.canChat {
                 Text("Checks work offline. For open-ended questions, choose a local model above.")
                     .font(style.smallFont)

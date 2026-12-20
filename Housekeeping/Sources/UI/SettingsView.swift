@@ -22,23 +22,11 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section("Appearance") {
-                Picker("Theme", selection: Binding(
-                    get: { appState.currentTheme },
-                    set: { appState.setTheme($0) }
-                )) {
-                    ForEach(AppState.Theme.allCases) { theme in
-                        Text(theme.displayName).tag(theme)
-                    }
-                }
-                .pickerStyle(.segmented)
-
-                if !style.isRetro {
-                    Picker("Appearance", selection: $appearance) {
-                        Text("System").tag("system")
-                        Text("Light").tag("light")
-                        Text("Dark").tag("dark")
-                    }.pickerStyle(.segmented)
-                }
+                Picker("Appearance", selection: $appearance) {
+                    Text("System").tag("system")
+                    Text("Light").tag("light")
+                    Text("Dark").tag("dark")
+                }.pickerStyle(.segmented)
 
                 Text(themeDescription)
                     .font(.callout)
@@ -123,6 +111,17 @@ struct SettingsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+
+                HStack(spacing: 10) {
+                    Text("Glass Opacity")
+                        .font(.callout)
+                        .foregroundStyle(style.secondaryText)
+                    Slider(value: $menuBarPrefs.cardOpacity, in: 0.25...0.96)
+                    Text("\(Int((menuBarPrefs.cardOpacity * 100).rounded()))%")
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(style.secondaryText)
+                        .frame(width: 40, alignment: .trailing)
+                }
 
                 HStack(spacing: 8) {
                     Text("Presets")
@@ -532,11 +531,6 @@ struct SettingsView: View {
     }
 
     private var themeDescription: String {
-        switch appState.currentTheme {
-        case .classic9:
-            return "Platinum uses compact system type, beveled controls, gray panels, and a striped title bar. The same tools stay visible in a toolbar across the top of the window."
-        case .liquidGlass:
-            return "Modern keeps the burgundy palette with a grouped sidebar, readable tables, and restrained controls. Follow your Mac’s appearance or choose Light or Dark here."
-        }
+        "Follow your Mac’s appearance or choose Light or Dark here. Housekeeper uses the burgundy Liquid Glass theme with a grouped sidebar and readable tables."
     }
 }

@@ -80,11 +80,28 @@ enum MenuBarPreset: String, CaseIterable, Identifiable {
 final class MenuBarPreferences: ObservableObject {
     static let shared = MenuBarPreferences()
     static let visibleBoxesKey = "housekeeper.menuBarVisibleBoxes"
+    static let cardOpacityKey = "housekeeper.menuBarOpacity"
 
     @Published private(set) var visibleBoxes: Set<MenuBarBox>
+    @Published var cardOpacity: Double {
+        didSet {
+            let clamped = min(max(cardOpacity, 0.25), 0.96)
+            if clamped != cardOpacity {
+                cardOpacity = clamped
+                return
+            }
+            UserDefaults.standard.set(clamped, forKey: Self.cardOpacityKey)
+        }
+    }
 
     private init() {
         self.visibleBoxes = Self.loadVisibleBoxes(from: .standard)
+        if UserDefaults.standard.object(forKey: Self.cardOpacityKey) == nil {
+            self.cardOpacity = 0.42
+        } else {
+            let saved = UserDefaults.standard.double(forKey: Self.cardOpacityKey)
+            self.cardOpacity = min(max(saved, 0.25), 0.96)
+        }
     }
 
     static func loadVisibleBoxes(from defaults: UserDefaults) -> Set<MenuBarBox> {

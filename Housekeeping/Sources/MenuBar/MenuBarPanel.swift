@@ -88,16 +88,16 @@ struct MenuBarPanel: View {
         }
         var width: CGFloat {
             switch self {
-            case .compact: return 296
-            case .standard: return 416
-            case .large: return 560
+            case .compact: return 340
+            case .standard: return 432
+            case .large: return 580
             }
         }
         var title: String {
             switch self {
-            case .compact: return "Small (296 pt)"
-            case .standard: return "Medium (416 pt)"
-            case .large: return "Large (560 pt)"
+            case .compact: return "Small (340 pt)"
+            case .standard: return "Medium (432 pt)"
+            case .large: return "Large (580 pt)"
             }
         }
         var sectionSpacing: CGFloat {
@@ -195,7 +195,7 @@ struct MenuBarPanel: View {
                 }
                 .background(
                     RoundedRectangle(cornerRadius: 26, style: .continuous)
-                        .fill(HousekeepingInk.surface.opacity(0.42))
+                        .fill(HousekeepingInk.surface.opacity(menuBarPrefs.cardOpacity))
                 )
                 .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
                 .liquidGlassChrome(
@@ -262,6 +262,7 @@ struct MenuBarPanel: View {
                             }
                         }
                     }
+                    .padding(.bottom, 4)
                 }
                 .layoutPriority(0)
 
@@ -465,7 +466,7 @@ struct MenuBarPanel: View {
             parts.append(vitals.machineName)
         }
         parts.append(VitalsFormat.gigabytes(ProcessInfo.processInfo.physicalMemory) + " RAM")
-        if !vitals.osVersion.isEmpty {
+        if menuBarSize != .compact, !vitals.osVersion.isEmpty {
             parts.append(vitals.osVersion)
         }
         return parts.joined(separator: " · ")
@@ -525,6 +526,7 @@ struct MenuBarPanel: View {
                 }
                 .buttonStyle(.plain)
                 .focusable(false)
+                .frame(maxWidth: .infinity, alignment: .center)
 
                 if showAdvancedSensors {
                     LazyVGrid(
@@ -789,6 +791,8 @@ struct MenuBarPanel: View {
                         .padding(.horizontal, 9)
                         .padding(.vertical, 3.5)
                         .background(HousekeepingInk.redLifted.opacity(0.14), in: Capsule())
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                     }
                     .buttonStyle(.plain)
                     .focusable(false)
@@ -797,13 +801,16 @@ struct MenuBarPanel: View {
 
                 HStack(spacing: 2) {
                     ForEach(ConsumerTab.allCases, id: \.self) { tab in
+                        let tabLabel = (menuBarSize == .compact && tab == .ram) ? "RAM" : tab.rawValue
                         Button {
                             selectedConsumerTab = tab
                         } label: {
-                            Text(tab.rawValue)
+                            Text(tabLabel)
                                 .zoomSystemFont(size: 10.5, weight: selectedConsumerTab == tab ? .semibold : .medium, design: .rounded)
                                 .foregroundStyle(selectedConsumerTab == tab ? HousekeepingInk.text : HousekeepingInk.secondaryText.opacity(0.8))
-                                .padding(.horizontal, 9)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, menuBarSize == .compact ? 7 : 9)
                                 .padding(.vertical, 3.5)
                                 .background(
                                     selectedConsumerTab == tab
@@ -815,6 +822,7 @@ struct MenuBarPanel: View {
                         .focusable(false)
                     }
                 }
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(2)
                 .background(Color.white.opacity(0.04), in: Capsule())
             }
@@ -845,7 +853,7 @@ struct MenuBarPanel: View {
         .padding(14)
         .background(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(HousekeepingInk.surface.opacity(0.42))
+                .fill(HousekeepingInk.surface.opacity(menuBarPrefs.cardOpacity))
         )
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .liquidGlassChrome(
@@ -948,7 +956,7 @@ struct MenuBarPanel: View {
         .padding(14)
         .background(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(HousekeepingInk.surface.opacity(0.42))
+                .fill(HousekeepingInk.surface.opacity(menuBarPrefs.cardOpacity))
         )
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .liquidGlassChrome(
@@ -1022,7 +1030,7 @@ struct MenuBarPanel: View {
         .padding(14)
         .background(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(HousekeepingInk.surface.opacity(0.42))
+                .fill(HousekeepingInk.surface.opacity(menuBarPrefs.cardOpacity))
         )
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .liquidGlassChrome(
@@ -2152,8 +2160,8 @@ struct MenuBarPanel: View {
                 }
             }
 
-            HStack(spacing: 8) {
-                Toggle("Open at login", isOn: Binding(
+            HStack(spacing: menuBarSize == .compact ? 5 : 8) {
+                Toggle(menuBarSize == .compact ? "Login" : "Open at login", isOn: Binding(
                     get: { loginItem.enabled },
                     set: { loginItem.setEnabled($0) }
                 ))
@@ -2161,6 +2169,8 @@ struct MenuBarPanel: View {
                 .controlSize(.mini)
                 .zoomSystemFont(size: 11, weight: .medium, design: .rounded)
                 .foregroundStyle(HousekeepingInk.text.opacity(0.85))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .focusable(false)
 
                 HStack(spacing: 2) {
@@ -2189,8 +2199,9 @@ struct MenuBarPanel: View {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(HousekeepingInk.text.opacity(0.08))
                 )
+                .fixedSize(horizontal: true, vertical: false)
 
-                Spacer(minLength: 4)
+                Spacer(minLength: 2)
 
                 Button {
                     leaving(onUpdates)()
@@ -2198,10 +2209,14 @@ struct MenuBarPanel: View {
                     HStack(spacing: 3) {
                         Image(systemName: "arrow.triangle.2.circlepath")
                             .zoomSystemFont(size: 9.5)
-                        Text("Updates")
-                            .zoomSystemFont(size: 11, weight: .medium, design: .rounded)
+                        if menuBarSize != .compact {
+                            Text("Updates")
+                                .zoomSystemFont(size: 11, weight: .medium, design: .rounded)
+                                .lineLimit(1)
+                        }
                     }
                     .foregroundStyle(HousekeepingInk.text.opacity(0.88))
+                    .fixedSize(horizontal: true, vertical: false)
                 }
                 .buttonStyle(.plain)
                 .focusable(false)
@@ -2213,6 +2228,8 @@ struct MenuBarPanel: View {
                 Button("Quit") { onQuit() }
                     .buttonStyle(.plain)
                     .zoomSystemFont(size: 11, weight: .semibold, design: .rounded)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(HousekeepingInk.redLifted)
                     .focusable(false)
                     .help("Quit Housekeeping. The octopus leaves the menu bar.")
@@ -2311,6 +2328,7 @@ private struct PanelHeightKey: PreferenceKey {
 // MARK: - Cards
 
 struct VitalsCard<Content: View>: View {
+    @ObservedObject private var menuBarPrefs = MenuBarPreferences.shared
     let title: String
     let padding: CGFloat
     let minHeight: CGFloat
@@ -2351,7 +2369,7 @@ struct VitalsCard<Content: View>: View {
         .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
         .background(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(HousekeepingInk.surface.opacity(0.42))
+                .fill(HousekeepingInk.surface.opacity(menuBarPrefs.cardOpacity))
         )
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .liquidGlassChrome(

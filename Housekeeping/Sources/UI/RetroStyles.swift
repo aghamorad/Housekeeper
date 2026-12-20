@@ -287,7 +287,7 @@ struct RetroProgressView: View {
 struct UIStyle {
     let theme: AppState.Theme
 
-    var isRetro: Bool { theme == .classic9 }
+    var isRetro: Bool { false }
 
     let text: Color
     let secondaryText: Color
@@ -315,28 +315,6 @@ struct UIStyle {
     static func resolve(_ theme: AppState.Theme, textScale: CGFloat = 1) -> UIStyle {
         let s = max(0.5, textScale)
         switch theme {
-        case .classic9:
-            return UIStyle(
-                theme: theme,
-                text: RetroColors.darkText,
-                secondaryText: RetroColors.secondaryText,
-                accent: RetroColors.selectedItem,
-                accentLifted: RetroColors.selectedItem,
-                accentShaded: RetroColors.selectedItem,
-                border: RetroColors.insetBorder,
-                rowSelection: RetroColors.selectionOverlay,
-                rowBackground: RetroColors.panelBackground,
-                windowBackground: RetroColors.windowBackground,
-                groupingBackground: RetroColors.panelBackground,
-                positive: Color(red: 22/255, green: 108/255, blue: 54/255),
-                caution: RetroColors.warningText,
-                negative: RetroColors.criticalText,
-                titleFont: Font.system(size: 22 * s, weight: .bold),
-                bodyFont: Font.system(size: 13 * s),
-                smallFont: Font.system(size: 12 * s),
-                labelFont: Font.system(size: 12 * s).bold(),
-                pathFont: Font.system(size: 11 * s, weight: .regular, design: .monospaced)
-            )
         case .liquidGlass:
             return UIStyle(
                 theme: theme,

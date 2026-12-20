@@ -1105,23 +1105,16 @@ final class AppState: ObservableObject {
 
 extension AppState {
     enum Theme: String, CaseIterable, Identifiable {
-        case classic9 = "Mac OS 9"
         case liquidGlass = "Liquid Glass"
 
         var id: String { rawValue }
 
         var displayName: String {
-            switch self {
-            case .classic9: return "Mac OS 9 / Platinum"
-            case .liquidGlass: return "Modern"
-            }
+            "Modern"
         }
 
         var shortName: String {
-            switch self {
-            case .classic9: return "Classic 9"
-            case .liquidGlass: return "Modern"
-            }
+            "Modern"
         }
     }
 }
