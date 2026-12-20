@@ -551,7 +551,7 @@ struct RoutesView: View {
     }
 
     private var detectedClientGrid: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 3) {
             ForEach(ProviderKind.allCases) { kind in
                 let st = model.providerStatuses[kind]
                 let isSelected = model.providerKind == kind
@@ -559,68 +559,40 @@ struct RoutesView: View {
                 let modeColor: Color = isSafeDirect ? style.positive : style.caution
                 let dotColor: Color = {
                     guard let st else { return style.secondaryText.opacity(0.4) }
-                    if st.tunnel == .connected { return style.positive }
-                    if st.isDrivable { return modeColor }
-                    if st.installed { return style.caution }
-                    return style.secondaryText.opacity(0.4)
-                }()
-                let subtitle: String = {
-                    guard let st else { return "Checking…" }
-                    if !st.installed { return "Missing" }
-                    if isSafeDirect { return "Safe · Direct" }
-                    if st.tunnel == .connected { return "Active" }
-                    if st.loggedIn { return "Live Tunnel" }
-                    if st.detail.lowercased().contains("signing in") { return "Signing in" }
-                    return "Sign in"
+                    if !st.installed { return style.secondaryText.opacity(0.35) }
+                    return modeColor
                 }()
 
                 Button {
                     guard !model.engine.isRunning else { return }
                     model.providerKind = kind
                 } label: {
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 5) {
-                            Circle()
-                                .fill(dotColor)
-                                .frame(width: 7, height: 7)
-                            Text(kind.displayName)
-                                .zoomSystemFont(size: 11.5, weight: isSelected ? .bold : .semibold)
-                                .foregroundColor(style.text)
-                                .lineLimit(1)
-                        }
-                        HStack(spacing: 4) {
-                            Text(subtitle)
-                                .zoomSystemFont(size: 9.5, weight: .semibold)
-                                .foregroundColor(st?.installed == true ? modeColor : style.secondaryText)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill((st?.installed == true ? modeColor : style.secondaryText).opacity(0.14)))
-                                .lineLimit(1)
-                            if let ver = st?.appVersion, !ver.isEmpty {
-                                Text("v\(ver)")
-                                    .zoomSystemFont(size: 9.5, design: .monospaced)
-                                    .foregroundColor(style.secondaryText.opacity(0.85))
-                                    .lineLimit(1)
-                            }
-                        }
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(dotColor)
+                            .frame(width: 6, height: 6)
+                        Text(kind.displayName)
+                            .zoomSystemFont(size: 11.5, weight: isSelected ? .semibold : .medium)
+                            .foregroundColor(isSelected ? style.text : style.secondaryText)
+                            .lineLimit(1)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 9)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: 30)
                     .background(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(isSelected ? modeColor.opacity(0.12) : style.groupingBackground.opacity(0.65))
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(isSelected ? style.rowSelection : Color.clear)
                     )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(isSelected ? modeColor.opacity(0.75) : style.border, lineWidth: isSelected ? 1.2 : 0.6)
-                    )
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(model.engine.isRunning)
                 .help(st?.detail ?? kind.displayName)
             }
         }
+        .padding(3)
+        .background(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(style.groupingBackground.opacity(0.75))
+        )
     }
 
     @ViewBuilder
@@ -666,13 +638,13 @@ struct RoutesView: View {
             }
 
             HStack(spacing: 6) {
-                routePresetChip("Nearby", tint: routeTeal, help: "Fast starting set: Turkey, UAE, Germany, Armenia, Georgia.") {
+                routePresetChip("Nearby", icon: "location.fill", tint: style.positive, help: "Fast starting set: Turkey, UAE, Germany, Armenia, Georgia.") {
                     pick(simpleNearby)
                 }
-                routePresetChip("Europe & US", tint: routeBlue, help: "Major European and North American hubs.") {
+                routePresetChip("Europe & US", icon: "globe.europe.africa.fill", tint: routeBlue, help: "Major European and North American hubs.") {
                     pick(simplePopular)
                 }
-                routePresetChip("Clear", tint: style.negative, enabled: !model.simpleCountries.isEmpty, help: "Clear picked countries.") {
+                routePresetChip("Clear", icon: "xmark", tint: style.negative, enabled: !model.simpleCountries.isEmpty, help: "Clear picked countries.") {
                     model.simpleCountries.removeAll()
                 }
             }
@@ -846,12 +818,50 @@ struct RoutesView: View {
         }
     }
 
-    // Semantic colors aligned with standalone RouteSweep.
+    // Semantic colors & protocol visuals aligned with standalone RouteSweep.
     private var routeTeal: Color { Color(red: 0.12, green: 0.72, blue: 0.64) }
-    private var routeBlue: Color { Color(red: 0.20, green: 0.50, blue: 0.88) }
+    private var routeBlue: Color { Color(red: 0.24, green: 0.66, blue: 0.94) }
+    private var routeViolet: Color { Color(red: 0.56, green: 0.49, blue: 0.98) }
+    private var routeOrange: Color { Color(red: 0.95, green: 0.52, blue: 0.20) }
+
+    private func routeProtocolVisual(id: String, title: String) -> (icon: String, tint: Color, shortLabel: String) {
+        let key = id.lowercased()
+        let lowerTitle = title.lowercased()
+        if key == "dausos" || lowerTitle.contains("dausos") {
+            return ("sparkles", routeTeal, "Dausos")
+        }
+        if key.contains("wireguard") || lowerTitle.contains("wireguard") || key.contains("lightway") {
+            return ("bolt.fill", routeBlue, lowerTitle.contains("lightway") ? "Lightway" : "WireGuard")
+        }
+        if key.contains("tcp") || key.contains("stealth") || key.contains("wstunnel") || lowerTitle.contains("tcp") {
+            let label = key == "openvpntcp" ? "TCP" : (title.components(separatedBy: " (").first ?? title)
+            return ("lock.shield.fill", routeViolet, label)
+        }
+        if key.contains("udp") || key.contains("ike") || lowerTitle.contains("udp") {
+            let label = key == "openvpnudp" ? "UDP" : (title.components(separatedBy: " (").first ?? title)
+            return ("wind", routeOrange, label)
+        }
+        return ("network", routeBlue, title.components(separatedBy: " (").first ?? title)
+    }
+
+    private func routeIconBadge(_ systemImage: String, tint: Color, size: CGFloat = 30) -> some View {
+        RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+            .fill(tint.opacity(0.16))
+            .overlay(
+                RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                    .strokeBorder(tint.opacity(0.28), lineWidth: 0.6)
+            )
+            .frame(width: size, height: size)
+            .overlay(
+                Image(systemName: systemImage)
+                    .zoomSystemFont(size: size * 0.46, weight: .semibold)
+                    .foregroundColor(tint)
+            )
+    }
 
     private func routePresetChip(
         _ title: String,
+        icon: String? = nil,
         tint: Color,
         enabled: Bool = true,
         active: Bool = false,
@@ -859,21 +869,22 @@ struct RoutesView: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            Text(title)
-                .zoomSystemFont(size: 11.5, weight: .semibold)
-                .foregroundColor(!enabled ? style.secondaryText.opacity(0.5) : (active ? .white : tint))
-                .frame(maxWidth: .infinity, minHeight: 32)
-                .background(
-                    Capsule().fill(
-                        active ? tint : tint.opacity(enabled ? 0.13 : 0.05)
-                    )
+            HStack(spacing: 4) {
+                if let icon {
+                    Image(systemName: icon)
+                        .zoomSystemFont(size: 10, weight: .semibold)
+                }
+                Text(title)
+                    .zoomSystemFont(size: 11, weight: .semibold)
+                    .lineLimit(1)
+            }
+            .foregroundColor(!enabled ? style.secondaryText.opacity(0.5) : (active ? .white : tint))
+            .frame(maxWidth: .infinity, minHeight: 30)
+            .background(
+                Capsule().fill(
+                    active ? tint : tint.opacity(enabled ? 0.12 : 0.05)
                 )
-                .overlay(
-                    Capsule().strokeBorder(
-                        tint.opacity(enabled ? (active ? 0.9 : 0.35) : 0.12),
-                        lineWidth: 0.75
-                    )
-                )
+            )
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -936,6 +947,44 @@ struct RoutesView: View {
 
     private var serversSection: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if !model.protocols.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "shield.lefthalf.filled")
+                            .zoomSystemFont(size: 10.5, weight: .semibold)
+                            .foregroundColor(routeTeal)
+                        Text("Protocol")
+                            .zoomSystemFont(size: 11, weight: .semibold)
+                            .foregroundColor(style.secondaryText)
+                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 5) {
+                            ForEach(model.protocols) { option in
+                                let on = model.selectedProtocols.contains(option.id)
+                                let vis = routeProtocolVisual(id: option.id, title: option.title)
+                                Button {
+                                    toggleProtocol(option.id)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: vis.icon)
+                                            .zoomSystemFont(size: 10, weight: .semibold)
+                                            .foregroundColor(on ? .white : vis.tint)
+                                        Text(vis.shortLabel)
+                                            .zoomSystemFont(size: 11, weight: on ? .semibold : .medium)
+                                            .foregroundColor(on ? .white : style.text)
+                                    }
+                                    .padding(.horizontal, 9)
+                                    .frame(height: 27)
+                                    .background(Capsule().fill(on ? vis.tint : vis.tint.opacity(0.12)))
+                                }
+                                .buttonStyle(.plain)
+                                .help("\(option.title) — \(option.note)")
+                            }
+                        }
+                    }
+                }
+            }
+
             VStack(alignment: .leading, spacing: 8) {
                 Picker("", selection: $model.granularity) {
                     ForEach(Granularity.allCases) { g in
@@ -978,23 +1027,23 @@ struct RoutesView: View {
 
                 searchField
 
-                // Single calm row of color-coded selection pills.
+                // Single calm row of color-coded selection pills with icons.
                 HStack(spacing: 6) {
-                    routePresetChip("All", tint: routeTeal, enabled: !model.rows.isEmpty,
+                    routePresetChip("All", icon: "checkmark.circle", tint: routeTeal, enabled: !model.rows.isEmpty,
                                     help: "Tick every location currently shown in the list.") {
                         model.selectAllVisible()
                     }
-                    routePresetChip("1 / Country", tint: routeBlue, enabled: !model.rows.isEmpty,
+                    routePresetChip("1 / Country", icon: "flag", tint: routeBlue, enabled: !model.rows.isEmpty,
                                     help: "Tick one representative server for each visible country.") {
                         model.selectOnePerVisibleCountry()
                     }
-                    routePresetChip("Picked", tint: style.accent,
+                    routePresetChip("Picked", icon: "line.3.horizontal.decrease.circle", tint: routeViolet,
                                     enabled: !model.selectedKeys.isEmpty || showSelectedOnly,
                                     active: showSelectedOnly,
                                     help: "Show only the locations you have ticked.") {
                         showSelectedOnly.toggle()
                     }
-                    routePresetChip("Clear", tint: style.negative, enabled: !model.selectedKeys.isEmpty,
+                    routePresetChip("Clear", icon: "xmark", tint: style.negative, enabled: !model.selectedKeys.isEmpty,
                                     help: "Untick every selected location.") {
                         model.clearSelection()
                         showSelectedOnly = false
@@ -1343,20 +1392,131 @@ struct RoutesView: View {
     }
 
     private var nothingYetCard: some View {
-        ThemePanel(padding: 14) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Nothing tried yet")
-                    .font(style.labelFont)
-                    .foregroundColor(style.text)
-                ExplainRow(icon: "1.circle", text: "Choose the countries where the traffic should come out.")
-                ExplainRow(icon: "2.circle", text: "Choose how hard it should look — quick, thorough, or careful.")
-                ExplainRow(icon: "3.circle", text: "Press the button. The connection will drop and come back while it works.")
-                Text("Results appear here, best first, once the run is done.")
-                    .font(style.smallFont)
-                    .foregroundColor(style.secondaryText)
+        quickStartStageCard
+    }
+
+    private var quickStartStageCard: some View {
+        let isSafeDirect = !model.providerManagesSystemTunnel
+        let canLaunchDirectly = isSafeDirect || model.activeConnectedVPN == nil
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                routeIconBadge(
+                    isSafeDirect ? "checkmark.shield.fill" : "bolt.horizontal.fill",
+                    tint: isSafeDirect ? style.positive : style.caution,
+                    size: 36
+                )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Ready to find your fastest route")
+                        .zoomSystemFont(size: 15, weight: .bold)
+                        .foregroundColor(style.text)
+                    Text(isSafeDirect
+                         ? "Launch a 1-click check below or pick servers on the left — your active VPN stays on."
+                         : "Pick a quick preset below or choose servers on the left, then press Start.")
+                        .font(style.smallFont)
+                        .foregroundColor(style.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(spacing: 8) {
+                quickStartRow(
+                    title: "Sweep Nearby Countries",
+                    subtitle: "Turkey, UAE, Armenia, Georgia, Qatar",
+                    icon: "location.fill",
+                    tint: style.positive,
+                    badge: canLaunchDirectly ? "1-Click Run" : "Pick 5"
+                ) {
+                    model.applyQuickStart(countries: ["Turkey", "United Arab Emirates", "Armenia", "Georgia", "Qatar"])
+                    if canLaunchDirectly && canRun { model.startTest() }
+                }
+
+                quickStartRow(
+                    title: "Sweep Major Europe Hubs",
+                    subtitle: "Germany, Netherlands, France, UK, Sweden",
+                    icon: "globe.europe.africa.fill",
+                    tint: routeBlue,
+                    badge: canLaunchDirectly ? "1-Click Run" : "Pick 5"
+                ) {
+                    model.applyQuickStart(countries: ["Germany", "Netherlands", "France", "United Kingdom", "Sweden"])
+                    if canLaunchDirectly && canRun { model.startTest() }
+                }
+
+                if model.providerKind == .surfshark {
+                    quickStartRow(
+                        title: "Quick Dausos Post-Quantum Check",
+                        subtitle: "Dausos TLS 443 · Turkey, Germany, Netherlands",
+                        icon: "sparkles",
+                        tint: routeTeal,
+                        badge: "~6s"
+                    ) {
+                        model.applyQuickStart(
+                            countries: ["Turkey", "Germany", "Netherlands"],
+                            preferProtocolIDs: ["dausos"]
+                        )
+                        if canRun { model.startTest() }
+                    }
+                } else {
+                    quickStartRow(
+                        title: "Quick 3-Country Test",
+                        subtitle: "Fast starter check on Turkey, Germany & Netherlands",
+                        icon: "bolt.fill",
+                        tint: routeViolet,
+                        badge: canLaunchDirectly ? "1-Click Run" : "Pick 3"
+                    ) {
+                        model.applyQuickStart(countries: ["Turkey", "Germany", "Netherlands"])
+                        if canLaunchDirectly && canRun { model.startTest() }
+                    }
+                }
+            }
         }
+        .padding(18)
+        .frame(maxWidth: 540, alignment: .leading)
+    }
+
+    private func quickStartRow(
+        title: String,
+        subtitle: String,
+        icon: String,
+        tint: Color,
+        badge: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                routeIconBadge(icon, tint: tint, size: 32)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .zoomSystemFont(size: 12.5, weight: .semibold)
+                        .foregroundColor(style.text)
+                    Text(subtitle)
+                        .zoomSystemFont(size: 11)
+                        .foregroundColor(style.secondaryText)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Text(badge)
+                    .zoomSystemFont(size: 10.5, weight: .semibold)
+                    .foregroundColor(tint)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(tint.opacity(0.14)))
+                Image(systemName: "play.fill")
+                    .zoomSystemFont(size: 10, weight: .bold)
+                    .foregroundColor(tint)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(style.groupingBackground.opacity(0.75))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(tint.opacity(0.24), lineWidth: 0.7)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func winnerCard(_ best: RouteResult) -> some View {
@@ -1423,17 +1583,9 @@ struct RoutesView: View {
     @ViewBuilder
     private var advancedResults: some View {
         if model.engine.results.isEmpty && !model.engine.isRunning {
-            VStack(spacing: 8) {
+            VStack {
                 Spacer()
-                Text("Nothing tested yet")
-                    .font(style.bodyFont)
-                    .foregroundColor(style.text)
-                Text("Pick the servers, protocols and ports on the left, then run the test. Results land here, best first.")
-                    .font(style.smallFont)
-                    .foregroundColor(style.secondaryText)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 420)
+                quickStartStageCard
                 Spacer()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
