@@ -44,6 +44,10 @@ struct RootView: View {
                 TitleBar(onBack: onBack)
                 Rectangle().fill(skin.darkEdge).frame(height: 1)
                 sectionContent
+                if let diagnosis = model.lastDiagnosis {
+                    Rectangle().fill(skin.darkEdge).frame(height: 1)
+                    RecoveryBanner(diagnosis: diagnosis)
+                }
                 Rectangle().fill(skin.darkEdge).frame(height: 1)
                 ActivityConsole()
                     .frame(height: 224)
@@ -56,6 +60,10 @@ struct RootView: View {
             modernHeader
             Divider()
             sectionContent
+            if let diagnosis = model.lastDiagnosis {
+                Divider()
+                RecoveryBanner(diagnosis: diagnosis)
+            }
             Divider()
             ActivityConsole()
                 .frame(height: 200)
@@ -117,6 +125,68 @@ struct RootView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+    }
+}
+
+private struct RecoveryBanner: View {
+    let diagnosis: MediaDockErrorDiagnosis
+    @Environment(\.mediaDockSkin) private var skin
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 8) {
+                StatusLight(color: accentColor)
+                Text(diagnosis.category.badge)
+                    .zoomSystemFont(size: 9, weight: .bold, design: .monospaced)
+                    .foregroundStyle(accentColor)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .overlay(Rectangle().stroke(accentColor.opacity(0.65), lineWidth: 1))
+                Text(diagnosis.headline)
+                    .font(skin.font(12, weight: .bold))
+                    .lineLimit(2)
+                Spacer()
+                Button("Dismiss") { model.lastDiagnosis = nil }
+                    .buttonStyle(MediaDockButtonStyle())
+            }
+
+            Text(diagnosis.explanation)
+                .font(skin.font(11))
+                .foregroundStyle(skin.ink.opacity(0.86))
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("Next step: \(diagnosis.nextStep)")
+                .font(skin.font(10.5, weight: .medium))
+                .foregroundStyle(skin.ink.opacity(0.74))
+                .fixedSize(horizontal: false, vertical: true)
+
+            if !diagnosis.actions.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(diagnosis.actions) { action in
+                        Button(action.label) {
+                            model.performRecoveryAction(action)
+                        }
+                        .buttonStyle(MediaDockButtonStyle(prominent: action.isProminent))
+                        .disabled(model.runner.isRunning)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(skin.paper)
+    }
+
+    private var accentColor: Color {
+        switch diagnosis.category {
+        case .missingTool, .youtubeSignInRequired, .browserCookiesExpired:
+            return skin.amber
+        case .browserPermissionDenied, .browserProfileMissing, .browserKeychainOrLock, .networkFailure, .appleMusicAuthFailure, .serviceDeclined, .commandFailed:
+            return skin.red
+        }
     }
 }
 
@@ -254,7 +324,7 @@ private struct TitleBar: View {
         case .download: return "One link in; a visible command out."
         case .setup: return "Detect, install, and update the tools MediaDock orchestrates."
         case .cookies: return "Account access stays in your browser or in a file you choose."
-        case .troubleshooting: return "Start with versions, then isolate account and network failures."
+        case .troubleshooting: return "Start with versions, then isolate permissions, account, and network failures."
         }
     }
 }
@@ -279,9 +349,12 @@ private struct ActivityConsole: View {
                     .buttonStyle(MediaDockButtonStyle())
                 Button("Export log") { model.exportLog() }
                     .buttonStyle(MediaDockButtonStyle())
-                Button("Clear") { model.runner.clear() }
-                    .buttonStyle(MediaDockButtonStyle())
-                    .disabled(model.runner.isRunning)
+                Button("Clear") {
+                    model.runner.clear()
+                    model.lastDiagnosis = nil
+                }
+                .buttonStyle(MediaDockButtonStyle())
+                .disabled(model.runner.isRunning)
             }
             .padding(.horizontal, 10)
             .frame(height: 38)

@@ -1978,8 +1978,164 @@ struct SafetyTests {
         )
 
         try driveHealthAndBlockedAppTests()
+        try mediaDockTests(testRoot: testRoot)
 
-        print("Housekeeping safety, scanner, classification, explanation, last-used age, running-application, quarantine, quarantine-migration, cleanup-history, left-alone-list, working-copy-guard, path-display, office-add-in-audit, two-folder-reconcile, cleaner-scope, space-lens, trash-scope, route-tunnel-state, launch-behavior, permissions-setup, drive-health, blocked-app-watcher, and self-update tests passed: \(assertionCount) assertions")
+        print("Housekeeping safety, scanner, classification, explanation, last-used age, running-application, quarantine, quarantine-migration, cleanup-history, left-alone-list, working-copy-guard, path-display, office-add-in-audit, two-folder-reconcile, cleaner-scope, space-lens, trash-scope, route-tunnel-state, launch-behavior, permissions-setup, drive-health, blocked-app-watcher, mediadock, and self-update tests passed: \(assertionCount) assertions")
+    }
+
+    private static func mediaDockTests(testRoot: URL) throws {
+        // 1. pipx list --short parsing (must detect spotdl & gamdl without leading 'package ' prefix, and skip warning lines)
+        let realPipxShort = """
+        gamdl 5.0
+           package mlx-speech has no internal pipx metadata.
+        spotdl 4.6.0
+
+        One or more packages have no internal pipx metadata.
+           pipx versions before 0.15.0.0 did not record it.
+           Uninstall and install these packages to fix them.
+        """
+        let pipxManaged = BrowserCookieProbe.parsePipxManagedPackages(realPipxShort)
+        try expect(pipxManaged.contains("gamdl") && pipxManaged.contains("spotdl"), "pipx --short parser must detect gamdl and spotdl so Update All manages them.")
+        try expect(!pipxManaged.contains("mlx-speech"), "pipx --short parser must ignore broken-metadata warning lines.")
+
+        // 2. Chromium Local State profile parsing (Default first, friendly names only, no silent profile switching)
+        let localStateJSON = """
+        {
+          "profile": {
+            "info_cache": {
+              "Default": { "name": "Personal", "gaia_name": "Should Not Be Read" },
+              "Profile 4": { "name": "Work" },
+              "Profile 2": { "name": "" }
+            }
+          }
+        }
+        """
+        let profiles = BrowserCookieProbe.parseChromiumProfiles(
+            localStateData: Data(localStateJSON.utf8),
+            availableCookieDirectories: ["Profile 4", "Default", "Profile 2"]
+        )
+        try expect(profiles.map(\.directoryName) == ["Default", "Profile 2", "Profile 4"], "Default profile must sort first, followed by remaining profiles in natural order.")
+        try expect(profiles[0].pickerLabel == "Personal (Default)", "Chromium profile label must combine friendly Local State name and folder.")
+        try expect(profiles[1].pickerLabel == "Profile 2", "Empty display name must fall back cleanly to directory name.")
+        try expect(profiles[2].pickerLabel == "Work (Profile 4)", "Named Chrome profile must display cleanly.")
+
+        // 3. yt-dlp cookie argument formatting
+        try expect(BrowserChoice.chrome.ytDlpCookieArgument(profileDirectory: "Profile 4") == "chrome:Profile 4", "Chrome with profile must emit chrome:<profile>.")
+        try expect(BrowserChoice.chrome.ytDlpCookieArgument(profileDirectory: "Default") == "chrome:Default", "Chrome Default profile must emit chrome:Default.")
+        try expect(BrowserChoice.safari.ytDlpCookieArgument(profileDirectory: "Profile 4") == "safari", "Safari does not take a Chromium profile suffix.")
+
+        // 4. Live filesystem probe on isolated temp home (ready vs notInstalled)
+        let fm = FileManager.default
+        let fakeHome = testRoot.appendingPathComponent("MediaDockFakeHome", isDirectory: true)
+        let chromeDefault = fakeHome.appendingPathComponent("Library/Application Support/Google/Chrome/Default", isDirectory: true)
+        try fm.createDirectory(at: chromeDefault, withIntermediateDirectories: true)
+        try Data("placeholder".utf8).write(to: chromeDefault.appendingPathComponent("Cookies"))
+        try Data(localStateJSON.utf8).write(to: fakeHome.appendingPathComponent("Library/Application Support/Google/Chrome/Local State"))
+
+        let chromeProbe = BrowserCookieProbe.probe(browser: .chrome, homeDirectory: fakeHome, fileManager: fm)
+        if case .ready(let b, _, let foundProfiles) = chromeProbe {
+            try expect(b == .chrome && foundProfiles.count == 1 && foundProfiles[0].directoryName == "Default", "Chrome probe must find readable Default Cookies DB in fake home.")
+        } else {
+            try expect(false, "Chrome probe should be .ready for readable fake profile, got \(chromeProbe)")
+        }
+
+        let braveProbe = BrowserCookieProbe.probe(browser: .brave, homeDirectory: fakeHome, fileManager: fm)
+        if case .notInstalled(let b, _) = braveProbe {
+            try expect(b == .brave, "Absent browser folder must report .notInstalled.")
+        } else {
+            try expect(false, "Absent Brave folder should report .notInstalled, got \(braveProbe)")
+        }
+
+        // 5. Pre-flight diagnosis: permissionDenied vs missing selected profile (never silently switch!)
+        let permPreFlight = MediaDockErrorClassifier.diagnosePreFlightBrowserIssue(
+            browser: .chrome,
+            selectedProfile: "Default",
+            access: .permissionDenied(browser: .chrome, path: "/Users/example/Library/Application Support/Google/Chrome")
+        )
+        try expect(permPreFlight?.category == .browserPermissionDenied && permPreFlight?.actions.contains(.openFullDiskAccess) == true, "Permission-denied Chrome folder must produce .browserPermissionDenied with Open Full Disk Access action.")
+
+        let missingSelectedProfile = MediaDockErrorClassifier.diagnosePreFlightBrowserIssue(
+            browser: .chrome,
+            selectedProfile: "Profile 99",
+            access: chromeProbe
+        )
+        try expect(missingSelectedProfile?.category == .browserProfileMissing, "A missing user-chosen Chrome profile must stop cleanly rather than silently switching profiles.")
+
+        // 6. Error classification across every required failure category
+        let missingToolDiag = MediaDockErrorClassifier.diagnose(
+            runLines: ["yt-dlp is not installed or is not on the app's search path."],
+            exitCode: 1,
+            source: .youtube,
+            useCookies: false,
+            browser: .chrome,
+            selectedProfile: "Default",
+            browserAccess: chromeProbe,
+            missingDependencies: [.ytDlp]
+        )
+        try expect(missingToolDiag.category == .missingTool && missingToolDiag.actions.contains(.installMissingTools), "Missing tool must classify as .missingTool with Install action.")
+
+        let chromeDeniedDiag = MediaDockErrorClassifier.diagnose(
+            runLines: [
+                "Extracting cookies from chrome",
+                "ERROR: could not find chrome cookies database in \"/Users/example/Library/Application Support/Google/Chrome\""
+            ],
+            exitCode: 1,
+            source: .youtube,
+            useCookies: true,
+            browser: .chrome,
+            selectedProfile: "Default",
+            browserAccess: .permissionDenied(browser: .chrome, path: "/Users/example/Library/Application Support/Google/Chrome"),
+            missingDependencies: []
+        )
+        try expect(chromeDeniedDiag.category == .browserPermissionDenied && chromeDeniedDiag.actions.contains(.openFullDiskAccess), "yt-dlp 'could not find chrome cookies database' under macOS EPERM must classify as .browserPermissionDenied.")
+
+        let botUnsignedDiag = MediaDockErrorClassifier.diagnose(
+            runLines: ["ERROR: [youtube] Lbg4mm7__lA: Sign in to confirm you’re not a bot. This helps protect our community. Use --cookies-from-browser or --cookies for the authentication."],
+            exitCode: 1,
+            source: .youtube,
+            useCookies: false,
+            browser: .chrome,
+            selectedProfile: "Default",
+            browserAccess: chromeProbe,
+            missingDependencies: []
+        )
+        try expect(botUnsignedDiag.category == .youtubeSignInRequired && botUnsignedDiag.actions.contains(.enableBrowserCookies), "Unsigned YouTube anti-bot error must offer Use Browser Sign-In.")
+
+        let botSignedDiag = MediaDockErrorClassifier.diagnose(
+            runLines: ["ERROR: [youtube] Lbg4mm7__lA: Sign in to confirm you’re not a bot."],
+            exitCode: 1,
+            source: .youtube,
+            useCookies: true,
+            browser: .chrome,
+            selectedProfile: "Profile 4",
+            browserAccess: chromeProbe,
+            missingDependencies: []
+        )
+        try expect(botSignedDiag.category == .youtubeSignInRequired && botSignedDiag.actions.contains(.openCookies), "Signed-in YouTube anti-bot error must point user to choose the signed-in profile.")
+
+        let rotatedDiag = MediaDockErrorClassifier.diagnose(
+            runLines: ["WARNING: [youtube] The provided YouTube account cookies are no longer valid. They have likely been rotated in the browser as a security measure."],
+            exitCode: 1,
+            source: .youtube,
+            useCookies: true,
+            browser: .safari,
+            selectedProfile: nil,
+            browserAccess: nil,
+            missingDependencies: []
+        )
+        try expect(rotatedDiag.category == .browserCookiesExpired, "Rotated Safari YouTube cookies must classify as .browserCookiesExpired.")
+
+        let netDiag = MediaDockErrorClassifier.diagnose(
+            runLines: ["ERROR: Unable to download webpage: <urlopen error [Errno 8] nodename nor servname provided, or not known>"],
+            exitCode: 1,
+            source: .youtube,
+            useCookies: false,
+            browser: .chrome,
+            selectedProfile: nil,
+            browserAccess: nil,
+            missingDependencies: []
+        )
+        try expect(netDiag.category == .networkFailure && netDiag.actions.contains(.retryDownload), "DNS/network error must classify as .networkFailure with Try Again action.")
     }
 
     private static func driveHealthAndBlockedAppTests() throws {

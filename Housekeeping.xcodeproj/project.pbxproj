@@ -110,6 +110,7 @@
 		B1000007 /* RetroTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000007; };
 		B1000008 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000008; };
 		B1000009 /* SelfCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000009; };
+		B100000C /* MediaDockDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = B200000C; };
 		B100000A /* BookbindEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B200000A; };
 		B100000B /* BookbindView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B200000B; };
 		E1000001 /* LocalModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2000001; };
@@ -296,6 +297,7 @@
 		B2000007 /* RetroTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/MediaDock/RetroTheme.swift; sourceTree = "<group>"; };
 		B2000008 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/MediaDock/RootView.swift; sourceTree = "<group>"; };
 		B2000009 /* SelfCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/MediaDock/SelfCheck.swift; sourceTree = "<group>"; };
+		B200000C /* MediaDockDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/MediaDock/MediaDockDiagnostics.swift; sourceTree = "<group>"; };
 		B200000A /* BookbindEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Bookbind/BookbindEngine.swift; sourceTree = "<group>"; };
 		B200000B /* BookbindView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Bookbind/BookbindView.swift; sourceTree = "<group>"; };
 		E2000001 /* LocalModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Models/LocalModels.swift; sourceTree = "<group>"; };
@@ -529,6 +531,7 @@
 				B2000007,
 				B2000008,
 				B2000009,
+				B200000C,
 				B200000A,
 				B200000B,
 				E2000001,
@@ -741,6 +744,7 @@
 				B1000007,
 				B1000008,
 				B1000009,
+				B100000C,
 				B100000A,
 				E1000001,
 				E1000002,

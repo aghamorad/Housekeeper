@@ -47,10 +47,22 @@ final class AppModel: ObservableObject {
         didSet { defaults.set(subtitleLanguages, forKey: Keys.subtitleLanguages) }
     }
     @Published var useYouTubeCookies: Bool {
-        didSet { defaults.set(useYouTubeCookies, forKey: Keys.useYouTubeCookies) }
+        didSet {
+            defaults.set(useYouTubeCookies, forKey: Keys.useYouTubeCookies)
+            if useYouTubeCookies { refreshBrowserAccess() }
+        }
     }
     @Published var browserChoice: BrowserChoice {
-        didSet { defaults.set(browserChoice.rawValue, forKey: Keys.browserChoice) }
+        didSet {
+            defaults.set(browserChoice.rawValue, forKey: Keys.browserChoice)
+            if oldValue != browserChoice {
+                browserProfileDirectory = ""
+                refreshBrowserAccess()
+            }
+        }
+    }
+    @Published var browserProfileDirectory: String {
+        didSet { defaults.set(browserProfileDirectory, forKey: Keys.browserProfileDirectory) }
     }
     @Published var appleCookiesPath: String {
         didSet { defaults.set(appleCookiesPath, forKey: Keys.appleCookiesPath) }
@@ -67,6 +79,8 @@ final class AppModel: ObservableObject {
 
     @Published private(set) var dependencies: [DependencyStatus] = []
     @Published private(set) var isScanning = false
+    @Published private(set) var browserAccessState: BrowserAccessState?
+    @Published var lastDiagnosis: MediaDockErrorDiagnosis?
     @Published var pendingCommands: [CommandSpec] = []
     @Published var reviewTitle = "Review commands"
     @Published var showCommandReview = false
@@ -75,6 +89,9 @@ final class AppModel: ObservableObject {
     let runner = CommandRunner()
     private let defaults: UserDefaults
     private var runnerObservation: AnyCancellable?
+    private var activeAppObservation: AnyCancellable?
+    private var activeRunSource: MediaSource?
+    private var activeRunUsedCookies = false
 
     private enum Keys {
         static let sourceChoice = "sourceChoice"
@@ -92,6 +109,7 @@ final class AppModel: ObservableObject {
         static let subtitleLanguages = "subtitleLanguages"
         static let useYouTubeCookies = "useYouTubeCookies"
         static let browserChoice = "browserChoice"
+        static let browserProfileDirectory = "browserProfileDirectory"
         static let appleCookiesPath = "appleCookiesPath"
         static let youtubeFolder = "youtubeFolder"
         static let spotifyFolder = "spotifyFolder"
@@ -116,6 +134,7 @@ final class AppModel: ObservableObject {
         subtitleLanguages = defaults.string(forKey: Keys.subtitleLanguages) ?? "en.*,en"
         useYouTubeCookies = defaults.object(forKey: Keys.useYouTubeCookies) as? Bool ?? false
         browserChoice = BrowserChoice(rawValue: defaults.string(forKey: Keys.browserChoice) ?? "") ?? .safari
+        browserProfileDirectory = defaults.string(forKey: Keys.browserProfileDirectory) ?? ""
         appleCookiesPath = defaults.string(forKey: Keys.appleCookiesPath) ?? ""
         youtubeFolder = defaults.string(forKey: Keys.youtubeFolder) ?? "\(downloads)/YouTube"
         spotifyFolder = defaults.string(forKey: Keys.spotifyFolder) ?? "\(downloads)/Spotify"
@@ -126,7 +145,18 @@ final class AppModel: ObservableObject {
         runnerObservation = runner.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
-        runner.onBatchFinished = { [weak self] _ in self?.refreshDependencies() }
+        runner.onBatchFinished = { [weak self] success in
+            guard let self else { return }
+            self.handleBatchFinished(success: success)
+        }
+
+        // Automatically re-detect tools and browser permissions when returning from
+        // Terminal setup or System Settings → Full Disk Access.
+        activeAppObservation = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in
+                guard let self, !self.runner.isRunning else { return }
+                self.refreshDependencies()
+            }
     }
 
     var effectiveSource: MediaSource? {
@@ -154,8 +184,40 @@ final class AppModel: ObservableObject {
         !runner.isRunning && effectiveSource != nil && !urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    var missingDependencies: [DependencyID] {
+        guard !dependencies.isEmpty else { return [] }
+        return DependencyID.allCases.filter { dependency($0)?.isInstalled != true }
+    }
+
+    func requiredDependencies(for source: MediaSource?) -> [DependencyID] {
+        switch source {
+        case .spotify:
+            return [.spotdl, .ffmpeg, .ytDlp]
+        case .appleMusic:
+            return [.gamdl, .ffmpeg]
+        case .youtube, .none:
+            return [.ytDlp, .ffmpeg, .deno]
+        }
+    }
+
+    func missingRequiredDependencies(for source: MediaSource?) -> [DependencyID] {
+        guard !dependencies.isEmpty else { return [] }
+        return requiredDependencies(for: source).filter { dependency($0)?.isInstalled != true }
+    }
+
+    var availableBrowserProfiles: [BrowserProfile] {
+        browserAccessState?.profiles ?? []
+    }
+
     func dependency(_ id: DependencyID) -> DependencyStatus? {
         dependencies.first(where: { $0.id == id })
+    }
+
+    func resolvedExecutablePath(for id: DependencyID) -> String? {
+        if let cached = dependency(id)?.path, FileManager.default.isExecutableFile(atPath: cached) {
+            return cached
+        }
+        return RuntimeEnvironment.locate(id.commandName)
     }
 
     func outputFolder(for source: MediaSource) -> String {
@@ -167,6 +229,7 @@ final class AppModel: ObservableObject {
     }
 
     func refreshDependencies() {
+        refreshBrowserAccess()
         guard !isScanning else { return }
         isScanning = true
         Task {
@@ -175,16 +238,72 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func refreshBrowserAccess() {
+        let choice = browserChoice
+        Task.detached(priority: .utility) {
+            let state = BrowserCookieProbe.probe(browser: choice)
+            await MainActor.run { [weak self] in
+                guard let self, self.browserChoice == choice else { return }
+                self.browserAccessState = state
+                // Auto-populate initial profile ONLY when no profile has been chosen yet.
+                // Never silently switch away from an explicit user choice if that profile disappears.
+                if case .ready(let b, _, let profiles) = state, b.supportsNamedProfiles {
+                    let current = self.browserProfileDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if current.isEmpty, let initial = profiles.first(where: { $0.directoryName == "Default" }) ?? profiles.first {
+                        self.browserProfileDirectory = initial.directoryName
+                    }
+                }
+            }
+        }
+    }
+
     func startDownload() {
+        lastDiagnosis = nil
         do {
             guard let source = effectiveSource else {
                 throw AppIssue.message("MediaDock 9 cannot identify this link. Choose YouTube, Spotify, or Apple Music explicitly.")
             }
+
+            if source == .youtube && useYouTubeCookies {
+                let liveAccess = BrowserCookieProbe.probe(browser: browserChoice)
+                browserAccessState = liveAccess
+                if case .ready(let b, _, let profiles) = liveAccess, b.supportsNamedProfiles {
+                    let current = browserProfileDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if current.isEmpty, let initial = profiles.first(where: { $0.directoryName == "Default" }) ?? profiles.first {
+                        browserProfileDirectory = initial.directoryName
+                    }
+                }
+                if let preflightIssue = MediaDockErrorClassifier.diagnosePreFlightBrowserIssue(
+                    browser: browserChoice,
+                    selectedProfile: browserChoice.supportsNamedProfiles ? browserProfileDirectory : nil,
+                    access: liveAccess
+                ) {
+                    lastDiagnosis = preflightIssue
+                    return
+                }
+            }
+
             let command = try makeDownloadCommand(requireInstalledTool: true)
             _ = try DownloadDirectory.prepare(at: URL(fileURLWithPath: outputFolder(for: source), isDirectory: true))
+            activeRunSource = source
+            activeRunUsedCookies = (source == .youtube && useYouTubeCookies)
             runner.run([command])
         } catch {
-            alertMessage = error.localizedDescription
+            let message = error.localizedDescription
+            if message.localizedCaseInsensitiveContains("not installed or is not on the app's search path") {
+                lastDiagnosis = MediaDockErrorClassifier.diagnose(
+                    runLines: [message],
+                    exitCode: -1,
+                    source: effectiveSource,
+                    useCookies: useYouTubeCookies,
+                    browser: browserChoice,
+                    selectedProfile: browserChoice.supportsNamedProfiles ? browserProfileDirectory : nil,
+                    browserAccess: browserAccessState,
+                    missingDependencies: missingRequiredDependencies(for: effectiveSource)
+                )
+            } else {
+                alertMessage = message
+            }
         }
     }
 
@@ -196,6 +315,73 @@ final class AppModel: ObservableObject {
         } catch {
             alertMessage = error.localizedDescription
         }
+    }
+
+    func requestInstallMissing(for source: MediaSource? = nil) {
+        let candidates = source.map { requiredDependencies(for: $0) } ?? DependencyID.allCases
+        let missing = candidates.filter { resolvedExecutablePath(for: $0) == nil }
+        guard !missing.isEmpty else {
+            refreshDependencies()
+            lastDiagnosis = nil
+            alertMessage = "All required MediaDock tools are already installed and detected."
+            return
+        }
+
+        // If Homebrew itself is missing, run the idempotent all-in-one Terminal installer
+        // because Homebrew's installer requires an interactive sudo password prompt.
+        guard let brewPath = resolvedExecutablePath(for: .homebrew) else {
+            openCommandInTerminal(HardwareProfile.mediaDockQuickSetupCommand)
+            return
+        }
+
+        let brewDir = (brewPath as NSString).deletingLastPathComponent
+        let expectedPipxPath = (brewDir as NSString).appendingPathComponent("pipx")
+        var commands: [CommandSpec] = []
+
+        let needsPipx = missing.contains(.pipx) || (missing.contains(where: { $0.pipxPackage != nil }) && resolvedExecutablePath(for: .pipx) == nil)
+        if needsPipx {
+            commands.append(CommandSpec(
+                name: "Install pipx",
+                executable: brewPath,
+                arguments: ["install", "pipx"],
+                explanation: "Homebrew installs pipx so SpotDL and Gamdl stay isolated in their own Python environments."
+            ))
+            commands.append(CommandSpec(
+                name: "Add pipx apps to your shell path",
+                executable: expectedPipxPath,
+                arguments: ["ensurepath"],
+                explanation: "pipx registers ~/.local/bin so Python media tools are easy to find."
+            ))
+        }
+
+        for id in [DependencyID.ffmpeg, .deno, .ytDlp] where missing.contains(id) {
+            guard let formula = id.brewFormula else { continue }
+            commands.append(CommandSpec(
+                name: "Install \(id.title)",
+                executable: brewPath,
+                arguments: ["install", formula],
+                explanation: "Homebrew downloads \(id.title), verifies its package, and links it into \(brewDir)."
+            ))
+        }
+
+        let pipxExecutable = resolvedExecutablePath(for: .pipx) ?? expectedPipxPath
+        for id in [DependencyID.spotdl, .gamdl] where missing.contains(id) {
+            guard let package = id.pipxPackage else { continue }
+            commands.append(CommandSpec(
+                name: "Install \(id.title)",
+                executable: pipxExecutable,
+                arguments: ["install", package],
+                explanation: "pipx installs \(id.title) into an isolated Python environment."
+            ))
+        }
+
+        guard !commands.isEmpty else {
+            refreshDependencies()
+            return
+        }
+        pendingCommands = commands
+        reviewTitle = source == nil ? "Install all missing MediaDock tools" : "Install missing tools for \(source!.rawValue)"
+        showCommandReview = true
     }
 
     func requestUpdateAll() {
@@ -216,7 +402,89 @@ final class AppModel: ObservableObject {
         let commands = pendingCommands
         pendingCommands = []
         showCommandReview = false
+        lastDiagnosis = nil
+        activeRunSource = nil
+        activeRunUsedCookies = false
         runner.run(commands)
+    }
+
+    func performRecoveryAction(_ action: MediaDockRecoveryAction) {
+        switch action {
+        case .installMissingTools:
+            requestInstallMissing(for: effectiveSource)
+        case .openSetup:
+            section = .setup
+        case .rescanTools:
+            lastDiagnosis = nil
+            refreshDependencies()
+        case .openFullDiskAccess:
+            openFullDiskAccessSettings()
+        case .revealAppInFinder:
+            revealCurrentAppInFinder()
+        case .recheckBrowserAccess:
+            let fresh = BrowserCookieProbe.probe(browser: browserChoice)
+            browserAccessState = fresh
+            if case .ready(let b, _, let profiles) = fresh, b.supportsNamedProfiles {
+                let current = browserProfileDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
+                if current.isEmpty, let initial = profiles.first(where: { $0.directoryName == "Default" }) ?? profiles.first {
+                    browserProfileDirectory = initial.directoryName
+                }
+            }
+            if let remaining = MediaDockErrorClassifier.diagnosePreFlightBrowserIssue(
+                browser: browserChoice,
+                selectedProfile: browserChoice.supportsNamedProfiles ? browserProfileDirectory : nil,
+                access: fresh
+            ) {
+                lastDiagnosis = remaining
+            } else {
+                lastDiagnosis = nil
+            }
+        case .openCookies:
+            section = .cookies
+            refreshBrowserAccess()
+        case .enableBrowserCookies:
+            useYouTubeCookies = true
+            // Prefer Chrome if Safari has not been explicitly chosen and Chrome is installed,
+            // otherwise keep the user's current browser selection without silently changing it.
+            let fresh = BrowserCookieProbe.probe(browser: browserChoice)
+            browserAccessState = fresh
+            if let preflight = MediaDockErrorClassifier.diagnosePreFlightBrowserIssue(
+                browser: browserChoice,
+                selectedProfile: browserChoice.supportsNamedProfiles ? browserProfileDirectory : nil,
+                access: fresh
+            ) {
+                lastDiagnosis = preflight
+            } else {
+                lastDiagnosis = nil
+            }
+            section = .cookies
+        case .retryWithoutCookies:
+            useYouTubeCookies = false
+            lastDiagnosis = nil
+        case .retryDownload:
+            startDownload()
+        case .updateTools:
+            requestUpdateAll()
+        case .openYouTubeInBrowser:
+            openWebPage("https://www.youtube.com")
+        case .openLinkInBrowser:
+            let cleaned = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cleaned.isEmpty { openWebPage(cleaned) }
+        }
+    }
+
+    func openFullDiskAccessSettings() {
+        let urls = [
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
+            "x-apple.systempreferences:com.apple.preference.security?Privacy"
+        ]
+        for raw in urls {
+            if let url = URL(string: raw), NSWorkspace.shared.open(url) { return }
+        }
+    }
+
+    func revealCurrentAppInFinder() {
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
     }
 
     func chooseOutputFolder(for source: MediaSource) {
@@ -304,15 +572,19 @@ final class AppModel: ObservableObject {
             "MediaDock 9 diagnostic summary",
             "Architecture: \(HardwareProfile.displayLabel)",
             "Preferred Homebrew: \(HardwareProfile.preferredHomebrewPrefix)",
-            "macOS: \(ProcessInfo.processInfo.operatingSystemVersionString)"
+            "macOS: \(ProcessInfo.processInfo.operatingSystemVersionString)",
+            "App bundle: \(Bundle.main.bundleURL.path)"
         ]
         for id in DependencyID.allCases {
             if let status = dependency(id) {
-                lines.append("\(id.title): \(status.version ?? "installed") | \(status.path ?? "not found") | \(status.manager.rawValue)")
+                lines.append("\(id.title): \(status.version ?? (status.isInstalled ? "installed" : "missing")) | \(status.path ?? "not found") | \(status.manager.rawValue)")
             } else {
                 lines.append("\(id.title): not scanned")
             }
         }
+        let browserStatus = browserAccessState?.shortStatus ?? "not checked"
+        let profileNote = browserChoice.supportsNamedProfiles && !browserProfileDirectory.isEmpty ? " (profile: \(browserProfileDirectory))" : ""
+        lines.append("YouTube cookies: \(useYouTubeCookies ? "enabled (\(browserChoice.label)\(profileNote)) — \(browserStatus)" : "disabled")")
         lines.append("Apple cookies: \(appleCookiesPath.isEmpty ? "not selected" : "path selected; contents not inspected")")
         return lines.joined(separator: "\n")
     }
@@ -329,10 +601,14 @@ final class AppModel: ObservableObject {
             throw AppIssue.message("Use an https:// link when account cookies are involved.")
         }
 
-        let toolStatus = dependency(source.toolID)
+        // Check both the cached scan result and a live PATH lookup so freshly
+        // installed tools are never falsely reported missing while a scan catches up.
         let executable: String
-        if let path = toolStatus?.path {
+        if let path = resolvedExecutablePath(for: source.toolID) {
             executable = path
+            if dependency(source.toolID)?.path == nil {
+                refreshDependencies()
+            }
         } else if requireInstalledTool {
             throw AppIssue.message("\(source.toolID.title) is not installed or is not on the app's search path. Open Setup to install or rescan it.")
         } else {
@@ -347,6 +623,39 @@ final class AppModel: ObservableObject {
         case .appleMusic:
             return try appleMusicCommand(executable: executable, url: cleanURL, requireCookieFile: requireInstalledTool)
         }
+    }
+
+    private func handleBatchFinished(success: Bool) {
+        let runLines = runner.lastRunLines
+        let exitCode = runner.lastExitCode
+        let wasCancelled = runner.lastWasCancelled
+        let runSource = activeRunSource
+        let runUsedCookies = activeRunUsedCookies
+        activeRunSource = nil
+        activeRunUsedCookies = false
+
+        let freshAccess = BrowserCookieProbe.probe(browser: browserChoice)
+        browserAccessState = freshAccess
+
+        if success {
+            lastDiagnosis = nil
+        } else if !wasCancelled {
+            let liveMissing = requiredDependencies(for: runSource).filter { resolvedExecutablePath(for: $0) == nil }
+            lastDiagnosis = MediaDockErrorClassifier.diagnose(
+                runLines: runLines,
+                exitCode: exitCode,
+                source: runSource,
+                useCookies: runUsedCookies,
+                browser: browserChoice,
+                selectedProfile: browserChoice.supportsNamedProfiles ? browserProfileDirectory : nil,
+                browserAccess: freshAccess,
+                missingDependencies: liveMissing
+            )
+        }
+
+        // Force a fresh dependency scan right after any setup/update/download batch finishes.
+        isScanning = false
+        refreshDependencies()
     }
 
     private func youtubeCommand(executable: String, url: String) -> CommandSpec {
@@ -378,7 +687,8 @@ final class AppModel: ObservableObject {
             arguments += ["--download-archive", (youtubeFolder as NSString).appendingPathComponent("archive.txt")]
         }
         if useYouTubeCookies {
-            arguments += ["--cookies-from-browser", browserChoice.rawValue]
+            let browserArg = browserChoice.ytDlpCookieArgument(profileDirectory: browserProfileDirectory)
+            arguments += ["--cookies-from-browser", browserArg]
         }
         arguments.append(url)
 
@@ -463,7 +773,8 @@ final class AppModel: ObservableObject {
     }
 
     private func installCommands(for dependencyID: DependencyID) throws -> [CommandSpec] {
-        if dependency(dependencyID)?.isInstalled == true {
+        if resolvedExecutablePath(for: dependencyID) != nil {
+            refreshDependencies()
             throw AppIssue.message("\(dependencyID.title) is already installed. Use Update All for managed tools.")
         }
 
@@ -478,7 +789,7 @@ final class AppModel: ObservableObject {
             )]
         }
 
-        guard let brewPath = dependency(.homebrew)?.path else {
+        guard let brewPath = resolvedExecutablePath(for: .homebrew) else {
             throw AppIssue.message("Install Homebrew first; it is the manager used for this dependency.")
         }
 
@@ -502,7 +813,7 @@ final class AppModel: ObservableObject {
         }
 
         if let package = dependencyID.pipxPackage {
-            guard let pipxPath = dependency(.pipx)?.path else {
+            guard let pipxPath = resolvedExecutablePath(for: .pipx) else {
                 throw AppIssue.message("Install pipx first so \(dependencyID.title) can live in an isolated Python environment.")
             }
             return [CommandSpec(
@@ -518,8 +829,8 @@ final class AppModel: ObservableObject {
 
     private func updateCommands() throws -> [CommandSpec] {
         var commands: [CommandSpec] = []
-        let brewPath = dependency(.homebrew)?.path
-        let pipxPath = dependency(.pipx)?.path
+        let brewPath = resolvedExecutablePath(for: .homebrew)
+        let pipxPath = resolvedExecutablePath(for: .pipx)
         let managedBrewTools = dependencies.filter { $0.manager == .homebrew && $0.id.brewFormula != nil }
         let managedPipxTools = dependencies.filter { $0.manager == .pipx && $0.id.pipxPackage != nil }
 

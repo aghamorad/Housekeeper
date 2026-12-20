@@ -254,6 +254,24 @@ if "window.toolbarStyle = .unified" in app_del and "ToolbarView" in app_del and 
 else:
     fail("Missing unified toolbar traffic-light inset in AppDelegate.swift or CommandGroup(replacing: .toolbar) in HousekeepingApp.swift")
 
+# MediaDock setup detection, Chrome profiles & actionable error recovery (failure 016)
+md_diag = read("Housekeeping/Sources/MediaDock/MediaDockDiagnostics.swift")
+md_app = read("Housekeeping/Sources/MediaDock/AppModel.swift")
+md_rt = read("Housekeeping/Sources/MediaDock/CommandRuntime.swift")
+md_root = read("Housekeeping/Sources/MediaDock/RootView.swift")
+if ("parsePipxManagedPackages" in md_diag
+        and "parseChromiumProfiles" in md_diag
+        and "ytDlpCookieArgument" in md_diag
+        and "diagnosePreFlightBrowserIssue" in md_diag
+        and "parsePipxManagedPackages" in md_rt
+        and "didBecomeActiveNotification" in md_app
+        and "requestInstallMissing" in md_app
+        and "RecoveryBanner" in md_root
+        and "mediaDockTests" in st):
+    ok("MediaDock setup detection, Chrome profile picker, permission probe & recovery banner verified")
+else:
+    fail("MediaDock failure-016 guards incomplete (check MediaDockDiagnostics, AppModel, CommandRuntime, RootView, SafetyTests)")
+
 # Release scripts compile the Swift source tree, not just Xcode's target list.
 # Catch membership drift before it reaches someone opening the Xcode project.
 if sys.platform == "darwin":

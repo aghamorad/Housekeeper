@@ -8,22 +8,25 @@ struct DownloadView: View {
         ScrollView {
             VStack(spacing: 12) {
                 if let missingSummary = missingToolsSummary {
-                    RetroPanel(title: "Auto-Configure Media Studio · \(HardwareProfile.displayLabel)") {
+                    RetroPanel(title: "Setup Required · \(HardwareProfile.displayLabel)") {
                         HStack(alignment: .center, spacing: 10) {
                             StatusLight(color: skin.amber)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("Missing \(missingSummary) for this \(HardwareProfile.kind) Mac.")
                                     .font(skin.font(11, weight: .bold))
-                                Text("FFmpeg is already bundled inside Housekeeper. Click Auto-Setup to install the right native downloaders into \(HardwareProfile.preferredHomebrewPrefix)/bin automatically.")
+                                Text(model.resolvedExecutablePath(for: .homebrew) != nil
+                                     ? "Click Install Missing Tools to install what’s needed right inside Media Studio, with full command preview before anything runs."
+                                     : "Homebrew is not installed yet. Click Complete Setup in Terminal to install Homebrew and every media tool in one step.")
                                     .font(skin.font(10))
                                     .foregroundStyle(skin.ink.opacity(0.72))
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer(minLength: 8)
-                            Button("Auto-Setup in Terminal") {
-                                model.openCommandInTerminal(HardwareProfile.mediaDockQuickSetupCommand)
+                            Button(model.resolvedExecutablePath(for: .homebrew) != nil ? "Install Missing Tools" : "Complete Setup in Terminal") {
+                                model.requestInstallMissing(for: model.effectiveSource)
                             }
                             .buttonStyle(MediaDockButtonStyle(prominent: true))
+                            .disabled(model.runner.isRunning)
                             Button("Setup") { model.section = .setup }
                                 .buttonStyle(MediaDockButtonStyle())
                         }
@@ -173,13 +176,7 @@ struct DownloadView: View {
                 }
                 Toggle("Use browser sign-in cookies", isOn: $model.useYouTubeCookies).toggleStyle(.checkbox)
                 if model.useYouTubeCookies {
-                    PropertyRow(label: "Browser") {
-                        Picker("Browser", selection: $model.browserChoice) {
-                            ForEach(BrowserChoice.allCases) { Text($0.label).tag($0) }
-                        }.labelsHidden().frame(width: 180)
-                        Button("Cookie help") { model.section = .cookies }
-                            .buttonStyle(MediaDockButtonStyle())
-                    }
+                    BrowserCookieControls()
                 }
             case .spotify:
                 Text("SpotDL writes Spotify metadata and cover art as part of its matching workflow.")
@@ -223,19 +220,90 @@ struct DownloadView: View {
 
     private var missingToolsSummary: String? {
         guard !model.isScanning else { return nil }
-        let needed: [DependencyID]
-        switch model.effectiveSource {
-        case .spotify: needed = [.spotdl]
-        case .appleMusic: needed = [.gamdl]
-        case .youtube, .none: needed = [.ytDlp]
-        }
-        let missing = needed.filter { model.dependency($0)?.isInstalled != true }.map(\.title)
+        let missing = model.missingRequiredDependencies(for: model.effectiveSource).map(\.title)
         return missing.isEmpty ? nil : missing.joined(separator: ", ")
     }
 
     private var detectionColor: Color {
         if model.sourceChoice != .automatic { return skin.ink.opacity(0.72) }
         return MediaSource.detect(from: model.urlText) == nil && !model.urlText.isEmpty ? skin.red : skin.ink.opacity(0.72)
+    }
+}
+
+/// Shared Browser + Profile selector with live macOS permission feedback.
+/// Reads ONLY profile display names from `Local State` — never opens, logs, or exports cookie contents.
+struct BrowserCookieControls: View {
+    @Environment(\.mediaDockSkin) private var skin
+    @EnvironmentObject private var model: AppModel
+    var showCookieHelpButton: Bool = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            PropertyRow(label: "Browser") {
+                Picker("Browser", selection: $model.browserChoice) {
+                    ForEach(BrowserChoice.allCases) { Text($0.label).tag($0) }
+                }
+                .labelsHidden()
+                .frame(width: 180)
+
+                Button("Recheck") { model.refreshBrowserAccess() }
+                    .buttonStyle(MediaDockButtonStyle())
+
+                if showCookieHelpButton {
+                    Button("Cookie help") { model.section = .cookies }
+                        .buttonStyle(MediaDockButtonStyle())
+                }
+            }
+
+            if model.browserChoice.supportsNamedProfiles && !model.availableBrowserProfiles.isEmpty {
+                PropertyRow(label: "Profile") {
+                    Picker("Profile", selection: $model.browserProfileDirectory) {
+                        if !model.browserProfileDirectory.isEmpty
+                            && !model.availableBrowserProfiles.contains(where: { $0.directoryName == model.browserProfileDirectory }) {
+                            Text("Missing: \(model.browserProfileDirectory)").tag(model.browserProfileDirectory)
+                        }
+                        ForEach(model.availableBrowserProfiles) { profile in
+                            Text(profile.pickerLabel).tag(profile.directoryName)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 260)
+                }
+            }
+
+            if let access = model.browserAccessState {
+                HStack(alignment: .center, spacing: 8) {
+                    StatusLight(color: statusLightColor(for: access))
+                    Text(access.shortStatus)
+                        .zoomSystemFont(size: 10, weight: .semibold, design: .monospaced)
+                        .foregroundStyle(statusTextColor(for: access))
+                    Spacer(minLength: 6)
+                    if case .permissionDenied = access {
+                        Button("Open Full Disk Access") { model.openFullDiskAccessSettings() }
+                            .buttonStyle(MediaDockButtonStyle(prominent: true))
+                        Button("Show App in Finder") { model.revealCurrentAppInFinder() }
+                            .buttonStyle(MediaDockButtonStyle())
+                    }
+                }
+                .padding(.top, 2)
+            }
+        }
+    }
+
+    private func statusLightColor(for access: BrowserAccessState) -> Color {
+        switch access {
+        case .ready: return skin.green
+        case .permissionDenied: return skin.red
+        case .notInstalled, .noProfilesFound: return skin.amber
+        }
+    }
+
+    private func statusTextColor(for access: BrowserAccessState) -> Color {
+        switch access {
+        case .ready: return skin.ink.opacity(0.8)
+        case .permissionDenied: return skin.red
+        case .notInstalled, .noProfilesFound: return skin.amber
+        }
     }
 }
 
@@ -250,7 +318,7 @@ struct SetupView: View {
             VStack(spacing: 12) {
                 RetroPanel(title: "Detected Mac · \(HardwareProfile.displayLabel)") {
                     HStack(alignment: .top, spacing: 10) {
-                        StatusLight(color: skin.green)
+                        StatusLight(color: model.missingDependencies.isEmpty && !model.dependencies.isEmpty ? skin.green : skin.amber)
                             .padding(.top, 3)
                         VStack(alignment: .leading, spacing: 5) {
                             Text(HardwareProfile.isIntel
@@ -265,26 +333,36 @@ struct SetupView: View {
                         Spacer()
                     }
 
-                    if HardwareProfile.isIntel || model.dependency(.homebrew)?.isInstalled != true || model.dependency(.ytDlp)?.isInstalled != true {
+                    if HardwareProfile.isIntel || !model.missingDependencies.isEmpty {
                         ThinRule()
-                        Text(HardwareProfile.isIntel ? "Quick Intel Setup Guide (4 steps)" : "Quick Terminal Setup (if Homebrew is missing)")
+                        Text(model.resolvedExecutablePath(for: .homebrew) == nil
+                             ? "Complete Setup (Homebrew needs your Mac password in Terminal)"
+                             : "Quick One-Click Setup")
                             .font(skin.font(11, weight: .bold))
-                        StepLine(number: 1, text: "If macOS has never installed command-line tools on this Mac, run: xcode-select --install")
-                        StepLine(number: 2, text: "Install Homebrew in Terminal (it needs your Mac password, so Terminal works better than a background installer). On Intel it installs to /usr/local.")
-                        StepLine(number: 3, text: "Install the downloaders with Homebrew & pipx: yt-dlp, deno, pipx, spotdl, and gamdl. FFmpeg is already bundled inside Housekeeper.")
-                        StepLine(number: 4, text: "Come back here and press Rescan. Every row will turn green.")
+                        if model.resolvedExecutablePath(for: .homebrew) == nil {
+                            StepLine(number: 1, text: "If macOS has never installed command-line tools on this Mac, run: xcode-select --install")
+                            StepLine(number: 2, text: "Click Complete Setup in Terminal below. It installs Homebrew (if missing), yt-dlp, Deno, FFmpeg, pipx, SpotDL, and Gamdl cleanly.")
+                            StepLine(number: 3, text: "When Terminal finishes, switch back here — Media Studio rescans automatically.")
+                        }
 
                         HStack(spacing: 8) {
-                            if model.dependency(.homebrew)?.isInstalled != true {
+                            if model.resolvedExecutablePath(for: .homebrew) != nil && !model.missingDependencies.isEmpty {
+                                Button("Install All Missing (\(model.missingDependencies.count))") {
+                                    model.requestInstallMissing()
+                                }
+                                .buttonStyle(MediaDockButtonStyle(prominent: true))
+                                .disabled(model.isScanning || model.runner.isRunning)
+                            }
+                            if model.resolvedExecutablePath(for: .homebrew) == nil {
                                 Button("Install Homebrew in Terminal") {
                                     model.openCommandInTerminal(homebrewInstallCommand)
                                 }
-                                .buttonStyle(MediaDockButtonStyle(prominent: true))
+                                .buttonStyle(MediaDockButtonStyle())
                             }
                             Button("Run All-in-One Setup in Terminal") {
                                 model.openCommandInTerminal(HardwareProfile.mediaDockQuickSetupCommand)
                             }
-                            .buttonStyle(MediaDockButtonStyle(prominent: model.dependency(.homebrew)?.isInstalled == true))
+                            .buttonStyle(MediaDockButtonStyle(prominent: model.resolvedExecutablePath(for: .homebrew) == nil))
                             Button("Copy Setup Command") {
                                 model.copy(HardwareProfile.mediaDockQuickSetupCommand)
                             }
@@ -296,14 +374,19 @@ struct SetupView: View {
 
                 RetroPanel(title: "Setup controls") {
                     HStack {
-                        Text("MediaDock checks \(HardwareProfile.preferredHomebrewPrefix)/bin first, then pipx, user-local, and bundled universal tool paths.")
+                        Text("MediaDock checks \(HardwareProfile.preferredHomebrewPrefix)/bin first, then pipx, ~/.deno/bin, user-local, and bundled universal tool paths.")
                             .font(skin.font(11))
                         Spacer()
                         Button("Rescan") { model.refreshDependencies() }
                             .buttonStyle(MediaDockButtonStyle())
                             .disabled(model.isScanning || model.runner.isRunning)
+                        if !model.missingDependencies.isEmpty && model.resolvedExecutablePath(for: .homebrew) != nil {
+                            Button("Install Missing") { model.requestInstallMissing() }
+                                .buttonStyle(MediaDockButtonStyle(prominent: true))
+                                .disabled(model.isScanning || model.runner.isRunning)
+                        }
                         Button("Update All") { model.requestUpdateAll() }
-                            .buttonStyle(MediaDockButtonStyle(prominent: true))
+                            .buttonStyle(MediaDockButtonStyle(prominent: model.missingDependencies.isEmpty))
                             .disabled(model.isScanning || model.runner.isRunning)
                     }
                     Text("Update All touches only MediaDock dependencies confirmed as Homebrew- or pipx-managed. You review every command first.")
@@ -395,8 +478,8 @@ private struct DependencyRow: View {
 
     private var installBlocked: Bool {
         if dependencyID == .homebrew { return false }
-        if dependencyID.pipxPackage != nil { return model.dependency(.pipx)?.isInstalled != true }
-        return model.dependency(.homebrew)?.isInstalled != true
+        if dependencyID.pipxPackage != nil { return model.resolvedExecutablePath(for: .pipx) == nil }
+        return model.resolvedExecutablePath(for: .homebrew) == nil
     }
 }
 
@@ -407,6 +490,21 @@ struct CookiesView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
+                RetroPanel(title: "YouTube · browser sign-in & profile") {
+                    Text("yt-dlp reads cookies directly from your selected browser and profile at run time. MediaDock never copies, logs, or exports your cookie contents, and never silently switches profiles.")
+                        .font(skin.font(11))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Toggle("Use browser cookies for YouTube downloads", isOn: $model.useYouTubeCookies)
+                        .toggleStyle(.checkbox)
+
+                    BrowserCookieControls(showCookieHelpButton: false)
+
+                    Text("If macOS reports “blocked” for Chrome or Safari, grant Full Disk Access to this app in System Settings → Privacy & Security → Full Disk Access and reopen the app. macOS may also ask once for Keychain access to “Chrome Safe Storage”.")
+                        .font(skin.font(10))
+                        .foregroundStyle(skin.ink.opacity(0.68))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 RetroPanel(title: "Apple Music · cookies.txt") {
                     StepLine(number: 1, text: "Open music.apple.com in a browser and sign in to the Apple Music subscription you intend to use.")
                     StepLine(number: 2, text: "Export only after you are signed in. Gamdl requires Netscape/Mozilla cookie-file format; use the export method linked in Gamdl's own instructions.")
@@ -442,28 +540,10 @@ struct CookiesView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                RetroPanel(title: "YouTube · browser sign-in") {
-                    Text("yt-dlp can ask the selected browser for its cookie database at run time. MediaDock passes only --cookies-from-browser and the browser name; no exported cookie file is created by this app.")
-                        .font(skin.font(11))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Toggle("Use browser cookies for YouTube downloads", isOn: $model.useYouTubeCookies)
-                        .toggleStyle(.checkbox)
-                    PropertyRow(label: "Browser") {
-                        Picker("Browser", selection: $model.browserChoice) {
-                            ForEach(BrowserChoice.allCases) { Text($0.label).tag($0) }
-                        }
-                        .labelsHidden()
-                        .frame(width: 180)
-                    }
-                    Text("Use this only for sign-in-required media you are authorized to access. Chromium-family browsers may lock their cookie database while open; quitting the browser and retrying can resolve that specific error.")
-                        .font(skin.font(10))
-                        .foregroundStyle(skin.ink.opacity(0.68))
-                }
-
                 RetroPanel(title: "What the app stores") {
-                    PrivacyRow(item: "Stored", detail: "Cookie-file path, selected browser name, output folders, and download-option preferences.")
-                    PrivacyRow(item: "Not stored", detail: "Cookie contents, Apple or Google passwords, tokens copied from logs, or a private command history file.")
-                    PrivacyRow(item: "Visible", detail: "The exact command line, which includes the cookie-file path but never the file's contents.")
+                    PrivacyRow(item: "Stored", detail: "Cookie-file path, selected browser and profile folder name, output folders, and download-option preferences.")
+                    PrivacyRow(item: "Not stored", detail: "Cookie contents, Apple or Google passwords, emails, tokens copied from logs, or a private command history file.")
+                    PrivacyRow(item: "Visible", detail: "The exact command line, which shows the browser/profile name or cookie-file path but never the cookie contents.")
                 }
             }
             .padding(14)
@@ -509,46 +589,53 @@ struct TroubleshootingView: View {
         ScrollView {
             VStack(spacing: 10) {
                 TroubleCard(
-                    title: "1 · Update first",
-                    symptom: "Extraction failures, unsupported URLs, or behavior that changed suddenly.",
-                    recovery: "Open Setup, rescan, review Update All, and run it. yt-dlp and service-facing Python tools change often."
+                    title: "1 · Chrome / Safari cookies blocked by macOS",
+                    symptom: "yt-dlp reports “could not find chrome cookies database” or “Operation not permitted” even when Chrome is installed.",
+                    recovery: "macOS protects Chrome’s and Safari’s cookie folders from apps without Full Disk Access. Add this app in Privacy & Security → Full Disk Access, reopen the app, then choose the exact Chrome profile where you are signed into YouTube."
+                ) {
+                    VStack(alignment: .trailing, spacing: 6) {
+                        Button("Open Full Disk Access") { model.openFullDiskAccessSettings() }
+                            .buttonStyle(MediaDockButtonStyle(prominent: true))
+                        Button("Show App in Finder") { model.revealCurrentAppInFinder() }
+                            .buttonStyle(MediaDockButtonStyle())
+                    }
+                }
+
+                TroubleCard(
+                    title: "2 · YouTube asks for sign-in",
+                    symptom: "“Sign in to confirm you're not a bot,” age restriction, or members-only rejection.",
+                    recovery: "YouTube challenges unsigned downloads on VPNs and shared networks. Enable browser cookies, pick the exact Chrome (or other browser) profile signed into YouTube, and try once. If Safari cookies expired, refresh youtube.com in Safari or use Chrome."
+                ) {
+                    Button("Cookie settings") { model.section = .cookies }
+                        .buttonStyle(MediaDockButtonStyle())
+                }
+
+                TroubleCard(
+                    title: "3 · Update or install missing tools",
+                    symptom: "Extraction failures, HTTP 403, missing yt-dlp/Deno/FFmpeg, or behavior that changed suddenly.",
+                    recovery: "Open Setup, rescan, and run Install Missing or Update All. yt-dlp, Deno, SpotDL, and Gamdl change often."
                 ) {
                     Button("Open Setup") { model.section = .setup }
                         .buttonStyle(MediaDockButtonStyle())
                 }
 
                 TroubleCard(
-                    title: "2 · Cookie or token rejected",
+                    title: "4 · Apple Music cookie or token rejected",
                     symptom: "Gamdl reports missing media-user-token, unauthorized, subscription, storefront, or cookie errors.",
                     recovery: "Sign in again at music.apple.com, create a fresh Netscape-format cookie export, choose the new file, then retry. Never paste cookie contents into the activity log."
                 ) {
-                    Button("Cookie help") { model.section = .cookies }
+                    Button("Cookie settings") { model.section = .cookies }
                         .buttonStyle(MediaDockButtonStyle())
                 }
 
                 TroubleCard(
-                    title: "3 · YouTube asks for sign-in",
-                    symptom: "“Sign in to confirm you're not a bot,” age restriction, members-only, or cookie database errors.",
-                    recovery: "Enable browser cookies, select the browser in which you are signed in, and retry. If the browser database is locked, quit that browser once and retry."
-                ) {
-                    Button("Cookie help") { model.section = .cookies }
-                        .buttonStyle(MediaDockButtonStyle())
-                }
-
-                TroubleCard(
-                    title: "4 · Read timeout or stalled fragments",
-                    symptom: "ReadTimeout, TLS/network failures, repeated fragment retries, or progress that remains at zero.",
-                    recovery: "Stop cleanly, confirm the network works in the browser, disable unstable proxy/VPN routing for a controlled retry, then update the tool. Partial files are left for inspection rather than silently removed."
-                )
-
-                TroubleCard(
-                    title: "5 · Command exists in Terminal but not here",
-                    symptom: "Setup says Missing although the same command works in an interactive shell.",
-                    recovery: "Rescan. MediaDock checks /opt/homebrew/bin, /usr/local/bin, ~/.local/bin, recent user Python bin folders, and the inherited PATH. If installed elsewhere, link it into one of those locations or update it with its original manager."
+                    title: "5 · Read timeout or network failures",
+                    symptom: "ReadTimeout, TLS/DNS failures, repeated fragment retries, or progress that stays at zero.",
+                    recovery: "Stop cleanly, confirm the link opens in your browser, switch VPN route if needed, and retry once. Partial files are left for inspection rather than silently removed."
                 )
 
                 RetroPanel(title: "Diagnostic summary") {
-                    Text("This report contains tool versions and executable paths, but no cookie contents or pasted URL.")
+                    Text("This report contains tool versions, executable paths, and browser access status—never cookie contents or pasted URLs.")
                         .font(skin.font(11))
                     Text(model.diagnosticSummary())
                         .zoomSystemFont(size: 10, design: .monospaced)

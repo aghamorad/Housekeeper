@@ -94,6 +94,8 @@ mkdir -p "$BUILD_DIR/ModuleCache"
   "$ROOT_DIR/Housekeeping/Sources/AppRepair/BlockedAppWatcher.swift" \
   "$ROOT_DIR/Housekeeping/Sources/SelfUpdate/SelfUpdateModels.swift" \
   "$ROOT_DIR/Housekeeping/Sources/SelfUpdate/SelfUpdateCheck.swift" \
+  "$ROOT_DIR/Housekeeping/Sources/MediaDock/MediaDockModels.swift" \
+  "$ROOT_DIR/Housekeeping/Sources/MediaDock/MediaDockDiagnostics.swift" \
   "$ROOT_DIR/HousekeepingTests/SafetyTests.swift" \
   -o "$BUILD_DIR/HousekeepingSafetyTests"
 

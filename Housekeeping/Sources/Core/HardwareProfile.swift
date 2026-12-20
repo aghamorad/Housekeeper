@@ -247,11 +247,10 @@ enum HardwareProfile {
     }
 
     /// One-line Homebrew + tools setup command tailored to this Mac's chip.
+    /// Idempotent: installs Homebrew if missing, installs native downloaders, and skips/keeps existing pipx apps cleanly.
     static var mediaDockQuickSetupCommand: String {
-        if isIntel {
-            return #"eval "$(/usr/local/bin/brew shellenv)" 2>/dev/null; brew install yt-dlp deno pipx && pipx ensurepath && pipx install spotdl && pipx install gamdl"#
-        }
-        return #"eval "$(/opt/homebrew/bin/brew shellenv)" 2>/dev/null; brew install yt-dlp deno pipx && pipx ensurepath && pipx install spotdl && pipx install gamdl"#
+        let prefix = preferredHomebrewPrefix
+        return #"if ! [ -x \#(prefix)/bin/brew ]; then /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"; fi && eval "$(\#(prefix)/bin/brew shellenv)" && brew install yt-dlp deno pipx ffmpeg && pipx ensurepath && (command -v spotdl >/dev/null 2>&1 || pipx install spotdl) && (command -v gamdl >/dev/null 2>&1 || pipx install gamdl)"#
     }
 
     // MARK: - Mac AI & Agent Stack Advisor
