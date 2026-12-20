@@ -1793,6 +1793,25 @@ struct SafetyTests {
         try expect(RouteSelectionPolicy.cityKeys(forDatacenterIDs: allDatacenters, locations: routeLocations) == ["US|New York"],
                    "Datacenter→city toggle maps back to the containing city")
 
+        // 10-Minute Lazy Mode must stay within 600s and strictly exclude Israel (IL).
+        let lazySample: [VPNLocation] = [
+            VPNLocation(id: "il-tlv", city: "Tel Aviv", node: "il-tlv.prod.surfshark.com", country: "Israel", countryCode: "IL", continent: "Middle East", isPremium: false),
+            VPNLocation(id: "tr-ist", city: "Istanbul", node: "tr-ist.prod.surfshark.com", country: "Turkey", countryCode: "TR", continent: "Europe", isPremium: false),
+            VPNLocation(id: "de-fra", city: "Frankfurt", node: "de-fra.prod.surfshark.com", country: "Germany", countryCode: "DE", continent: "Europe", isPremium: false),
+            VPNLocation(id: "nl-ams", city: "Amsterdam", node: "nl-ams.prod.surfshark.com", country: "Netherlands", countryCode: "NL", continent: "Europe", isPremium: false)
+        ]
+        let lazyProtos = [
+            ProtocolOption(id: "dausos", title: "Dausos", note: "", ports: []),
+            ProtocolOption(id: "wireguard", title: "WireGuard", note: "", ports: []),
+            ProtocolOption(id: "openvpntcp", title: "OpenVPN TCP", note: "", ports: [])
+        ]
+        let lazyPlan = LazySweepPlanner.plan(locations: lazySample, protocols: lazyProtos, managesSystemTunnel: false)
+        try expect(LazySweepPlanner.isExcluded(lazySample[0]), "LazySweepPlanner must strictly exclude Israel (IL).")
+        try expect(!lazyPlan.countryNames.contains("Israel") && !lazyPlan.datacenterIDs.contains("il-tlv"),
+                   "Lazy Mode plan must never include Israel or Tel Aviv.")
+        try expect(lazyPlan.countryNames == ["Turkey", "Germany", "Netherlands"] && lazyPlan.estimatedSeconds <= 600,
+                   "Lazy Mode plan must pick non-Israel hubs within the 10-minute budget.")
+
         // Regression guard: a menu-bar-only Housekeeper must disappear from
         // the Dock's Recent Applications list, matched by bundle id or path.
         let recentTiles: [[String: Any]] = [

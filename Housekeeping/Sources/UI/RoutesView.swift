@@ -251,6 +251,30 @@ struct RoutesView: View {
         HStack(spacing: 8) {
             if model.engine.isRunning { runningChip }
 
+            Button {
+                if model.providerManagesSystemTunnel && model.activeConnectedVPN != nil {
+                    model.applyLazyMode()
+                    showLiveTunnelWarning = true
+                } else {
+                    model.startLazySweep()
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "wand.and.stars")
+                        .zoomSystemFont(size: 11, weight: .semibold)
+                    Text(compact ? "10m" : "Lazy 10m")
+                        .zoomSystemFont(size: 11, weight: .semibold)
+                }
+                .foregroundColor(style.caution)
+                .padding(.horizontal, compact ? 8 : 10)
+                .frame(minHeight: 28)
+                .background(Capsule().fill(style.caution.opacity(0.15)))
+                .overlay(Capsule().strokeBorder(style.caution.opacity(0.42), lineWidth: 0.7))
+            }
+            .buttonStyle(.plain)
+            .disabled(model.engine.isRunning || !model.status.isDrivable || model.locations.isEmpty)
+            .help("10-Minute Lazy Mode: automatically picks smart routes worldwide (excluding Israel) and finishes within 10 minutes.")
+
             Picker("", selection: $model.uiMode) {
                 ForEach(UIMode.allCases) { mode in
                     Text(mode.title).tag(mode)
@@ -1419,6 +1443,23 @@ struct RoutesView: View {
             }
 
             VStack(spacing: 8) {
+                quickStartRow(
+                    title: "Lazy Mode (10 Min Auto)",
+                    subtitle: "Smart worldwide auto-sweep · 10 min · excludes Israel",
+                    icon: "wand.and.stars",
+                    tint: style.caution,
+                    badge: canLaunchDirectly ? "10m Auto" : "Plan 10m"
+                ) {
+                    if canLaunchDirectly && model.status.isDrivable {
+                        model.startLazySweep()
+                    } else {
+                        model.applyLazyMode()
+                        if model.providerManagesSystemTunnel && model.activeConnectedVPN != nil {
+                            showLiveTunnelWarning = true
+                        }
+                    }
+                }
+
                 quickStartRow(
                     title: "Sweep Nearby Countries",
                     subtitle: "Turkey, UAE, Armenia, Georgia, Qatar",
