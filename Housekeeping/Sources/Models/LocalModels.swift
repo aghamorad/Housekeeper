@@ -25,6 +25,7 @@ import Foundation
 
 enum ModelRuntime: String, CaseIterable, Identifiable {
     case omlx
+    case museInference
     case mlx
     case drawThings
     case comfyUI
@@ -39,6 +40,7 @@ enum ModelRuntime: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .omlx: return "oMLX (Apple Silicon MLX)"
+        case .museInference: return "Muse Inference (ExecuTorch Metal)"
         case .mlx: return "Apple Silicon MLX & Local Registry"
         case .drawThings: return "Draw Things (Metal / MPS)"
         case .comfyUI: return "ComfyUI"
@@ -55,6 +57,7 @@ enum ModelRuntime: String, CaseIterable, Identifiable {
     var summary: String {
         switch self {
         case .omlx: return "Native Apple Silicon MLX server with KV caching and automatic memory management (~/.omlx/models)."
+        case .museInference: return "Meta’s ExecuTorch + Metal server on port 8010 with vision and DFlash speculative decoding (SANDISK-MO)."
         case .mlx: return "Apple Silicon MLX model store and active runtime on port 18434. Models can be loaded into memory or unloaded to free RAM."
         case .drawThings: return "Native Metal-accelerated image generation engine for Apple Silicon (~/Library/Containers/com.liuliu.draw-things)."
         case .comfyUI: return "Node-based visual image synthesis workbench and local server."
@@ -115,6 +118,12 @@ struct ModelGroup: Identifiable {
     var models: [LocalModel] = []
     /// Why the group is empty or partly unreadable, when the runtime said so.
     var hint: String?
+    /// TCP port this runtime serves on, when it exposes a local HTTP endpoint.
+    var port: Int?
+    /// Whether that HTTP endpoint answered during the last read.
+    var isServerLive: Bool = false
+    /// OpenAI-compatible LAN URL reachable by other Macs (e.g. sonmac) when bound to 0.0.0.0 / LAN.
+    var lanURL: String?
 
     var id: String { runtime.rawValue }
 }
@@ -141,6 +150,24 @@ final class LocalModelInventory: ObservableObject {
     private let ollamaBase = URL(string: "http://127.0.0.1:11434")!
     private let lmStudioBase = URL(string: "http://127.0.0.1:1234")!
     private let hermesBase = URL(string: "http://127.0.0.1:18434")!
+    private let museInferencePort = 8010
+    private let museInferenceBase = URL(string: "http://127.0.0.1:8010")!
+
+    /// Short live-port summary across HTTP model runtimes for the top strip in ModelsView.
+    var livePortSummaries: [(label: String, port: Int, isLive: Bool, lanURL: String?)] {
+        let desired: [(ModelRuntime, String)] = [
+            (.omlx, "oMLX"),
+            (.museInference, "Muse"),
+            (.hermes, "MLX/Hermes"),
+            (.ollama, "Ollama"),
+            (.lmStudio, "LM Studio"),
+        ]
+        return desired.compactMap { runtime, label in
+            guard let group = groups.first(where: { $0.runtime == runtime }),
+                  let port = group.port else { return nil }
+            return (label: label, port: port, isLive: group.isServerLive, lanURL: group.lanURL)
+        }
+    }
 
     var anythingLoaded: Bool {
         groups.contains { $0.models.contains { $0.loaded } }
@@ -168,6 +195,7 @@ final class LocalModelInventory: ObservableObject {
         memory = ModelMemory.read()
 
         async let omlx = readOMLX()
+        async let muse = readMuseInference()
         async let mlx = readMLX()
         async let ollama = readOllama()
         async let lmStudio = readLMStudio()
@@ -175,7 +203,7 @@ final class LocalModelInventory: ObservableObject {
         async let housekeeper = readHousekeeper()
         async let cache = readHuggingFace()
 
-        let found = await [omlx, mlx, ollama, lmStudio, housekeeper, hermes, cache]
+        let found = await [omlx, muse, mlx, ollama, lmStudio, housekeeper, hermes, cache]
         groups = found
             .filter { !$0.models.isEmpty || $0.hint != nil }
             .sorted { order($0.runtime) < order($1.runtime) }
@@ -253,6 +281,9 @@ final class LocalModelInventory: ObservableObject {
         let adminResp = baseURL != nil ? await getJSON(baseURL!.appendingPathComponent("admin/api/models"), bearerToken: conn.apiKey) : nil
         let v1Resp = (adminResp == nil && baseURL != nil) ? await getJSON(baseURL!.appendingPathComponent("v1/models"), bearerToken: conn.apiKey) : nil
         let isServerRunning = adminResp != nil || v1Resp != nil
+        group.port = port
+        group.isServerLive = isServerRunning
+        group.lanURL = Self.lanEndpoint(bindHost: host, port: port)
 
         var liveLoadedIDs = Set<String>()
         var liveResidentBytes: [String: Int64] = [:]
@@ -391,6 +422,259 @@ final class LocalModelInventory: ObservableObject {
         if status == nil || (status! < 200 || status! >= 300) {
             problem = "oMLX did not confirm unloading \(model.name) (HTTP \(status.map(String.init) ?? "no response"))."
         }
+    }
+
+    // MARK: - Muse Inference (Meta ExecuTorch Metal Server on :8010)
+
+    nonisolated private static let museModelsRoot = "/Volumes/SANDISK-MO/AI Work/Models/Muse Inference"
+    nonisolated private static let museCLIPath = "/Users/morad/.local/bin/muse-cli"
+    nonisolated private static let museVenvBin = "/Users/morad/C3PO/Tools/muse-inference/.venv/bin/muse-inference"
+    nonisolated private static let musePIDFile: String = {
+        let appSupport = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Housekeeper", isDirectory: true)
+        return appSupport.appendingPathComponent("muse-inference.pid").path
+    }()
+    nonisolated private static let museLogFile: String = {
+        let appSupport = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Housekeeper", isDirectory: true)
+        return appSupport.appendingPathComponent("muse-inference.log").path
+    }()
+
+    /// Best-effort IPv4 address of en0 (Wi-Fi) so other Macs (e.g. sonmac) can copy a ready LAN URL.
+    nonisolated static func currentLANIPv4() -> String? {
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return nil }
+        defer { freeifaddrs(ifaddr) }
+        var fallback: String?
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let current = cursor {
+            defer { cursor = current.pointee.ifa_next }
+            guard let addr = current.pointee.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET) else { continue }
+            let name = String(cString: current.pointee.ifa_name)
+            guard name != "lo0" else { continue }
+            var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(addr, socklen_t(addr.pointee.sa_len), &hostname, socklen_t(hostname.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
+            let ip = String(cString: hostname)
+            guard !ip.hasPrefix("169.254.") else { continue }
+            if name == "en0" { return ip }
+            if fallback == nil { fallback = ip }
+        }
+        return fallback
+    }
+
+    nonisolated static func lanEndpoint(bindHost: String, port: Int) -> String? {
+        guard bindHost == "0.0.0.0" || bindHost == "::" else { return nil }
+        guard let ip = currentLANIPv4() else { return nil }
+        return "http://\(ip):\(port)/v1"
+    }
+
+    nonisolated private static func museExecutablePath() -> String? {
+        let fm = FileManager.default
+        if fm.isExecutableFile(atPath: museCLIPath) { return museCLIPath }
+        if fm.isExecutableFile(atPath: museVenvBin) { return museVenvBin }
+        return nil
+    }
+
+    nonisolated private static func scanMuseInferenceModels() -> [(name: String, variant: String, path: String, bytes: Int64, hasVision: Bool)] {
+        let fm = FileManager.default
+        let hubPath = "\(museModelsRoot)/hub"
+        guard let repos = try? fm.contentsOfDirectory(atPath: hubPath) else { return [] }
+        var results: [(String, String, String, Int64, Bool)] = []
+        for repo in repos where repo.hasPrefix("models--meta-models--Muse-") {
+            let snapshotsDir = "\(hubPath)/\(repo)/snapshots"
+            guard let snapshots = try? fm.contentsOfDirectory(atPath: snapshotsDir) else { continue }
+            let prettyRepo = repo
+                .replacingOccurrences(of: "models--meta-models--", with: "")
+                .replacingOccurrences(of: "-ExecuTorch", with: "")
+                .replacingOccurrences(of: "-", with: " ")
+            for snap in snapshots {
+                let snapPath = "\(snapshotsDir)/\(snap)"
+                guard let variants = try? fm.contentsOfDirectory(atPath: snapPath) else { continue }
+                for variant in variants where !variant.hasPrefix(".") {
+                    let variantPath = "\(snapPath)/\(variant)"
+                    let ptePath = "\(variantPath)/model.pte"
+                    guard fm.fileExists(atPath: ptePath) else { continue }
+                    let hasVision = fm.fileExists(atPath: "\(variantPath)/pos_embed.bin") || variant.contains("vision")
+                    let bytes = directorySize(URL(fileURLWithPath: variantPath))
+                    results.append((prettyRepo, variant, variantPath, bytes, hasVision))
+                }
+            }
+        }
+        return results
+    }
+
+    private func readMuseInference() async -> ModelGroup {
+        var group = ModelGroup(runtime: .museInference)
+        group.port = museInferencePort
+        let v1Resp = await getJSON(museInferenceBase.appendingPathComponent("v1/models"))
+        let isLive = v1Resp != nil
+        group.isServerLive = isLive
+        group.lanURL = Self.lanEndpoint(bindHost: "0.0.0.0", port: museInferencePort)
+
+        let diskMounted = FileManager.default.fileExists(atPath: "/Volumes/SANDISK-MO")
+        let cliPath = Self.museExecutablePath()
+        let onDisk = diskMounted
+            ? await Task.detached(priority: .utility) { Self.scanMuseInferenceModels() }.value
+            : []
+
+        var liveIDs = Set<String>()
+        if let items = v1Resp?["data"] as? [[String: Any]] {
+            for item in items {
+                if let id = item["id"] as? String { liveIDs.insert(id) }
+            }
+        }
+
+        group.models = onDisk.map { entry in
+            let isLoaded = isLive
+            var facts: [String] = []
+            if isLoaded {
+                facts.append("IN MEMORY (:\(museInferencePort))")
+            }
+            facts.append(entry.variant)
+            if entry.hasVision { facts.append("Vision") }
+            facts.append("DFlash")
+            facts.append("4-bit INT4")
+            facts.append("128K ctx")
+            facts.append("SANDISK-MO")
+            if entry.bytes > 0 {
+                facts.append(ByteCountFormatter.string(fromByteCount: entry.bytes, countStyle: .file))
+            }
+            let canControl = cliPath != nil && (diskMounted || isLive)
+            return LocalModel(
+                id: "muse:\(entry.path)",
+                runtime: .museInference,
+                name: entry.name,
+                facts: facts,
+                bytes: entry.bytes,
+                loaded: isLoaded,
+                residentBytes: isLoaded ? entry.bytes : nil,
+                path: entry.path,
+                control: canControl ? .loadAndUnload : .none,
+                reference: liveIDs.first ?? "glimmer_1_5",
+                note: isLoaded
+                    ? "Live on 127.0.0.1:\(museInferencePort)\(group.lanURL.map { " and \($0)" } ?? ""). Click Unload to stop the server and free unified RAM."
+                    : (canControl
+                        ? "Stored on SANDISK-MO. Click Load to start muse-inference on :\(museInferencePort) (reachable by sonmac)."
+                        : "Install muse-cli at ~/.local/bin/muse-cli to launch from Housekeeper."),
+                necessity: .optional,
+                intersections: ["Hermes (muse-inference)", "sonmac LAN"],
+                intersectionExplanation: "ExecuTorch Metal model served on port \(museInferencePort) for the dedicated muse-inference Hermes profile on this Mac and sonmac."
+            )
+        }
+
+        if isLive && group.models.isEmpty {
+            let liveName = liveIDs.first ?? "glimmer_1_5"
+            group.models.append(LocalModel(
+                id: "muse:live:\(liveName)",
+                runtime: .museInference,
+                name: "Muse Glimmer 1.5 (\(liveName))",
+                facts: ["IN MEMORY (:\(museInferencePort))", "ExecuTorch Metal", "DFlash"],
+                loaded: true,
+                control: .unloadOnly,
+                reference: liveName,
+                note: "Responding on :\(museInferencePort). Click Unload to stop the server and free RAM.",
+                necessity: .optional,
+                intersections: ["Hermes (muse-inference)", "sonmac LAN"]
+            ))
+        }
+
+        if isLive {
+            let lanNote = group.lanURL.map { " · LAN: \($0)" } ?? ""
+            group.hint = "Muse Inference is live on 127.0.0.1:\(museInferencePort)\(lanNote). Click Unload to stop and free RAM."
+        } else if !diskMounted {
+            group.hint = "SANDISK-MO is unplugged. Plug it in to load Muse Glimmer 1.5 from /Volumes/SANDISK-MO/AI Work/Models/Muse Inference."
+        } else if !group.models.isEmpty {
+            group.hint = "Muse Inference is stopped (port :\(museInferencePort) idle). Click Load to warm it into RAM for Hermes on this Mac and sonmac."
+        } else if cliPath != nil {
+            group.hint = "muse-inference is installed, but no .pte model was found in /Volumes/SANDISK-MO/AI Work/Models/Muse Inference."
+        }
+        return group
+    }
+
+    private func loadInMuseInference(_ model: LocalModel) async {
+        guard let cli = Self.museExecutablePath() else {
+            problem = "muse-inference CLI was not found at ~/.local/bin/muse-cli."
+            return
+        }
+        guard FileManager.default.fileExists(atPath: "/Volumes/SANDISK-MO") else {
+            problem = "External SSD SANDISK-MO is not mounted. Plug it in before loading Muse Glimmer 1.5."
+            return
+        }
+        let fm = FileManager.default
+        let supportDir = (Self.musePIDFile as NSString).deletingLastPathComponent
+        try? fm.createDirectory(atPath: supportDir, withIntermediateDirectories: true)
+        fm.createFile(atPath: Self.museLogFile, contents: nil)
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: cli)
+        process.arguments = ["serve", "--host", "0.0.0.0", "--port", String(museInferencePort)]
+        var env = ProcessInfo.processInfo.environment
+        env["HF_HOME"] = Self.museModelsRoot
+        process.environment = env
+        let logHandle = FileHandle(forWritingAtPath: Self.museLogFile)
+        process.standardOutput = logHandle ?? FileHandle.nullDevice
+        process.standardError = logHandle ?? FileHandle.nullDevice
+        process.standardInput = FileHandle.nullDevice
+
+        do {
+            try process.run()
+            try? "\(process.processIdentifier)\n".write(toFile: Self.musePIDFile, atomically: true, encoding: .utf8)
+        } catch {
+            problem = "Could not start muse-inference: \(error.localizedDescription)"
+            try? logHandle?.close()
+            return
+        }
+
+        // Wait for /v1/models readiness (up to 120s for a cold 17 GB Metal load).
+        for _ in 0..<240 {
+            if !process.isRunning {
+                let tail = (try? String(contentsOfFile: Self.museLogFile, encoding: .utf8))?
+                    .split(separator: "\n").suffix(4).joined(separator: " ") ?? ""
+                problem = "muse-inference exited while loading (code \(process.terminationStatus)). \(tail)"
+                try? fm.removeItem(atPath: Self.musePIDFile)
+                try? logHandle?.close()
+                return
+            }
+            if await getJSON(museInferenceBase.appendingPathComponent("v1/models")) != nil {
+                try? logHandle?.close()
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        try? logHandle?.close()
+        problem = "muse-inference started (PID \(process.processIdentifier)), but port \(museInferencePort) did not respond within 120 seconds."
+    }
+
+    private func unloadFromMuseInference(_ model: LocalModel) async {
+        var pids: [pid_t] = []
+        if let raw = try? String(contentsOfFile: Self.musePIDFile, encoding: .utf8),
+           let pid = pid_t(raw.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 1 {
+            pids.append(pid)
+        }
+        if let lsofOut = await run("/usr/sbin/lsof", ["-t", "-iTCP:\(museInferencePort)", "-sTCP:LISTEN"], timeout: 5) {
+            for line in lsofOut.split(separator: "\n") {
+                if let pid = pid_t(line.trimmingCharacters(in: .whitespacesAndNewlines)),
+                   pid > 1, !pids.contains(pid),
+                   let cmd = await run("/bin/ps", ["-p", "\(pid)", "-o", "command="], timeout: 3),
+                   (cmd.contains("muse-inference") || cmd.contains("muse_inference") || cmd.contains("muse_glimmer")) {
+                    pids.append(pid)
+                }
+            }
+        }
+        for pid in pids {
+            kill(pid, SIGTERM)
+        }
+        for _ in 0..<25 {
+            if await getJSON(museInferenceBase.appendingPathComponent("v1/models")) == nil { break }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        if await getJSON(museInferenceBase.appendingPathComponent("v1/models")) != nil {
+            for pid in pids {
+                kill(pid, SIGKILL)
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+        }
+        try? FileManager.default.removeItem(atPath: Self.musePIDFile)
     }
 
     // MARK: - Apple Silicon MLX & Local Registry
@@ -621,6 +905,7 @@ final class LocalModelInventory: ObservableObject {
 
     private func readOllama() async -> ModelGroup {
         var group = ModelGroup(runtime: .ollama)
+        group.port = 11434
         let installedOnDisk = FileManager.default.isExecutableFile(atPath: "/opt/homebrew/bin/ollama")
             || FileManager.default.isExecutableFile(atPath: "/usr/local/bin/ollama")
         // A reachable Ollama daemon is authoritative even if its executable lives
@@ -632,6 +917,7 @@ final class LocalModelInventory: ObservableObject {
             }
             return group
         }
+        group.isServerLive = true
 
         var running: [String: Int64] = [:]
         if let ps = await getJSON(ollamaBase.appendingPathComponent("api/ps")),
@@ -710,6 +996,7 @@ final class LocalModelInventory: ObservableObject {
     /// already up, so it is asked only then.
     private func readLMStudio() async -> ModelGroup {
         var group = ModelGroup(runtime: .lmStudio)
+        group.port = 1234
 
         var loaded: [String: Int64] = [:]
         var isRunning = false
@@ -721,6 +1008,7 @@ final class LocalModelInventory: ObservableObject {
                 loaded[id] = 0
             }
         }
+        group.isServerLive = isRunning
 
         let onDisk = await Task.detached(priority: .utility) { Self.scanLMStudioStore() }.value
 
@@ -912,10 +1200,12 @@ final class LocalModelInventory: ObservableObject {
 
     private func readHermes() async -> ModelGroup {
         var group = ModelGroup(runtime: .hermes)
+        group.port = 18434
         guard let answer = await getJSON(hermesBase.appendingPathComponent("v1/models")),
               let list = answer["data"] as? [[String: Any]], !list.isEmpty else {
             return group
         }
+        group.isServerLive = true
 
         let serverMetrics = await getJSON(hermesBase.appendingPathComponent("v1/metrics"))
         let latestMetrics = serverMetrics?["latest"] as? [String: Any]
@@ -1360,6 +1650,7 @@ final class LocalModelInventory: ObservableObject {
 
         switch model.runtime {
         case .omlx: await loadInOMLX(model)
+        case .museInference: await loadInMuseInference(model)
         case .mlx: await loadInMLX(model)
         case .hermes: await loadInHermes(model)
         case .ollama: await loadInOllama(model)
@@ -1398,6 +1689,7 @@ final class LocalModelInventory: ObservableObject {
 
         switch model.runtime {
         case .omlx: await unloadFromOMLX(model)
+        case .museInference: await unloadFromMuseInference(model)
         case .mlx, .hermes: await unloadHermes()
         case .ollama: await unloadFromOllama(model)
         case .lmStudio: await unloadFromLMStudio(model)

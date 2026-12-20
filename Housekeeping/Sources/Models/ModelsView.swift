@@ -29,6 +29,7 @@ struct ModelsView: View {
     @ObservedObject var model: LocalModelInventory
     @Environment(\.uiStyle) private var style
     @State private var selectedFilter: ModelFilter = .all
+    @State private var copiedEndpoint: String?
 
     var body: some View {
         ScrollView {
@@ -421,6 +422,10 @@ struct ModelsView: View {
                     Spacer(minLength: 0)
                 }
 
+                if !model.livePortSummaries.isEmpty {
+                    portSummaryStrip
+                }
+
                 Text("“Free” is what is left after the memory apps are currently using, the memory macOS will not page out, and what the compressor is holding. A model does not have to fit inside it exactly — macOS will page and compress — but a model larger than it is how a session ends, so Housekeeping will not offer to load one.")
                     .font(style.smallFont)
                     .foregroundColor(style.secondaryText)
@@ -447,6 +452,44 @@ struct ModelsView: View {
         let label = count == 1 ? "1 model loaded" : "\(count) models loaded"
         guard held > 0 else { return label }
         return "\(label), holding \(ByteCountFormatter.string(fromByteCount: held, countStyle: .memory))"
+    }
+
+    private var portSummaryStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(model.livePortSummaries, id: \.port) { item in
+                    let copyTarget = item.lanURL ?? "http://127.0.0.1:\(item.port)/v1"
+                    let isCopied = copiedEndpoint == copyTarget
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(copyTarget, forType: .string)
+                        copiedEndpoint = copyTarget
+                    } label: {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(item.isLive ? style.positive : style.secondaryText.opacity(0.45))
+                                .frame(width: 7, height: 7)
+                            Text("\(item.label) :\(item.port)")
+                                .zoomSystemFont(size: 11, weight: .semibold, design: .rounded)
+                                .foregroundColor(item.isLive ? style.text : style.secondaryText)
+                            Text(isCopied ? "Copied" : (item.isLive ? "LIVE" : "IDLE"))
+                                .zoomSystemFont(size: 9, weight: .bold)
+                                .foregroundColor(isCopied ? style.accent : (item.isLive ? style.positive : style.secondaryText))
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(style.groupingBackground)
+                        .clipShape(Capsule())
+                        .overlay(
+                            Capsule()
+                                .stroke(item.isLive ? style.positive.opacity(0.45) : style.border, lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .help("Click to copy endpoint URL: \(copyTarget)")
+                }
+            }
+        }
     }
 
     private func reading(_ title: String, _ value: String) -> some View {
@@ -479,13 +522,42 @@ struct ModelsView: View {
 
         if !visibleModels.isEmpty || (selectedFilter == .all && group.hint != nil) {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .center, spacing: 8) {
                     Text(group.runtime.title)
                         .font(style.labelFont)
                     Text(visibleModels.count == 1 ? "1 model" : "\(visibleModels.count) models")
                         .font(style.smallFont)
                         .foregroundColor(style.secondaryText)
+                    if let port = group.port {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(group.isServerLive ? style.positive : style.secondaryText.opacity(0.45))
+                                .frame(width: 6, height: 6)
+                            Text(group.isServerLive ? "LIVE :\(port)" : ":\(port) STOPPED")
+                                .zoomSystemFont(size: 9, weight: .bold, design: .rounded)
+                                .foregroundColor(group.isServerLive ? style.positive : style.secondaryText)
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(style.groupingBackground)
+                        .clipShape(Capsule())
+                        .overlay(
+                            Capsule()
+                                .stroke(group.isServerLive ? style.positive.opacity(0.4) : style.border, lineWidth: 1)
+                        )
+                    }
                     Spacer(minLength: 0)
+                    if let lanURL = group.lanURL {
+                        ThemeButton(
+                            title: copiedEndpoint == lanURL ? "Copied URL" : "Copy LAN URL",
+                            systemImage: copiedEndpoint == lanURL ? "checkmark" : "doc.on.doc",
+                            help: "Copies \(lanURL) so another Mac (like sonmac) can talk to this server."
+                        ) {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(lanURL, forType: .string)
+                            copiedEndpoint = lanURL
+                        }
+                    }
                 }
                 Text(group.runtime.summary)
                     .font(style.smallFont)
