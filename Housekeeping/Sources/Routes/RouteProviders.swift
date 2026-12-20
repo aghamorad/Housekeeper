@@ -722,6 +722,8 @@ struct SurfsharkProvider: VPNProvider {
     let managesSystemTunnel = false
 
     private static let protocols: [(id: String, title: String, note: String)] = [
+        ("dausos", "Dausos (TLS 443 · Post-Quantum)",
+         "Surfshark's post-quantum protocol. Probes TCP port 443 (Dausos TLS 1.3 control channel) plus live ping/jitter without touching your current VPN."),
         ("wireguard", "WireGuard",
          "Tests Surfshark server reachability, port 443/51820 readiness, and live ping/jitter without touching your current VPN."),
         ("openvpntcp", "OpenVPN TCP (1443/443)",
@@ -942,6 +944,8 @@ struct SurfsharkProvider: VPNProvider {
         // 2. Protocol-specific non-blocking TCP port handshake check.
         let tcpPorts: [UInt16]
         switch target.proto {
+        case "dausos":
+            tcpPorts = [443]
         case "openvpntcp":
             tcpPorts = [1443, 443]
         case "wireguard":
@@ -981,6 +985,19 @@ struct SurfsharkProvider: VPNProvider {
         }
 
         switch target.proto {
+        case "dausos":
+            if let tcp = tcpSeconds {
+                result.connectSeconds = tcp
+                result.fetchSeconds = tcp
+                result.fetchSucceeded = true
+                if result.pingMs == nil {
+                    result.pingMs = tcp * 1000.0
+                    result.packetLoss = 0
+                }
+            } else {
+                result.failureReason = "TCP port 443 (Dausos control channel) unreachable or filtered on \(hostname)"
+            }
+
         case "openvpntcp":
             if let tcp = tcpSeconds {
                 result.connectSeconds = tcp
