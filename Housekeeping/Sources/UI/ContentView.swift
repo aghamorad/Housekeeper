@@ -821,7 +821,7 @@ struct ScreenChrome<Content: View>: View {
     private var credit: some View {
         HStack(spacing: 0) {
             Spacer(minLength: 0)
-            BenignMonsterWatermark(height: 11.5, fontSize: 9.5, opacity: 0.40)
+            BenignMonsterWatermark(height: 9, fontSize: 7.5, opacity: 0.30)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
@@ -1216,11 +1216,11 @@ private struct JobBar: View {
             .padding(.top, 8)
             .padding(.bottom, 6)
             HStack(alignment: .center) {
-                BenignMonsterWatermark(height: 12, fontSize: 9.5, opacity: 0.42)
+                BenignMonsterWatermark(height: 9, fontSize: 7.5, opacity: 0.30)
                 Spacer(minLength: 8)
                 Text(AppState.currentVersion)
-                    .zoomSystemFont(size: 9.5)
-                    .foregroundStyle(.secondary.opacity(0.38))
+                    .zoomSystemFont(size: 7.5)
+                    .foregroundStyle(.secondary.opacity(0.27))
             }
             .padding(.horizontal, 18).padding(.bottom, 12)
         }

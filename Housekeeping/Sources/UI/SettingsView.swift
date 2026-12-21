@@ -415,10 +415,10 @@ struct SettingsView: View {
                         Text("Housekeeper")
                             .zoomSystemFont(size: 16, weight: .bold)
                         BenignMonsterWatermark(
-                            height: 11,
-                            fontSize: 10.5,
+                            height: 9.5,
+                            fontSize: 9.5,
                             text: "Made by Morad · Benign Monster",
-                            opacity: 0.58
+                            opacity: 0.45
                         )
                     }
                 }

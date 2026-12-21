@@ -176,16 +176,16 @@ public enum HousekeeperMascot {
 /// Whisper-quiet ambient maker's mark (tiny auto-tinted Benign Monster octopus + understated label).
 /// Never boxed, bolded, or announced — sits calmly in spare footer space alongside app chrome.
 public struct BenignMonsterWatermark: View {
-    var height: CGFloat = 12
-    var fontSize: CGFloat = 9.5
+    var height: CGFloat = 9
+    var fontSize: CGFloat = 7.5
     var text: String = "Made by Morad"
-    var opacity: Double = 0.42
+    var opacity: Double = 0.30
 
     public init(
-        height: CGFloat = 12,
-        fontSize: CGFloat = 9.5,
+        height: CGFloat = 9,
+        fontSize: CGFloat = 7.5,
         text: String = "Made by Morad",
-        opacity: Double = 0.42
+        opacity: Double = 0.30
     ) {
         self.height = height
         self.fontSize = fontSize
@@ -194,7 +194,7 @@ public struct BenignMonsterWatermark: View {
     }
 
     public var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 3.5) {
             if let mark = HousekeeperMascot.loadBenignMonsterWatermark() {
                 Image(nsImage: mark)
                     .renderingMode(.template)
