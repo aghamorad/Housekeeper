@@ -414,9 +414,12 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Housekeeper")
                             .zoomSystemFont(size: 16, weight: .bold)
-                        Text("Made by Morad · Benign Monster")
-                            .zoomSystemFont(size: 12)
-                            .foregroundStyle(.secondary)
+                        BenignMonsterWatermark(
+                            height: 11,
+                            fontSize: 10.5,
+                            text: "Made by Morad · Benign Monster",
+                            opacity: 0.58
+                        )
                     }
                 }
                 .padding(.vertical, 4)

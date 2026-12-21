@@ -821,17 +821,15 @@ struct ScreenChrome<Content: View>: View {
     private var credit: some View {
         HStack(spacing: 0) {
             Spacer(minLength: 0)
-            Text("Made by Morad")
-                .font(style.smallFont)
-                .foregroundStyle(style.secondaryText.opacity(0.7))
+            BenignMonsterWatermark(height: 11.5, fontSize: 9.5, opacity: 0.40)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 5)
+        .padding(.vertical, 4)
         .background(style.rowBackground)
         .overlay(alignment: .top) {
             Rectangle()
-                .fill(style.border.opacity(0.55))
-                .frame(height: 1)
+                .fill(style.border.opacity(0.35))
+                .frame(height: 0.75)
         }
     }
 }
@@ -1217,12 +1215,14 @@ private struct JobBar: View {
             .padding(.horizontal, 10)
             .padding(.top, 8)
             .padding(.bottom, 6)
-            HStack {
-                Text("Made by Morad")
-                Spacer()
+            HStack(alignment: .center) {
+                BenignMonsterWatermark(height: 12, fontSize: 9.5, opacity: 0.42)
+                Spacer(minLength: 8)
                 Text(AppState.currentVersion)
-            }.zoomSystemFont(size: 10).foregroundStyle(.tertiary)
-                .padding(.horizontal, 18).padding(.bottom, 12)
+                    .zoomSystemFont(size: 9.5)
+                    .foregroundStyle(.secondary.opacity(0.38))
+            }
+            .padding(.horizontal, 18).padding(.bottom, 12)
         }
         .background {
             RoundedRectangle(cornerRadius: 28, style: .continuous)

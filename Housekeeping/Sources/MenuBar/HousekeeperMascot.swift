@@ -126,6 +126,21 @@ public enum HousekeeperMascot {
         loadOriginalMascot() ?? loadMacCleaning()
     }
 
+    // MARK: - 7. Ambient Benign Monster Watermark (Apps Only, Never Documents)
+
+    /// Cached monochrome template of the Benign Monster stippled octopus mark.
+    /// Automatically tints to the surrounding ink in both Light and Dark Mode.
+    private static let benignMonsterWatermarkCache: NSImage? = {
+        guard let raw = loadNamedAsset("benign-monster-octopus.png") else { return nil }
+        let templated = (raw.copy() as? NSImage) ?? raw
+        templated.isTemplate = true
+        return templated
+    }()
+
+    public static func loadBenignMonsterWatermark() -> NSImage? {
+        benignMonsterWatermarkCache
+    }
+
     // MARK: - Helper Loader
 
     private static func loadNamedAsset(_ filename: String) -> NSImage? {
@@ -155,5 +170,47 @@ public enum HousekeeperMascot {
         }
 
         return nil
+    }
+}
+
+/// Whisper-quiet ambient maker's mark (tiny auto-tinted Benign Monster octopus + understated label).
+/// Never boxed, bolded, or announced — sits calmly in spare footer space alongside app chrome.
+public struct BenignMonsterWatermark: View {
+    var height: CGFloat = 12
+    var fontSize: CGFloat = 9.5
+    var text: String = "Made by Morad"
+    var opacity: Double = 0.42
+
+    public init(
+        height: CGFloat = 12,
+        fontSize: CGFloat = 9.5,
+        text: String = "Made by Morad",
+        opacity: Double = 0.42
+    ) {
+        self.height = height
+        self.fontSize = fontSize
+        self.text = text
+        self.opacity = opacity
+    }
+
+    public var body: some View {
+        HStack(spacing: 4) {
+            if let mark = HousekeeperMascot.loadBenignMonsterWatermark() {
+                Image(nsImage: mark)
+                    .renderingMode(.template)
+                    .interpolation(.high)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(height: height)
+                    .accessibilityHidden(true)
+            }
+            Text(text)
+                .zoomSystemFont(size: fontSize, weight: .regular)
+                .lineLimit(1)
+        }
+        .foregroundStyle(.secondary.opacity(opacity))
+        .help("Benign Monster")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(text), Benign Monster")
     }
 }
