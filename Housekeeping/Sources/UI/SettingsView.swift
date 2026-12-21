@@ -414,7 +414,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Housekeeper")
                             .zoomSystemFont(size: 16, weight: .bold)
-                        Text("Made by Morad · Benign Monster Works")
+                        Text("Made by Morad · Benign Monster")
                             .zoomSystemFont(size: 12)
                             .foregroundStyle(.secondary)
                     }
@@ -426,7 +426,7 @@ struct SettingsView: View {
                 updateRow
                 LabeledContent("Apps it knows", value: "\(RuleEngine.shared.applications.count)")
                 LabeledContent("Purpose", value: "Find storage, explain it, and move nothing without you.")
-                LabeledContent("Studio", value: "Benign Monster Works")
+                LabeledContent("Studio", value: "Benign Monster")
                 LabeledContent("Author", value: "Made by Morad")
             }
 
