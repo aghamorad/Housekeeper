@@ -1,3 +1,33 @@
+## 2026-12-21 — Added Bookkeeping Studio (Safari + Chrome Bookmark Merger & Organizer)
+
+- **Added `Housekeeping/Sources/Bookkeeping/`:**
+  - `BookkeepingModels.swift`: Sources, items, 2-level shelves, brain kinds (`Rules Only`, `Apple Foundation`, `Ollama`, `oMLX`, `Custom API`), modes (`Step by Step`, `Organize All at Once`), undo snapshots, export results.
+  - `BookkeepingParser.swift`: Auto-discovers Safari `~/Library/Safari/Bookmarks.plist` (with Full Disk Access check) and Chrome profiles via `Local State` (`AccountBookmarks` + legacy `Bookmarks`), plus Netscape `.html`, Safari Export `.zip`, and UTF-8/BOM `.csv` imports.
+  - `BookkeepingEngine.swift`: Normalizes URLs (scheme-agnostic, strips `www.`, trailing slashes, and tracking params), harmonizes/cleans titles (preserving Persian), strips emojis, enforces **2-level bookkeeping shelves** with zero single-item subfolders, and exports Netscape `.html`, UTF-8-BOM `.csv`, and `Merge Report.md`. Never overwrites cloud-synced browser files directly.
+  - `BookkeepingAIOrganizer.swift`: Guards Apple `FoundationModels` with `#if canImport(FoundationModels)` + `@available(macOS 26.0, *)` for macOS 13+ compilation, supports local Ollama/oMLX and optional custom OpenAI-compatible endpoints, and sends only `domain`, `title`, and `originalFolders`.
+  - `BookkeepingModel.swift`: State coordinator, step-by-step shelf review, inline rename/move, undo stack, and export.
+- **Added `Housekeeping/Sources/UI/BookkeepingView.swift`** and wired `.bookkeeping` into `AppState.swift`, `ContentView.swift` (`More Tools` right under `Bookbind Studio`), `script/typecheck.sh`, and `Housekeeping.xcodeproj/project.pbxproj` (`F10000C1..C6` / `F20000C1..C6`).
+- **Updated `AGENTS.md`** with Bookkeeping non-negotiable invariants and recommended skills (`harness-engineering`, `anti-slop-design`, `grandparent-ergonomics`, `macos-app-craft`, `final-quality-gate`).
+- **Desktop merge completed:** `/Users/morad/Desktop/Bookmarks/Organized/` (`2,366` raw -> `786` unique, `1,580` duplicates removed, 2-level zero-emoji shelves, originals untouched).
+- **Added QA hardening, optimization, and regression/stress coverage:**
+  - `BookkeepingParser.swift`: Added `BookkeepingParserError` with plain-English errors for corrupt plist, malformed Chrome JSON, invalid/password-protected ZIP, missing `Bookmarks.html` in ZIP, missing CSV URL column, and unreadable files; added `isoLatin1` fallback for non-UTF-8 text files.
+  - `BookkeepingAIOrganizer.swift`: Added `Task.isCancelled` exit guard inside `organizeBatch`.
+  - `BookkeepingModel.swift`: Cached `shelves`, `parentFolders`, and `filteredItems` so SwiftUI redraws avoid repeated sorting/filtering; added atomic auto-draft persistence (`~/Library/Application Support/Housekeeper/bookkeeping-draft.json`) + `discardDraft()`.
+  - `script/package_release.sh` & `script/test_safety.sh`: Registered `Housekeeping/Sources/Bookkeeping/*.swift`.
+  - `HousekeepingTests/SafetyTests.swift`: Added `bookkeepingTests(testRoot:)` (21 new assertions covering URL normalization, deduplication, Persian title preservation, emoji stripping, 1-item subfolder folding, corrupt plist/JSON/CSV/ZIP/truncated HTML hardening, HTML + byte-level UTF-8-BOM CSV round-trip parity, AI suggestion validation, and a 5,000-bookmark stress test).
+- **Updated `harness-engineering` skill** (`/Users/morad/Skills/harness-engineering/SKILL.md`) with the Five-Pillar Software QA Pass (Stress testing, Debugging, Optimization, Hardening, Regression testing) and ran `sync_skills.py --local-only` (`LIBRARY LINT: PASS`, 14/14 harness stores).
+- **Verified:**
+  - `bash script/typecheck.sh`: PASS (`-warnings-as-errors`)
+  - `python3 script/check_harness.py`: `33 passed, 0 failed` (160 Swift sources registered once)
+  - `bash script/test_safety.sh`: `515 assertions` passed
+  - `python3 script/audit_ui_controls.py`: `0` literal empty actions across `160` Swift files
+  - `python3 /Users/Morad/Skills/anti-slop-design/scripts/scan_ui_slop.py Housekeeping/Sources/UI/BookkeepingView.swift`: `0 BAN, 0 WARN, 0 INFO`
+  - `bash script/package_release.sh dist/v0.38.28-bookkeeping`: PASS (`52` universal Mach-O files, `x86_64` + `arm64`, no external absolute dependencies; SHA-256 `2fd700b943704a709679b5448ff9b24fbfae2f9e9bcfb366f05421fc2c4c6890`)
+- **Installed & verified on both Macs (2026-12-21):**
+  - **M5 Pro:** `0.38.28 (104)` with Bookkeeping, `codesign --verify --deep --strict` PASS, SHA-256 `0814d94cb6e1ea50d41da25e19687629813e232b0348c6be8f7bd649a5ed50c5`, old bundle moved to `~/.Trash`, relaunched in background.
+  - **M1 (`sonmac`, `192.168.0.122`):** upgraded from `0.38.17 (93)` to `0.38.28 (104)` via SSH `tar` stream, `codesign --verify --deep --strict` PASS, identical SHA-256 `0814d94cb6e1ea50d41da25e19687629813e232b0348c6be8f7bd649a5ed50c5`, old bundle moved to M1 `~/.Trash`, relaunched in background.
+- **Next step:** Visually open **More Tools → Bookkeeping** on either Mac to test the new screen.
+
 ## 2026-12-20 — Housekeeper 0.38.27 (103) & Standalone MediaDock 9 v0.4.1 (10): Zero `pipx` Requirement (`gamdl` via Homebrew, `spotdl` via `uv` or Private App Venv)
 
 - **Removed `pipx` as a required dependency (`MediaDock/MediaDockModels.swift`, `MediaDock/CommandRuntime.swift`, `MediaDock/AppModel.swift`, `MediaDock/MainViews.swift`, `Core/HardwareProfile.swift`):**

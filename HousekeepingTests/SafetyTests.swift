@@ -1979,8 +1979,96 @@ struct SafetyTests {
 
         try driveHealthAndBlockedAppTests()
         try mediaDockTests(testRoot: testRoot)
+        try bookkeepingTests(testRoot: testRoot)
 
-        print("Housekeeping safety, scanner, classification, explanation, last-used age, running-application, quarantine, quarantine-migration, cleanup-history, left-alone-list, working-copy-guard, path-display, office-add-in-audit, two-folder-reconcile, cleaner-scope, space-lens, trash-scope, route-tunnel-state, launch-behavior, permissions-setup, drive-health, blocked-app-watcher, mediadock, and self-update tests passed: \(assertionCount) assertions")
+        print("Housekeeping safety, scanner, classification, explanation, last-used age, running-application, quarantine, quarantine-migration, cleanup-history, left-alone-list, working-copy-guard, path-display, office-add-in-audit, two-folder-reconcile, cleaner-scope, space-lens, trash-scope, route-tunnel-state, launch-behavior, permissions-setup, drive-health, blocked-app-watcher, mediadock, bookkeeping, and self-update tests passed: \(assertionCount) assertions")
+    }
+
+    private static func bookkeepingTests(testRoot: URL) throws {
+        // 1. URL normalization strips tracking params, www, trailing slash, and scheme differences
+        let normA = BookkeepingEngine.normalizeURL("http://www.Example.com/path/?utm_source=x&id=42&fbclid=abc/")
+        let normB = BookkeepingEngine.normalizeURL("https://example.com/path?id=42")
+        try expect(normA == normB, "URL normalization should merge http/https, www, trailing slash, and tracking params while preserving id=42.")
+        try expect(
+            BookkeepingEngine.preferredURL(["http://example.com/a?utm_source=test", "https://example.com/a"]) == "https://example.com/a",
+            "Preferred URL should choose clean HTTPS without tracking parameters."
+        )
+        try expect(
+            BookkeepingEngine.normalizeURL("javascript:alert(1)") == "javascript:alert(1)",
+            "Bookmarklets must be preserved intact."
+        )
+
+        // 2. Deduplication, emoji stripping, Persian preservation, and 1-item subfolder folding
+        let rawSample: [RawBookmarkRecord] = [
+            RawBookmarkRecord(sourceName: "Safari", folderPath: ["Favorites", "Favorites", "🇮🇷 Iran & Persian", "Bookstores"], title: "کتابخانه ملی ایران", url: "http://www.nlai.ir/?utm_medium=email", addDate: nil),
+            RawBookmarkRecord(sourceName: "Chrome", folderPath: ["Bookmarks Bar", "🇮🇷 Iran & Persian", "Iranian Bookstores"], title: "https://nlai.ir", url: "https://nlai.ir/", addDate: nil),
+            RawBookmarkRecord(sourceName: "Safari", folderPath: ["Bookmarks Bar", "Tools & Infrastructure", "Bookmarklets"], title: "Clean Page", url: "javascript:void(0)", addDate: nil),
+            RawBookmarkRecord(sourceName: "Chrome", folderPath: ["Bookmarks Bar", "Finance & Work", "Career"], title: "Academic Jobs", url: "https://jobs.ac.uk", addDate: nil)
+        ]
+        let merged = BookkeepingEngine.mergeAndOrganize(rawSample)
+        try expect(merged.items.count == 3, "Expected 3 unique bookmarks after deduplicating nlai.ir.")
+        try expect(merged.stats.duplicatesRemoved == 1, "Expected 1 duplicate removed.")
+        let nlai = merged.items.first(where: { $0.domain.contains("nlai.ir") })
+        try expect(nlai?.title == "کتابخانه ملی ایران", "Should prefer Persian human title over raw URL.")
+        try expect(nlai?.parentFolder == "Iran and Persian", "Should strip emojis and sort into Iran and Persian.")
+        let jobItem = merged.items.first(where: { $0.domain.contains("jobs.ac.uk") })
+        try expect(jobItem?.subFolder != "Career", "Single-item subfolder should fold into sibling.")
+        try expect(merged.items.contains(where: { $0.parentFolder == "Bookmarklets" }), "Bookmarklet should land in Bookmarklets.")
+
+        // 3. Hardening against corrupt / empty / invalid inputs
+        let corruptPlistURL = testRoot.appendingPathComponent("corrupt.plist")
+        try Data("not a plist".utf8).write(to: corruptPlistURL)
+        var plistFailedSafely = false
+        do { _ = try BookkeepingParser.parseSafariPlist(at: corruptPlistURL, sourceName: "CorruptPlist") } catch { plistFailedSafely = true }
+        try expect(plistFailedSafely, "Corrupt Safari plist must fail safely with an error.")
+
+        let corruptJSONURL = testRoot.appendingPathComponent("corrupt.json")
+        try Data("{broken json".utf8).write(to: corruptJSONURL)
+        var jsonFailedSafely = false
+        do { _ = try BookkeepingParser.parseChromeJSON(at: corruptJSONURL, sourceName: "CorruptJSON") } catch { jsonFailedSafely = true }
+        try expect(jsonFailedSafely, "Corrupt Chrome JSON must fail safely with an error.")
+
+        var csvFailedSafely = false
+        do { _ = try BookkeepingParser.parseCSVChecked("Name,Category\nFoo,Bar\n", sourceName: "BadCSV") } catch { csvFailedSafely = true }
+        try expect(csvFailedSafely, "CSV without a URL column must fail safely with an error.")
+
+        let badZipURL = testRoot.appendingPathComponent("bad.zip")
+        try Data("not a zip".utf8).write(to: badZipURL)
+        var zipFailedSafely = false
+        do { _ = try BookkeepingParser.parseSafariZIP(at: badZipURL, sourceName: "BadZip") } catch { zipFailedSafely = true }
+        try expect(zipFailedSafely, "Invalid zip must fail safely with an error.")
+
+        let truncatedHTML = BookkeepingParser.parseNetscapeHTML("<DL><DT><H3>Open<DT><A HREF=\"https://example.com\">Example", sourceName: "Truncated")
+        try expect(truncatedHTML.isEmpty || truncatedHTML.count == 1, "Truncated HTML must never crash.")
+
+        // 4. Round-trip export -> re-parse parity (HTML + UTF-8-BOM CSV)
+        let exportDir = testRoot.appendingPathComponent("bookkeeping-export")
+        let exported = try BookkeepingEngine.exportAll(items: merged.items, stats: merged.stats, to: exportDir)
+        let htmlText = try String(contentsOf: exported.htmlURL, encoding: .utf8)
+        let reparsedHTML = BookkeepingParser.parseNetscapeHTML(htmlText, sourceName: "Reimport")
+        try expect(reparsedHTML.count == merged.items.count, "HTML export round-trip count must match.")
+        let csvData = try Data(contentsOf: exported.csvURL)
+        try expect(csvData.starts(with: [0xEF, 0xBB, 0xBF]), "CSV export must start with UTF-8 BOM bytes for Persian support in Excel/Numbers.")
+        let csvText = String(decoding: csvData, as: UTF8.self)
+        let reparsedCSV = BookkeepingParser.parseCSV(csvText, sourceName: "ReimportCSV")
+        try expect(reparsedCSV.count == merged.items.count, "CSV export round-trip count must match.")
+
+        // 5. AI suggestion parser ignores emojis and rejects invalid parent folders
+        let badAI = BookkeepingAIOrganizer.parseSuggestion("{\"title\":\"Test\",\"parentFolder\":\"Invented\",\"subFolder\":\"X\"}")
+        try expect(badAI == nil, "AI suggestion with unknown parent folder must be rejected.")
+        let goodAI = BookkeepingAIOrganizer.parseSuggestion("Here is JSON: {\"title\":\"📚 Clean Title\",\"parentFolder\":\"Reading List\",\"subFolder\":\"Essays\",\"reason\":\"Long read\"}")
+        try expect(goodAI?.title == "Clean Title" && goodAI?.parentFolder == "Reading List", "AI suggestion parser should strip emojis and extract valid JSON.")
+
+        // 6. Stress test: 5,000 bookmarks (2,500 unique x 2 copies)
+        var stressRecords: [RawBookmarkRecord] = []
+        stressRecords.reserveCapacity(5_000)
+        for i in 0..<2_500 {
+            stressRecords.append(RawBookmarkRecord(sourceName: "Safari", folderPath: ["Downloads & Media", "Mac Software"], title: "App \(i)", url: "https://example\(i).org/download?utm_source=safari", addDate: nil))
+            stressRecords.append(RawBookmarkRecord(sourceName: "Chrome", folderPath: ["Downloads & Media", "Mac Software"], title: "App \(i)", url: "http://www.example\(i).org/download/", addDate: nil))
+        }
+        let stressResult = BookkeepingEngine.mergeAndOrganize(stressRecords)
+        try expect(stressResult.items.count == 2_500, "Stress test should deduplicate 5,000 bookmarks down to 2,500 unique items.")
+        try expect(stressResult.stats.duplicatesRemoved == 2_500, "Stress test should report 2,500 duplicates removed.")
     }
 
     private static func mediaDockTests(testRoot: URL) throws {

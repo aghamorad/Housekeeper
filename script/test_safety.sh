@@ -96,6 +96,10 @@ mkdir -p "$BUILD_DIR/ModuleCache"
   "$ROOT_DIR/Housekeeping/Sources/SelfUpdate/SelfUpdateCheck.swift" \
   "$ROOT_DIR/Housekeeping/Sources/MediaDock/MediaDockModels.swift" \
   "$ROOT_DIR/Housekeeping/Sources/MediaDock/MediaDockDiagnostics.swift" \
+  "$ROOT_DIR/Housekeeping/Sources/Bookkeeping/BookkeepingModels.swift" \
+  "$ROOT_DIR/Housekeeping/Sources/Bookkeeping/BookkeepingParser.swift" \
+  "$ROOT_DIR/Housekeeping/Sources/Bookkeeping/BookkeepingEngine.swift" \
+  "$ROOT_DIR/Housekeeping/Sources/Bookkeeping/BookkeepingAIOrganizer.swift" \
   "$ROOT_DIR/HousekeepingTests/SafetyTests.swift" \
   -o "$BUILD_DIR/HousekeepingSafetyTests"
 

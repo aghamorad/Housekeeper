@@ -81,6 +81,7 @@ SOURCES=(
   "$ROOT_DIR"/Housekeeping/Sources/Phone/*.swift
   "$ROOT_DIR"/Housekeeping/Sources/MediaDock/*.swift
   "$ROOT_DIR"/Housekeeping/Sources/Bookbind/*.swift
+  "$ROOT_DIR"/Housekeeping/Sources/Bookkeeping/*.swift
   "$ROOT_DIR"/Housekeeping/Sources/Models/*.swift
 )
 

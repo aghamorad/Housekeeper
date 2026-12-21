@@ -57,6 +57,7 @@ struct ContentView: View {
             case .fanControl: FanControlView()
             case .uninstaller: UninstallerModernView()
             case .appRepair: AppRepairView()
+            case .bookkeeping: BookkeepingView()
             case .batteryHealth: BatteryHealthView()
             case .driveHealth: DriveHealthView()
             case .vpnTunnels: VPNTunnelsView()
@@ -272,6 +273,7 @@ struct ContentView: View {
         case .fanControl: return "Cooling & Fans"
         case .uninstaller: return "Uninstall Apps"
         case .appRepair: return "Open a Downloaded App"
+        case .bookkeeping: return "Bookkeeping"
         case .batteryHealth: return "Battery Health"
         case .driveHealth: return "Drive Health & SSD Wear"
         case .vpnTunnels: return "VPN Tunnels"
@@ -300,6 +302,7 @@ struct ContentView: View {
         case .fanControl: return "Live thermal sensors and cooling"
         case .uninstaller: return "Remove apps along with leftover files"
         case .appRepair: return "Clear a download flag, nothing else"
+        case .bookkeeping: return "Merge and organize Safari & Chrome bookmarks"
         case .batteryHealth: return "Cycle count, wear, and sleep drain"
         case .driveHealth: return "SMART wear, temperature, unsafe shutdowns, and USB link stability"
         case .vpnTunnels: return "Inspect active utun tunnels and services"
@@ -1187,6 +1190,9 @@ private struct JobBar: View {
                         if let job = allJobs.first(where: { $0.id == "bookbind" }) {
                             sidebarJob(job, customTitle: "Bookbind Studio", customIcon: "book.closed.fill")
                         }
+                        if let job = allJobs.first(where: { $0.id == "bookkeeping" }) {
+                            sidebarJob(job, customTitle: "Bookkeeping", customIcon: "bookmark.square")
+                        }
                         if let job = allJobs.first(where: { $0.id == "spoof-location" }) {
                             sidebarJob(job, customTitle: "Spoof Location", customIcon: "location.slash")
                         }
@@ -1340,6 +1346,7 @@ private struct JobBar: View {
         case .setupCheck: return "check-my-setup"
         case .mediaDock: return "mediadock"
         case .bookbind: return "bookbind"
+        case .bookkeeping: return "bookkeeping"
         case .routes: return "test-routes"
         case .phone: return "spoof-location"
         case .localModels: return "local-models"
@@ -1574,6 +1581,15 @@ private struct JobBar: View {
                 zone: .app,
                 help: "Drag an app in to clear the download flag macOS puts on files from the internet. It changes nothing else — the signature and contents stay as the developer shipped them.",
                 action: { appState.showAppRepair = true }
+            ),
+
+            Job(
+                id: "bookkeeping",
+                title: "Bookkeeping",
+                systemImage: "bookmark.square",
+                zone: .app,
+                help: "Merge Safari and Chrome bookmarks, remove duplicates and emojis, and organize everything into clean 2-level shelves.",
+                action: { appState.showBookkeeping = true }
             ),
 
             Job(
