@@ -337,6 +337,12 @@ if sys.platform == "darwin":
     except (subprocess.SubprocessError, OSError, KeyError, StopIteration, ValueError) as exc:
         fail(f"Could not verify Xcode source membership: {exc}")
 
+upd_src = read("Housekeeping/Sources/SelfUpdate/SelfUpdateEngine.swift")
+if "isAllowedUpdateURL" in upd_src and "guard let sumsURL = release.checksumsURL" in upd_src and 'done("checked")' not in upd_src:
+    ok("SelfUpdateEngine enforces fail-closed SHA256SUMS.txt & official GitHub HTTPS host check")
+else:
+    fail("SelfUpdateEngine must strictly require SHA256SUMS.txt and validate official GitHub HTTPS hosts")
+
 for c in CHECKS: print(c)
 for e in ERRORS: print(e, file=sys.stderr)
 print(f"\nHarness Check Summary: {len(CHECKS)} passed, {len(ERRORS)} failed")
