@@ -1325,7 +1325,8 @@ private struct JobBar: View {
         if FileManager.default.fileExists(atPath: bundlePath.path), let img = NSImage(contentsOf: bundlePath) {
             return img
         }
-        let devPath = URL(fileURLWithPath: "/Users/Morad/C3PO/Housekeeping/Housekeeping/Resources/BenignMonster/mascot.png")
+        let devPath = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("C3PO/Housekeeping/Housekeeping/Resources/BenignMonster/mascot.png")
         if FileManager.default.fileExists(atPath: devPath.path), let img = NSImage(contentsOf: devPath) {
             return img
         }

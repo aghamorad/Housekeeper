@@ -63,10 +63,12 @@ public enum HousekeeperMascot {
         }
 
         // 2. Development Workspace Paths
+        let benignDir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("C3PO/Housekeeping/Housekeeping/Resources/BenignMonster", isDirectory: true)
         let devPaths = [
-            URL(fileURLWithPath: "/Users/Morad/C3PO/Housekeeping/Housekeeping/Resources/BenignMonster/menu_bar_template.png"),
-            URL(fileURLWithPath: "/Users/Morad/C3PO/Housekeeping/Housekeeping/Resources/BenignMonster/menu_bar_template@2x.png"),
-            URL(fileURLWithPath: "/Users/Morad/C3PO/Housekeeping/Housekeeping/Resources/BenignMonster/menu_bar_template.tiff")
+            benignDir.appendingPathComponent("menu_bar_template.png"),
+            benignDir.appendingPathComponent("menu_bar_template@2x.png"),
+            benignDir.appendingPathComponent("menu_bar_template.tiff")
         ]
         for url in devPaths {
             if FileManager.default.fileExists(atPath: url.path), let img = NSImage(contentsOf: url) {
@@ -159,13 +161,9 @@ public enum HousekeeperMascot {
         }
 
         // 3. Development Workspace Paths
-        let devURL = URL(fileURLWithPath: "/Users/Morad/C3PO/Housekeeping/Housekeeping/Resources/BenignMonster/\(filename)")
+        let devURL = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("C3PO/Housekeeping/Housekeeping/Resources/BenignMonster/\(filename)")
         if FileManager.default.fileExists(atPath: devURL.path), let img = NSImage(contentsOf: devURL) {
-            return img
-        }
-
-        let fallbackDevURL = URL(fileURLWithPath: "/Users/Morad/C3PO/.work/hkfix/Housekeeping/Housekeeping/Resources/BenignMonster/\(filename)")
-        if FileManager.default.fileExists(atPath: fallbackDevURL.path), let img = NSImage(contentsOf: fallbackDevURL) {
             return img
         }
 

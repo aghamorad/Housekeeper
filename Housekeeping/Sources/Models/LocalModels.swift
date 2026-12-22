@@ -428,8 +428,8 @@ final class LocalModelInventory: ObservableObject {
     // MARK: - Muse Inference (Meta ExecuTorch Metal Server on :8010)
 
     nonisolated private static let museModelsRoot = "/Volumes/SANDISK-MO/AI Work/Models/Muse Inference"
-    nonisolated private static let museCLIPath = "/Users/morad/.local/bin/muse-cli"
-    nonisolated private static let museVenvBin = "/Users/morad/C3PO/Tools/muse-inference/.venv/bin/muse-inference"
+    nonisolated private static let museCLIPath = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/muse-cli").path
+    nonisolated private static let museVenvBin = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("C3PO/Tools/muse-inference/.venv/bin/muse-inference").path
     nonisolated private static let musePIDFile: String = {
         let appSupport = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Housekeeper", isDirectory: true)
@@ -729,7 +729,7 @@ final class LocalModelInventory: ObservableObject {
                 let isCurrent = (currentTarget == resolved.path) || (currentTarget == entry.path)
 
                 let isLoaded = isServerRunning && (
-                    (isCurrent && (loadedIDs.contains("/Users/Morad/.mlx-lm/models/current") || loadedIDs.contains(currentLink)))
+                    (isCurrent && (loadedIDs.contains(currentLink) || loadedIDs.contains(mlxModelsURL.appendingPathComponent("current").path)))
                     || loadedIDs.contains(resolved.path)
                     || loadedIDs.contains(entry.path)
                     || (loadedModelPath != nil && (loadedModelPath == resolved.path || loadedModelPath == entry.path))
@@ -782,7 +782,7 @@ final class LocalModelInventory: ObservableObject {
                 let isLLM = (category == "llm")
 
                 let isLoaded = isServerRunning && isLLM && (
-                    (isCurrent && (loadedIDs.contains("/Users/Morad/.mlx-lm/models/current") || loadedIDs.contains(currentLink)))
+                    (isCurrent && (loadedIDs.contains(currentLink) || loadedIDs.contains(mlxModelsURL.appendingPathComponent("current").path)))
                     || loadedIDs.contains(resolved.path)
                     || loadedIDs.contains(entry.path)
                     || (loadedModelPath != nil && (loadedModelPath == resolved.path || loadedModelPath == entry.path))
@@ -1237,7 +1237,7 @@ final class LocalModelInventory: ObservableObject {
             return LocalModel(
                 id: "hermes:\(id)",
                 runtime: .hermes,
-                name: id.replacingOccurrences(of: "/Users/Morad/.mlx-lm/models/", with: ""),
+                name: id.replacingOccurrences(of: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".mlx-lm/models").path + "/", with: ""),
                 facts: facts,
                 loaded: isLoaded,
                 residentBytes: isLoaded ? residentBytes : nil,

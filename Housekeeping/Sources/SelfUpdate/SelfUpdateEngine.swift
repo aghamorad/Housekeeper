@@ -284,12 +284,27 @@ final class SelfUpdateEngine {
     /// downloads the release zip, verifies SHA-256 against SHA256SUMS.txt, extracts
     /// via `ditto`, strips quarantine, verifies signature, hands off atomic swap with
     /// automatic rollback, and relaunches.
+    static func isAllowedUpdateURL(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https",
+              let host = url.host?.lowercased() else { return false }
+        return host == "github.com"
+            || host == "objects.githubusercontent.com"
+            || host == "release-assets.githubusercontent.com"
+    }
+
     func performReleaseInstall(
         release: SelfUpdateRelease,
         destination: URL = Bundle.main.bundleURL,
         currentVersion: String,
         progress: @escaping (SelfUpdateStep, SelfUpdateStepState) -> Void
     ) async throws -> URL {
+        guard Self.isAllowedUpdateURL(release.downloadURL) else {
+            throw SelfUpdateFailure.downloadFailed("Update link is not from an official GitHub HTTPS host")
+        }
+        guard let sumsURL = release.checksumsURL, Self.isAllowedUpdateURL(sumsURL) else {
+            progress(.pull, .failed("Release is missing SHA256SUMS.txt"))
+            throw SelfUpdateFailure.checksumMismatch
+        }
         let dest = destination.standardizedFileURL
         let parentDir = dest.deletingLastPathComponent()
         guard FileManager.default.isWritableFile(atPath: parentDir.path) else {
@@ -324,29 +339,25 @@ final class SelfUpdateEngine {
             throw SelfUpdateFailure.downloadFailed(error.localizedDescription)
         }
 
-        // 2. Verify SHA-256 against SHA256SUMS.txt (fail-closed whenever published).
+        // 2. Verify SHA-256 against SHA256SUMS.txt (strictly fail-closed).
         progress(.pull, .running)
-        if let sumsURL = release.checksumsURL {
-            var sumReq = URLRequest(url: sumsURL, timeoutInterval: 30)
-            sumReq.setValue("Housekeeper/\(currentVersion)", forHTTPHeaderField: "User-Agent")
-            guard let (sumData, sumResp) = try? await URLSession.shared.data(for: sumReq),
-                  let http = sumResp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                  let sumText = String(data: sumData, encoding: .utf8),
-                  let expected = SelfUpdateChecker.parseExpectedSHA256(sumText, assetName: release.assetName) else {
-                try? FileManager.default.removeItem(at: staging)
-                progress(.pull, .failed("Could not verify SHA256SUMS.txt"))
-                throw SelfUpdateFailure.checksumMismatch
-            }
-            let actual = try sha256Hex(of: zipURL)
-            guard actual.lowercased() == expected.lowercased() else {
-                try? FileManager.default.removeItem(at: staging)
-                progress(.pull, .failed("SHA-256 mismatch"))
-                throw SelfUpdateFailure.checksumMismatch
-            }
-            progress(.pull, .done("SHA-256 verified"))
-        } else {
-            progress(.pull, .done("checked"))
+        var sumReq = URLRequest(url: sumsURL, timeoutInterval: 30)
+        sumReq.setValue("Housekeeper/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+        guard let (sumData, sumResp) = try? await URLSession.shared.data(for: sumReq),
+              let http = sumResp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let sumText = String(data: sumData, encoding: .utf8),
+              let expected = SelfUpdateChecker.parseExpectedSHA256(sumText, assetName: release.assetName) else {
+            try? FileManager.default.removeItem(at: staging)
+            progress(.pull, .failed("Could not verify SHA256SUMS.txt"))
+            throw SelfUpdateFailure.checksumMismatch
         }
+        let actual = try sha256Hex(of: zipURL)
+        guard actual.lowercased() == expected.lowercased() else {
+            try? FileManager.default.removeItem(at: staging)
+            progress(.pull, .failed("SHA-256 mismatch"))
+            throw SelfUpdateFailure.checksumMismatch
+        }
+        progress(.pull, .done("SHA-256 verified"))
 
         // 3. Unpack via ditto (preserves symlinks, resource forks, and code signatures).
         progress(.build, .running)

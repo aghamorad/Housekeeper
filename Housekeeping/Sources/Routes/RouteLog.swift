@@ -28,11 +28,11 @@ enum RoutePaths {
         if FileManager.default.fileExists(atPath: appBundleResource.path) {
             return appBundleResource
         }
+        let homePath = FileManager.default.homeDirectoryForCurrentUser.path
         let candidates = [
             "/Applications/Housekeeper.app/Contents/Resources/locations.json",
             "/Applications/Housekeeping.app/Contents/Resources/locations.json",
-            "/Users/Morad/C3PO/Housekeeping/Housekeeping/Resources/locations.json",
-            "/Users/Morad/C3PO/.work/hkfix/Housekeeping/Housekeeping/Resources/locations.json"
+            "\(homePath)/C3PO/Housekeeping/Housekeeping/Resources/locations.json"
         ]
         for candidate in candidates {
             if FileManager.default.fileExists(atPath: candidate) {
@@ -62,12 +62,12 @@ enum RoutePaths {
         if FileManager.default.fileExists(atPath: appBundleResource.path) {
             return appBundleResource
         }
+        let homePath = FileManager.default.homeDirectoryForCurrentUser.path
         let candidates = [
             "/Applications/Surfshark.app/Contents/Resources/clusters.json",
             "/Applications/Housekeeper.app/Contents/Resources/surfshark_clusters.json",
             "/Applications/Housekeeping.app/Contents/Resources/surfshark_clusters.json",
-            "/Users/Morad/C3PO/Housekeeping/Housekeeping/Resources/surfshark_clusters.json",
-            "/Users/Morad/C3PO/.work/hkfix/Housekeeping/Housekeeping/Resources/surfshark_clusters.json"
+            "\(homePath)/C3PO/Housekeeping/Housekeeping/Resources/surfshark_clusters.json"
         ]
         for candidate in candidates {
             if FileManager.default.fileExists(atPath: candidate) {

@@ -478,13 +478,13 @@ struct DNSConfigView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Primary DNS IP").zoomSystemFont(size: 11).foregroundStyle(style.secondaryText)
-                    TextField("1.1.1.1 or 192.168.1.5", text: $customPrimary)
+                    TextField("178.22.122.100 or 192.168.1.1", text: $customPrimary)
                         .textFieldStyle(.roundedBorder)
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Secondary DNS IP (Optional)").zoomSystemFont(size: 11).foregroundStyle(style.secondaryText)
-                    TextField("1.0.0.1", text: $customSecondary)
+                    TextField("185.51.200.2", text: $customSecondary)
                         .textFieldStyle(.roundedBorder)
                 }
 
