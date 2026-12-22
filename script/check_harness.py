@@ -333,10 +333,18 @@ if sys.platform == "darwin":
         missing = sorted(expected - refs.keys())
         extra = sorted(refs.keys() - expected)
         duplicates = sorted(name for name, count in refs.items() if count > 1)
-        if missing or extra or duplicates:
-            fail(f"Xcode source membership drift: missing={missing}, extra={extra}, duplicates={duplicates}")
+        hk_group = next(obj for obj in objects.values()
+                        if obj.get("isa") == "PBXGroup" and obj.get("path") == "Housekeeping")
+        group_children = set(hk_group.get("children", []))
+        unparented = sorted(
+            objects[objects[key]["fileRef"]]["path"]
+            for key in phase["files"]
+            if objects[key]["fileRef"] not in group_children
+        )
+        if missing or extra or duplicates or unparented:
+            fail(f"Xcode source membership drift: missing={missing}, extra={extra}, duplicates={duplicates}, unparented={unparented}")
         else:
-            ok(f"Xcode target includes all {len(expected)} Swift sources exactly once")
+            ok(f"Xcode target includes all {len(expected)} Swift sources exactly once and parented in Housekeeping group")
     except (subprocess.SubprocessError, OSError, KeyError, StopIteration, ValueError) as exc:
         fail(f"Could not verify Xcode source membership: {exc}")
 
@@ -381,6 +389,7 @@ pkg_src = read("script/package_release.sh")
 if (
     "struct ClutterDashBannerMascotView" in cd_src
     and "loadAtlasOnDemandIfEligible()" in cd_src
+    and "purgeDecodedImages()" in cd_src
     and "HousekeeperMascot.loadClutterCleaning()" in cd_src
     and "/Users/" not in cd_src
     and "/Volumes/" not in cd_src

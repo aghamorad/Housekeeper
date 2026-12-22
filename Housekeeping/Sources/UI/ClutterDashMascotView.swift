@@ -73,6 +73,7 @@ final class ClutterDashAtlasAsset: @unchecked Sendable {
     let frames: [ClutterDashFrameSpec]
     let images: [CGImage]
     let totalDurationMS: Int
+    let estimatedMemoryBytes: Int
 
     init(
         title: String,
@@ -87,6 +88,7 @@ final class ClutterDashAtlasAsset: @unchecked Sendable {
         self.frames = frames
         self.images = images
         self.totalDurationMS = frames.reduce(0) { $0 + $1.durationMS }
+        self.estimatedMemoryBytes = images.reduce(0) { $0 + ($1.bytesPerRow * $1.height) }
     }
 
     var totalDurationSeconds: TimeInterval {
@@ -105,6 +107,7 @@ final class ClutterDashAtlasLoader: @unchecked Sendable {
         let timingsPath: String
         let fileSize: Int64
         let modifiedTime: TimeInterval
+        let targetPixelDimension: Int
     }
 
     private enum CacheEntry {
@@ -116,10 +119,33 @@ final class ClutterDashAtlasLoader: @unchecked Sendable {
     private var cache: [CacheKey: CacheEntry] = [:]
     private(set) var decodeCount: Int = 0
 
+    /// Current decoded pixel bytes held in cache (`0` while idle or after purge).
+    var cachedMemoryBytes: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        var total = 0
+        for entry in cache.values {
+            if case .loaded(let asset) = entry {
+                total += asset.estimatedMemoryBytes
+            }
+        }
+        return total
+    }
+
     func clearCache() {
         lock.lock()
         cache.removeAll()
         decodeCount = 0
+        lock.unlock()
+    }
+
+    /// Releases all decoded sprite bitmaps back to `0` bytes while preserving failure entries.
+    func purgeDecodedImages() {
+        lock.lock()
+        cache = cache.filter { _, entry in
+            if case .failed = entry { return true }
+            return false
+        }
         lock.unlock()
     }
 
@@ -143,18 +169,28 @@ final class ClutterDashAtlasLoader: @unchecked Sendable {
         return (sheet, timings)
     }
 
-    /// Loads and caches the bundled Clutter Dash atlas on demand. Returns `nil` when
-    /// resources are absent or fail validation so the caller retains the static fallback.
-    func loadBundled(in bundle: Bundle = .main) -> ClutterDashAtlasAsset? {
+    /// Loads and caches the bundled Clutter Dash atlas on demand, downsampled to
+    /// exact `@2x` Retina pixels (`targetPixelDimension`) for minimal RAM (~684 KB).
+    /// Returns `nil` when resources are absent or fail validation so the caller
+    /// retains the static fallback.
+    func loadBundled(
+        in bundle: Bundle = .main,
+        targetPixelDimension: Int = 148
+    ) -> ClutterDashAtlasAsset? {
         let urls = bundledResourceURLs(in: bundle)
         guard let sheetURL = urls.sheet else { return nil }
-        return try? load(sheetURL: sheetURL, timingsURL: urls.timings)
+        return try? load(
+            sheetURL: sheetURL,
+            timingsURL: urls.timings,
+            targetPixelDimension: targetPixelDimension
+        )
     }
 
     func load(
         sheetURL: URL,
         timingsURL: URL? = nil,
-        specOverride: ClutterDashAtlasSpec? = nil
+        specOverride: ClutterDashAtlasSpec? = nil,
+        targetPixelDimension: Int? = nil
     ) throws -> ClutterDashAtlasAsset {
         let fm = FileManager.default
         guard fm.fileExists(atPath: sheetURL.path) else {
@@ -164,11 +200,13 @@ final class ClutterDashAtlasLoader: @unchecked Sendable {
         let attrs = (try? fm.attributesOfItem(atPath: sheetURL.path)) ?? [:]
         let fileSize = (attrs[.size] as? NSNumber)?.int64Value ?? -1
         let modified = (attrs[.modificationDate] as? Date)?.timeIntervalSinceReferenceDate ?? 0
+        let resolvedTargetPx = targetPixelDimension ?? 0
         let key = CacheKey(
             sheetPath: sheetURL.standardizedFileURL.path,
             timingsPath: timingsURL?.standardizedFileURL.path ?? "<canonical>",
             fileSize: fileSize,
-            modifiedTime: modified
+            modifiedTime: modified,
+            targetPixelDimension: resolvedTargetPx
         )
 
         if specOverride == nil {
@@ -184,21 +222,28 @@ final class ClutterDashAtlasLoader: @unchecked Sendable {
         }
 
         do {
-            let spec: ClutterDashAtlasSpec
-            if let specOverride {
-                spec = specOverride
-            } else if let timingsURL {
-                spec = try loadSpec(from: timingsURL)
-            } else {
-                spec = .canonical
-            }
+            let asset: ClutterDashAtlasAsset = try autoreleasepool {
+                let spec: ClutterDashAtlasSpec
+                if let specOverride {
+                    spec = specOverride
+                } else if let timingsURL {
+                    spec = try loadSpec(from: timingsURL)
+                } else {
+                    spec = .canonical
+                }
 
-            guard let source = CGImageSourceCreateWithURL(sheetURL as CFURL, nil),
-                  let fullImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
-                throw ClutterDashAtlasValidationError.unreadableImage(sheetURL.path)
-            }
+                guard let source = CGImageSourceCreateWithURL(sheetURL as CFURL, nil),
+                      let fullImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                    throw ClutterDashAtlasValidationError.unreadableImage(sheetURL.path)
+                }
 
-            let asset = try decodeAndValidate(fullImage: fullImage, sourceURL: sheetURL, spec: spec)
+                return try decodeAndValidate(
+                    fullImage: fullImage,
+                    sourceURL: sheetURL,
+                    spec: spec,
+                    targetPixelDimension: targetPixelDimension
+                )
+            }
 
             lock.lock()
             decodeCount += 1
@@ -241,7 +286,8 @@ final class ClutterDashAtlasLoader: @unchecked Sendable {
     private func decodeAndValidate(
         fullImage: CGImage,
         sourceURL: URL,
-        spec: ClutterDashAtlasSpec
+        spec: ClutterDashAtlasSpec,
+        targetPixelDimension: Int?
     ) throws -> ClutterDashAtlasAsset {
         guard !spec.frames.isEmpty else {
             throw ClutterDashAtlasValidationError.emptyFrames
@@ -283,7 +329,11 @@ final class ClutterDashAtlasLoader: @unchecked Sendable {
                   cell.height == frame.height else {
                 throw ClutterDashAtlasValidationError.cropFailed(frameIndex: index)
             }
-            cropped.append(cell)
+            if let targetPx = targetPixelDimension, targetPx > 0, targetPx < frame.width {
+                cropped.append(Self.downsampleSquare(cell, to: targetPx) ?? cell)
+            } else {
+                cropped.append(cell)
+            }
         }
 
         return ClutterDashAtlasAsset(
@@ -293,6 +343,26 @@ final class ClutterDashAtlasLoader: @unchecked Sendable {
             frames: spec.frames,
             images: cropped
         )
+    }
+
+    /// Downsamples a validated square cell uniformly (`1:1`, no warp/stretch) so
+    /// the active 74×74 pt banner holds ~684 KB instead of ~4.7 MB of decoded pixels.
+    private static func downsampleSquare(_ image: CGImage, to pixels: Int) -> CGImage? {
+        let cs = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: pixels,
+            height: pixels,
+            bitsPerComponent: 8,
+            bytesPerRow: pixels * 4,
+            space: cs,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: pixels, height: pixels))
+        return ctx.makeImage()
     }
 }
 
@@ -483,6 +553,14 @@ struct ClutterDashBannerMascotView: View {
         }
         .onDisappear {
             isViewVisible = false
+            loadedAsset = nil
+            ClutterDashAtlasLoader.shared.purgeDecodedImages()
+        }
+        .onChange(of: isActive) { active in
+            if !active {
+                loadedAsset = nil
+                ClutterDashAtlasLoader.shared.purgeDecodedImages()
+            }
         }
         .onChange(of: gate.shouldAttemptDecode) { eligible in
             if eligible {
@@ -502,7 +580,8 @@ struct ClutterDashBannerMascotView: View {
 
     private func loadAtlasOnDemandIfEligible() {
         guard loadedAsset == nil, gate.shouldAttemptDecode else { return }
-        loadedAsset = ClutterDashAtlasLoader.shared.loadBundled()
+        let targetPx = max(64, Int(ceil(size * 2.0)))
+        loadedAsset = ClutterDashAtlasLoader.shared.loadBundled(targetPixelDimension: targetPx)
     }
 
     @ViewBuilder

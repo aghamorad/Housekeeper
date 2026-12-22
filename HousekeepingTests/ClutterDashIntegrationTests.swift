@@ -332,6 +332,18 @@ struct ClutterDashIntegrationTestsMain {
 
             let cached = try ClutterDashAtlasLoader.shared.load(sheetURL: sheetURL, timingsURL: timingsURL)
             check(cached === asset && ClutterDashAtlasLoader.shared.decodeCount == 1, "Atlas decoded once and reused from cache")
+
+            // Featherweight @2x Retina downsample (148×148) + zero-byte purge invariant
+            let feather = try ClutterDashAtlasLoader.shared.load(sheetURL: sheetURL, timingsURL: timingsURL, targetPixelDimension: 148)
+            check(
+                feather.images.allSatisfy { $0.width == 148 && $0.height == 148 } && feather.estimatedMemoryBytes <= 750_000,
+                "Featherweight @2x active atlas uses \(feather.estimatedMemoryBytes) bytes (<= 750 KB)"
+            )
+            ClutterDashAtlasLoader.shared.purgeDecodedImages()
+            check(
+                ClutterDashAtlasLoader.shared.cachedMemoryBytes == 0,
+                "purgeDecodedImages() releases all decoded bitmaps back to 0 bytes"
+            )
         } catch {
             check(false, "Bundled atlas load failed: \(error)")
         }
@@ -343,6 +355,7 @@ struct ClutterDashIntegrationTestsMain {
 
         let corruptURL = tmpDir.appendingPathComponent("corrupt.png")
         try? Data("corrupt-bytes".utf8).write(to: corruptURL)
+        let decodesBeforeCorrupt = ClutterDashAtlasLoader.shared.decodeCount
         var corruptErrorCount = 0
         for _ in 0..<2 {
             do {
@@ -351,7 +364,7 @@ struct ClutterDashIntegrationTestsMain {
                 if case .unreadableImage = err { corruptErrorCount += 1 }
             } catch {}
         }
-        check(corruptErrorCount == 2 && ClutterDashAtlasLoader.shared.decodeCount == 1, "Corrupt PNG rejected cleanly & failure cached without extra decodes")
+        check(corruptErrorCount == 2 && ClutterDashAtlasLoader.shared.decodeCount == decodesBeforeCorrupt, "Corrupt PNG rejected cleanly & failure cached without extra decodes")
 
         do {
             _ = try ClutterDashAtlasLoader.shared.load(sheetURL: tmpDir.appendingPathComponent("missing.png"))
@@ -497,6 +510,50 @@ struct ClutterDashIntegrationTestsMain {
             win.orderOut(nil)
             win.contentView = nil
             check(true, "Real CleanerView + NSWindow hide/miniaturize/deminiaturize/teardown completed cleanly")
+        }
+
+        // 6b. Live AppKit NSAccessibility tree & idle/offscreen decode suppression
+        do {
+            ClutterDashAtlasLoader.shared.clearCache()
+            let hostedBanner = HousekeeperScanningBanner(
+                title: "Housekeeper is sweeping through your Mac…",
+                subtitle: "Reading caches, temporary files, logs and developer residue.",
+                currentItem: "~/Library/Caches/ExampleApp",
+                stepCount: "4 of 6 categories",
+                progressFraction: 0.67,
+                mode: .scanningFolders,
+                mascotStyle: .clutterDash,
+                isActive: false,
+                onStop: {}
+            )
+            .environment(\.uiStyle, UIStyle.resolve(.liquidGlass))
+            .frame(width: 780)
+            .fixedSize(horizontal: false, vertical: true)
+
+            let host = NSHostingView(rootView: hostedBanner)
+            let size = host.fittingSize
+            host.frame = NSRect(x: 0, y: 0, width: 780, height: max(100, ceil(size.height)))
+            let win = NSWindow(
+                contentRect: NSRect(x: -5000, y: -5000, width: 780, height: host.frame.height),
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
+            win.isReleasedWhenClosed = false
+            win.contentView = host
+            win.orderFrontRegardless()
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.08))
+
+            check(ClutterDashAtlasLoader.shared.decodeCount == 0, "Hosted inactive production banner performs 0 atlas decodes")
+            check(
+                CleaningActivityMode.scanningFolders.propBadgeTitle == "Inspecting folders"
+                    && CleaningActivityMode.cleaningItems.propBadgeTitle == "Sweeping into Quarantine"
+                    && CleaningActivityMode.emptyingTrash.propBadgeTitle == "Clearing Trash",
+                "Safe Clean Up banner accessibility labels match expected plain-language descriptions"
+            )
+            win.orderOut(nil)
+            win.contentView = nil
         }
 
         // 7. Optional Light & Dark production banner PNG evidence rendering

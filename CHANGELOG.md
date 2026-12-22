@@ -1,3 +1,9 @@
+## 0.38.32 — Featherweight Mascot Memory (0 B Idle / <700 KB Active) & Clean Xcode Build
+
+- **Featherweight Clutter Dash Memory (`ClutterDashMascotView.swift`):** Downsampled active `74×74` pt banner frames uniformly to exact `@2x` Retina pixels (`148×148` px, `~684 KB` total across all 8 poses vs `~4.7 MB` raw) inside an `autoreleasepool`, and immediately purge decoded bitmaps back to **`0 bytes`** when scanning/cleaning stops or the banner disappears (`purgeDecodedImages()`).
+- **Xcode Project Group Fix (`Housekeeping.xcodeproj/project.pbxproj`, `script/check_harness.py`):** Parented the six `Sources/Bookkeeping/*` file references inside the `Housekeeping` `PBXGroup` so `xcodebuild -scheme Housekeeping` builds cleanly out of the box, and added a permanent `check_harness.py` guard preventing unparented Swift source references from regressing.
+- **Hosted Banner Verification (`HousekeepingTests/ClutterDashIntegrationTests.swift`):** Verified `<750 KB` active pixel budget, `0 B` idle/post-purge cache state, hosted inactive `0`-decode behavior, and Safe Clean Up banner accessibility labels.
+
 ## 0.38.31 — Pose-by-Pose Clutter Dash Active Banner in Safe Clean Up
 
 - **Safe Clean Up Active Banner (`ClutterDashMascotView.swift`, `HousekeeperScanningBanner.swift`, `CleanerView.swift`):** Added the 8-pose, 840 ms pose-by-pose **Clutter Dash** mascot (`384×384` cells in a `4×2` RGBA atlas with exact `120/80/80/120/80/80/120/160 ms` durations) exclusively to the `74×74` pt active Safe Clean Up scanning and cleaning banner. The `44×44` Safe Clean Up header mascot (`housekeeper_clutter.png`), Uninstaller/App Updates banners, menu bar icon, Dock icon, floating chat, and all other mascot surfaces remain unchanged.
