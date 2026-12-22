@@ -116,7 +116,7 @@ struct SettingsView: View {
                     Text("Glass Opacity")
                         .font(.callout)
                         .foregroundStyle(style.secondaryText)
-                    Slider(value: $menuBarPrefs.cardOpacity, in: 0.25...0.96)
+                    Slider(value: $menuBarPrefs.cardOpacity, in: 0.50...0.96)
                     Text("\(Int((menuBarPrefs.cardOpacity * 100).rounded()))%")
                         .font(.callout.monospacedDigit())
                         .foregroundStyle(style.secondaryText)

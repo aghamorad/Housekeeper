@@ -185,6 +185,9 @@ enum Provenance: Equatable {
     case githubRelease(repo: String)
     /// Carries an update feed and a developer-team signature.
     case sparkleFeed(url: URL?)
+    /// Verified vendor or first-party origin discovered from on-disk metadata
+    /// (Electron `app-update.yml`, copyright domain, or known vendor table).
+    case vendorWebsite(url: URL, label: String)
     /// Signed by a developer team, with nothing to say where it was downloaded.
     case signedByDeveloper(team: String)
     /// No signature worth the name and nothing to explain it. Not an accusation:
@@ -208,6 +211,7 @@ enum Provenance: Equatable {
         case .homebrewFormula: return "Homebrew formula"
         case .githubRelease: return "GitHub release"
         case .sparkleFeed: return "Own update feed"
+        case .vendorWebsite(_, let label): return label
         case .signedByDeveloper(let team): return "Signed by \(team)"
         case .unsignedOrSelfSigned: return "Unsigned"
         case .alteredCopy: return "Signature does not match its origin"
@@ -223,7 +227,7 @@ enum Provenance: Equatable {
         case .githubRelease: return .githubRelease
         case .sparkleFeed: return .sparkleFeed
         case .appleSystem: return .systemSoftware
-        case .signedByDeveloper, .unsignedOrSelfSigned, .alteredCopy: return .unidentified
+        case .vendorWebsite, .signedByDeveloper, .unsignedOrSelfSigned, .alteredCopy: return .unidentified
         }
     }
 }
@@ -344,6 +348,95 @@ enum UpdateCheck: Equatable {
 
 // MARK: - Rows on screen
 
+/// The exact categories shown in App & Package Updates so Homebrew, third-party
+/// apps, Mac App Store apps, unknown origins, likely pirated/altered copies, and
+/// native macOS apps (like Activity Monitor) are never lumped together.
+enum UpdateCategory: String, CaseIterable, Identifiable {
+    case homebrew
+    case apps
+    case appStore
+    case unknownOrigins
+    case likelyPirated
+    case nativeMacApps
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .homebrew: return "Homebrew"
+        case .apps: return "Apps"
+        case .appStore: return "App Store Apps"
+        case .unknownOrigins: return "Unknown Origins"
+        case .likelyPirated: return "Likely Pirated"
+        case .nativeMacApps: return "Native Mac Apps"
+        }
+    }
+
+    var shortTitle: String {
+        switch self {
+        case .homebrew: return "Homebrew"
+        case .apps: return "Apps"
+        case .appStore: return "App Store"
+        case .unknownOrigins: return "Unknown"
+        case .likelyPirated: return "Likely Pirated"
+        case .nativeMacApps: return "Native Mac"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .homebrew: return "mug.fill"
+        case .apps: return "app.fill"
+        case .appStore: return "bag.fill"
+        case .unknownOrigins: return "questionmark.circle.fill"
+        case .likelyPirated: return "exclamationmark.shield.fill"
+        case .nativeMacApps: return "apple.logo"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .homebrew: return Color(red: 0.94, green: 0.55, blue: 0.16)
+        case .apps: return Color(red: 0.56, green: 0.42, blue: 0.96)
+        case .appStore: return Color(red: 0.20, green: 0.55, blue: 0.98)
+        case .unknownOrigins: return Color(red: 0.88, green: 0.68, blue: 0.22)
+        case .likelyPirated: return Color(red: 0.92, green: 0.28, blue: 0.28)
+        case .nativeMacApps: return Color(red: 0.55, green: 0.60, blue: 0.68)
+        }
+    }
+
+    static func classify(channel: UpdateChannel, provenance: Provenance?) -> UpdateCategory {
+        if let provenance {
+            switch provenance {
+            case .homebrewCask, .homebrewFormula:
+                return .homebrew
+            case .macAppStore:
+                return .appStore
+            case .githubRelease, .sparkleFeed, .vendorWebsite, .signedByDeveloper:
+                return .apps
+            case .alteredCopy:
+                return .likelyPirated
+            case .appleSystem:
+                return .nativeMacApps
+            case .unsignedOrSelfSigned:
+                return .unknownOrigins
+            }
+        }
+        switch channel {
+        case .homebrewCask, .homebrewFormula:
+            return .homebrew
+        case .macAppStore:
+            return .appStore
+        case .githubRelease, .sparkleFeed:
+            return .apps
+        case .systemSoftware:
+            return .nativeMacApps
+        case .unidentified:
+            return .unknownOrigins
+        }
+    }
+}
+
 /// One line of the update list: an application or package, its channel, what the
 /// check found, and whether the reader has said to leave it alone.
 struct UpdateRow: Identifiable, Equatable {
@@ -356,6 +449,7 @@ struct UpdateRow: Identifiable, Equatable {
     let summary: String?
     let detail: String
     let channel: UpdateChannel
+    let provenance: Provenance?
     let installedVersion: String
     let check: UpdateCheck
     /// How the update is applied for this row, when it can be.
@@ -371,7 +465,12 @@ struct UpdateRow: Identifiable, Equatable {
     let path: String?
     let websiteURL: URL?
 
+    var category: UpdateCategory {
+        UpdateCategory.classify(channel: channel, provenance: provenance)
+    }
+
     var canUpdate: Bool { action != nil && !isExcepted }
+    var canSelfUpdate: Bool { canUpdate && (action?.isSelfService == true) }
 
     /// Whether this row is ticked when the list first appears. Only the channels
     /// Housekeeping can complete end to end, only when the copy is genuine, and
@@ -417,12 +516,103 @@ struct UpdateOutcome: Identifiable, Equatable {
     let succeeded: Bool
 }
 
+/// Pure, evidence-based helpers for detecting an app's real origin from on-disk
+/// files (`app-update.yml`, `NSHumanReadableCopyright`, first-party bundle IDs)
+/// without ever guessing from app names or falsely flagging ad-hoc builds.
+enum ElectronUpdateSource: Equatable {
+    case github(repo: String)
+    case generic(url: URL)
+}
+
+enum OriginDetector {
+    /// Well-known legitimate apps whose official site is not printed inside
+    /// `Info.plist`. Keyed strictly by `CFBundleIdentifier`.
+    static let knownVendorWebsites: [String: (label: String, url: URL)] = [
+        "com.shecan.client": ("shecan.ir", URL(string: "https://shecan.ir")!),
+    ]
+
+    private static let ignoredDomains: Set<String> = [
+        "example.com", "example.org", "localhost",
+        "gmail.com", "googlemail.com", "yahoo.com", "outlook.com", "hotmail.com",
+        "icloud.com", "me.com", "mac.com", "proton.me", "protonmail.com",
+        "live.com", "aol.com", "yandex.com", "mail.ru",
+    ]
+
+    static func isFirstPartyLocalBundle(_ bundleID: String) -> Bool {
+        let lower = bundleID.lowercased()
+        return lower.hasPrefix("com.morad.")
+            || lower.hasPrefix("ir.morad.")
+            || lower.hasPrefix("local.morad.")
+            || lower.hasPrefix("com.aghamorad.")
+    }
+
+    /// Parses Electron's `Contents/Resources/app-update.yml` without needing a YAML dependency.
+    static func parseElectronUpdateYAML(_ text: String) -> ElectronUpdateSource? {
+        var values: [String: String] = [:]
+        for rawLine in text.split(whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty, !line.hasPrefix("#"),
+                  let colon = line.firstIndex(of: ":") else { continue }
+            let key = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+            let val = line[line.index(after: colon)...]
+                .trimmingCharacters(in: .whitespaces)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+            if !val.isEmpty { values[key] = val }
+        }
+
+        let provider = values["provider"]?.lowercased()
+        if provider == "github",
+           let owner = values["owner"], !owner.isEmpty,
+           let repo = values["repo"], !repo.isEmpty {
+            return .github(repo: "\(owner)/\(repo)")
+        }
+        if let rawURL = values["url"], let url = URL(string: rawURL),
+           let host = url.host?.lowercased(), !host.isEmpty {
+            if host == "github.com" {
+                let parts = url.path.split(separator: "/")
+                if parts.count >= 2 {
+                    return .github(repo: "\(parts[0])/\(parts[1])")
+                }
+            }
+            return .generic(url: url)
+        }
+        return nil
+    }
+
+    /// Extracts an explicit official website domain from `NSHumanReadableCopyright`
+    /// (e.g. `"Copyright © 2023 hiddify.com"` -> `https://hiddify.com`), skipping
+    /// email addresses and placeholder domains.
+    static func extractDomainFromCopyright(_ copyright: String?) -> URL? {
+        guard let copyright, !copyright.isEmpty else { return nil }
+        // Strip email addresses first so `user@proton.me` is never treated as a site.
+        let withoutEmails = copyright.replacingOccurrences(
+            of: #"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#,
+            with: " ",
+            options: .regularExpression
+        )
+        let pattern = #"(?:https?://)?([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:com|org|net|io|app|dev|ir|ai|co|me|cc|tv|de|uk|fr|nl|se|ch|jp|kr|software|tools|tech|cloud))(?:/[^\s,)]*)?"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
+            return nil
+        }
+        let range = NSRange(withoutEmails.startIndex..., in: withoutEmails)
+        for match in regex.matches(in: withoutEmails, range: range) {
+            guard let hostRange = Range(match.range(at: 1), in: withoutEmails) else { continue }
+            let host = String(withoutEmails[hostRange]).lowercased()
+            if ignoredDomains.contains(host) || host.hasPrefix("localhost") { continue }
+            if let url = URL(string: "https://\(host)") {
+                return url
+            }
+        }
+        return nil
+    }
+}
+
 /// Ordering options for installed application updates.
 enum UpdateSortOption: String, CaseIterable, Identifiable {
     case status = "Updates Waiting First"
     case nameAscending = "Name (A–Z)"
     case nameDescending = "Name (Z–A)"
-    case channel = "Channel / Origin"
+    case channel = "Category / Origin"
 
     var id: String { rawValue }
 

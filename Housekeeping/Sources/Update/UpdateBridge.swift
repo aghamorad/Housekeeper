@@ -142,6 +142,7 @@ extension AppState {
             summary: application.summary,
             detail: "\(application.provenance.label) — \(application.url.homeAbbreviatedPath)",
             channel: application.channel,
+            provenance: application.provenance,
             installedVersion: application.version,
             check: check,
             action: action(for: application, check: check, prepared: prepared),
@@ -171,6 +172,7 @@ extension AppState {
             summary: package.summary.isEmpty ? nil : package.summary,
             detail: package.isCask ? "Homebrew cask" : "Homebrew formula",
             channel: package.channel,
+            provenance: package.isCask ? .homebrewCask(token: package.name) : .homebrewFormula(name: package.name),
             installedVersion: package.installedVersion,
             check: check,
             action: action(for: package, check: check),
@@ -201,8 +203,13 @@ extension AppState {
             return .brewPackage(name: token, isCask: true)
 
         case .githubRelease(_), .sparkleFeed(_):
-            guard case .available(_, let download) = check, let download else { return nil }
-            return .replaceBundle(download: download)
+            if case .available(_, let download) = check, let download {
+                return .replaceBundle(download: download)
+            }
+            if let fallback = application.websiteURL ?? application.feedURL {
+                return .openWebsite(url: fallback)
+            }
+            return nil
 
         case .macAppStore:
             // The store's own tool when it is here and knows the application;
@@ -212,6 +219,9 @@ extension AppState {
                 return .appStoreUpgrade(adamID: id)
             }
             return .openAppStoreUpdates
+
+        case .vendorWebsite(let url, _):
+            return .openWebsite(url: url)
 
         case .homebrewFormula, .appleSystem, .alteredCopy, .signedByDeveloper, .unsignedOrSelfSigned:
             return nil
@@ -227,7 +237,7 @@ extension AppState {
 
     func toggleUpdateSelection(id: String) {
         guard let index = updateRows.firstIndex(where: { $0.id == id }),
-              updateRows[index].canUpdate else { return }
+              updateRows[index].canSelfUpdate else { return }
         updateRows[index].isSelected.toggle()
     }
 
@@ -238,7 +248,7 @@ extension AppState {
     func setUpdateSelection(ids: some Sequence<String>, selected: Bool) {
         let wanted = Set(ids)
         for index in updateRows.indices where wanted.contains(updateRows[index].id) {
-            guard updateRows[index].canUpdate, updateRows[index].channel.canInstall else { continue }
+            guard updateRows[index].canSelfUpdate else { continue }
             updateRows[index].isSelected = selected
         }
     }
@@ -294,7 +304,7 @@ extension AppState {
     /// them, and this filter and the footer's count are the same filter.
     func runSelectedUpdates(visibleIDs: Set<String>) {
         let targets = updateRows.filter { row in
-            guard row.isSelected, row.canUpdate, row.channel.canInstall else { return false }
+            guard row.isSelected, row.canSelfUpdate else { return false }
             return visibleIDs.contains(row.id)
         }
         guard !targets.isEmpty, !updateIsWorking, !updateIsReading else { return }

@@ -137,9 +137,9 @@ struct MenuBarPanel: View {
         }
         var consumerListHeight: CGFloat {
             switch self {
-            case .compact: return 92
-            case .standard: return 136
-            case .large: return 200
+            case .compact: return 116
+            case .standard: return 174
+            case .large: return 232
             }
         }
     }
@@ -186,8 +186,7 @@ struct MenuBarPanel: View {
     }
 
     var body: some View {
-        LiquidGlassGroup(spacing: menuBarSize.sectionSpacing) {
-            VStack(alignment: .leading, spacing: menuBarSize.sectionSpacing) {
+        VStack(alignment: .leading, spacing: menuBarSize.sectionSpacing) {
                 // Floating Hero Maroon Liquid Glass Capsule Card
                 VStack(alignment: .leading, spacing: 0) {
                     header
@@ -213,8 +212,9 @@ struct MenuBarPanel: View {
                             lineWidth: 0.8
                         )
                 )
+                .zIndex(2)
 
-                ScrollView(.vertical, showsIndicators: false) {
+                ScrollView(.vertical, showsIndicators: true) {
                     VStack(alignment: .leading, spacing: menuBarSize.sectionSpacing) {
                         if let blocked = blockedWatcher.pendingApp {
                             blockedAppBanner(blocked)
@@ -225,7 +225,7 @@ struct MenuBarPanel: View {
                                 .padding(.vertical, 8)
                                 .background(
                                     RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                        .fill(HousekeepingInk.surface.opacity(0.46))
+                                        .fill(HousekeepingInk.surface.opacity(menuBarPrefs.cardOpacity))
                                 )
                                 .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                                 .liquidGlassChrome(
@@ -237,7 +237,7 @@ struct MenuBarPanel: View {
                                 .padding(.vertical, 8)
                                 .background(
                                     RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                        .fill(HousekeepingInk.surface.opacity(0.46))
+                                        .fill(HousekeepingInk.surface.opacity(menuBarPrefs.cardOpacity))
                                 )
                                 .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                                 .liquidGlassChrome(
@@ -262,14 +262,19 @@ struct MenuBarPanel: View {
                             }
                         }
                     }
-                    .padding(.bottom, 4)
+                    .padding(.vertical, 2)
                 }
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .frame(maxWidth: .infinity)
                 .layoutPriority(0)
+                .zIndex(0)
 
                 door
-            }
-            .padding(menuBarSize.outerPadding)
+                    .zIndex(2)
         }
+        .padding(menuBarSize.outerPadding)
         .frame(width: menuBarSize.width)
         .task {
             if menuBarPrefs.isVisible(.localModels) {
@@ -848,6 +853,8 @@ struct MenuBarPanel: View {
                     .padding(.trailing, 2)
                 }
                 .frame(height: isTopConsumersExpanded ? 260 : menuBarSize.consumerListHeight)
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
         }
         .padding(14)
@@ -2148,14 +2155,16 @@ struct MenuBarPanel: View {
             }
 
             if menuBarPrefs.isVisible(.quickActions) {
-                HStack(spacing: 6) {
-                    DoorButton(title: "Open App", icon: "macwindow", action: leaving(onOpen))
-                    DoorButton(title: "Free RAM", icon: "memorychip", action: { _ = vitals.freeRAM() })
-                    if let onRouteSweep {
-                        DoorButton(title: "Route Sweep", icon: "network", action: leaving(onRouteSweep))
-                    }
-                    if let onSpeedTest {
-                        DoorButton(title: "Speed Test", icon: "speedometer", action: leaving(onSpeedTest))
+                LiquidGlassGroup(spacing: 6) {
+                    HStack(spacing: 6) {
+                        DoorButton(title: "Open App", icon: "macwindow", action: leaving(onOpen))
+                        DoorButton(title: "Free RAM", icon: "memorychip", action: { _ = vitals.freeRAM() })
+                        if let onRouteSweep {
+                            DoorButton(title: "Route Sweep", icon: "network", action: leaving(onRouteSweep))
+                        }
+                        if let onSpeedTest {
+                            DoorButton(title: "Speed Test", icon: "speedometer", action: leaving(onSpeedTest))
+                        }
                     }
                 }
             }
@@ -2236,7 +2245,7 @@ struct MenuBarPanel: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
-            .background(HousekeepingInk.surface.opacity(0.42), in: Capsule())
+            .background(HousekeepingInk.surface.opacity(menuBarPrefs.cardOpacity), in: Capsule())
             .liquidGlassChrome(in: Capsule(), tint: HousekeepingInk.red.opacity(0.40))
             .overlay(
                 Capsule()
@@ -2392,6 +2401,7 @@ struct VitalsCard<Content: View>: View {
 }
 
 struct DoorButton: View {
+    @ObservedObject private var menuBarPrefs = MenuBarPreferences.shared
     let title: String
     let icon: String
     let action: () -> Void
@@ -2422,7 +2432,7 @@ struct DoorButton: View {
             .padding(.vertical, 7)
             .background(
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(isHovered ? HousekeepingInk.red.opacity(0.42) : HousekeepingInk.surface.opacity(0.40))
+                    .fill(isHovered ? HousekeepingInk.red.opacity(0.62) : HousekeepingInk.surface.opacity(menuBarPrefs.cardOpacity))
             )
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .liquidGlassChrome(

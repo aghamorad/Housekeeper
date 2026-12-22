@@ -55,6 +55,21 @@ final class AppUpdateEngine {
         "ai.elementlabs.lmstudio": "lmstudio-ai/lmstudio",
         "io.playcover.PlayCover": "PlayCover/PlayCover",
         "org.openemu.OpenEmu": "OpenEmu/OpenEmu",
+        // Morad's first-party apps (verified GitHub remotes)
+        "com.housekeeping.app": "aghamorad/Housekeeper",
+        "com.morad.mediadock9": "aghamorad/MediaDock9",
+        "com.routesweep.app": "aghamorad/routesweep",
+        "com.morad.mobox": "aghamorad/mobox",
+        "ir.morad.qalam": "aghamorad/qalam",
+        "com.aghamorad.virastar.mac": "aghamorad/virastar",
+        "com.morad.zltx28": "aghamorad/zlt-x28",
+        "local.morad.ravebsd.app": "aghamorad/RaveBSD-Desktop",
+        // Verified open-source GitHub releases
+        "com.nousresearch.hermes": "NousResearch/hermes-agent",
+        "apple.hiddify.com": "hiddify/hiddify-app",
+        "com.lordbasex.MacDub": "lordbasex/MacDub",
+        "com.phantomptr.ps5upload": "PhantomPtr/ps5upload",
+        "Furious": "0xinf0/Furious",
     ]
 
     private let runner: ProcessRunner
@@ -251,8 +266,11 @@ final class AppUpdateEngine {
             }
             return await sparkleCheck(feed: url, installed: application.version)
 
+        case .vendorWebsite(_, let label):
+            return .unknown(reason: "Origin detected (\(label)). Open its website to check for updates.")
+
         case .signedByDeveloper, .unsignedOrSelfSigned:
-            return .unknown(reason: "Housekeeping could not establish where this copy came from, so it will not replace it.")
+            return .unknown(reason: "Housekeeper could not establish where this copy came from, so it will not replace it.")
 
         case .homebrewFormula:
             return .unknown(reason: "This is a command-line package, not an application.")
@@ -416,7 +434,7 @@ final class AppUpdateEngine {
         case .brewPackage(let name, let isCask):
             return try await upgradeBrew(name: name, isCask: isCask)
         case .appStoreUpgrade(let adamID):
-            return try await upgradeViaStore(adamID: adamID)
+            return try await upgradeViaStore(adamID: adamID, displayName: application?.name)
         case .openAppStoreUpdates:
             return openAppStoreUpdates()
         case .openWebsite(let url):
@@ -450,7 +468,7 @@ final class AppUpdateEngine {
         guard let brew = brewPath else {
             throw UpdateFailure.homebrewMissing
         }
-        let arguments = isCask ? ["upgrade", "--cask", name] : ["upgrade", name]
+        let arguments = isCask ? ["upgrade", "--cask", "--greedy", name] : ["upgrade", name]
         // Ten minutes: a cask with a large dependency, or a slow link, is normal
         // and should not be cut off; a hung one still is.
         let result = try await runner.run(executable: brew, arguments: arguments, timeout: 600)
@@ -502,11 +520,13 @@ final class AppUpdateEngine {
         defer { discardToTrash(dir) }
 
         let scriptURL = dir.appendingPathComponent("askpass.sh")
-        let safePromptName = packageName.replacingOccurrences(of: "\"", with: "")
+        let safePromptName = packageName
+            .replacingOccurrences(of: "\"", with: "")
+            .replacingOccurrences(of: "'", with: "")
             .replacingOccurrences(of: "\\", with: "")
         let scriptBody = """
         #!/bin/sh
-        /usr/bin/osascript -e 'Tell application "System Events" to display dialog "Housekeeper needs your Mac password to finish updating \(safePromptName)." with title "Housekeeper Update" with icon caution default answer "" with hidden answer' -e 'text returned of result' 2>/dev/null
+        /usr/bin/osascript -e 'tell application "System Events" to display dialog "Housekeeper needs your Mac password to finish updating \(safePromptName)." with title "Housekeeper Update" with icon caution default answer "" with hidden answer' -e 'text returned of result' 2>/dev/null
         """
         try scriptBody.write(to: scriptURL, atomically: true, encoding: .utf8)
         try fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptURL.path)
@@ -558,17 +578,18 @@ final class AppUpdateEngine {
         return lines.last
     }
 
-    private func upgradeViaStore(adamID: String) async throws -> UpdateOutcome {
+    private func upgradeViaStore(adamID: String, displayName: String? = nil) async throws -> UpdateOutcome {
         guard let mas = masPath else {
             throw UpdateFailure.masMissing
         }
         let result = try await runner.run(executable: mas, arguments: ["upgrade", adamID], timeout: 1200)
         try Task.checkCancellation()
+        let label = displayName ?? adamID
         if result.succeeded {
-            return UpdateOutcome(id: adamID, name: adamID, message: "Updated through the App Store.", succeeded: true)
+            return UpdateOutcome(id: adamID, name: label, message: "Updated through the App Store.", succeeded: true)
         }
         let detail = lastMeaningfulLine(result.stderr) ?? lastMeaningfulLine(result.stdout) ?? "The store reported an error."
-        return UpdateOutcome(id: adamID, name: adamID, message: detail, succeeded: false)
+        return UpdateOutcome(id: adamID, name: label, message: detail, succeeded: false)
     }
 
     private func openAppStoreUpdates() -> UpdateOutcome {

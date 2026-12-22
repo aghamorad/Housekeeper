@@ -25,6 +25,10 @@ struct BundleFacts {
     let build: String?
     /// The update feed the bundle declares, if any.
     let feedURL: URL?
+    /// Electron `Contents/Resources/app-update.yml` metadata, when present.
+    let electronUpdate: ElectronUpdateSource?
+    /// Copyright string from `Info.plist`, used only to extract explicit vendor domains.
+    let copyright: String?
     /// True when Homebrew's own cask list names this bundle, and the token it
     /// names it by. Homebrew is the authority here: a folder called "Firefox"
     /// proves nothing, but `brew info --json` listing the token is an answer.
@@ -200,7 +204,11 @@ enum AppProvenance {
 
         // 7. The feed the bundle declares, and whether it points at GitHub.
         let githubFromFeed = facts.feedURL.flatMap { repoFromRawGitHubFeed($0) }
-        let githubRepo = facts.githubRepo ?? githubFromFeed
+        let githubFromElectron: String? = {
+            if case .github(let repo) = facts.electronUpdate { return repo }
+            return nil
+        }()
+        let githubRepo = facts.githubRepo ?? githubFromFeed ?? githubFromElectron
 
         if let repo = githubRepo {
             if let feed = facts.feedURL {
@@ -209,9 +217,14 @@ enum AppProvenance {
                     source: "Info.plist SUFeedURL"
                 ))
             }
+            let source: String = {
+                if facts.githubRepo != nil { return "Housekeeper's verified release table" }
+                if githubFromElectron != nil { return "Contents/Resources/app-update.yml" }
+                return "the declared feed's host"
+            }()
             evidence.append(ProvenanceEvidence(
                 finding: "The release source is the GitHub repository \(repo).",
-                source: githubFromFeed != nil ? "the declared feed's host" : "Housekeeping's release-source table"
+                source: source
             ))
             return (.githubRelease(repo: repo), evidence)
         }
@@ -224,6 +237,15 @@ enum AppProvenance {
             return (.sparkleFeed(url: feed), evidence)
         }
 
+        if case .generic(let updateURL) = facts.electronUpdate {
+            let host = updateURL.host ?? updateURL.absoluteString
+            evidence.append(ProvenanceEvidence(
+                finding: "Electron updater metadata points to \(updateURL.absoluteString).",
+                source: "Contents/Resources/app-update.yml"
+            ))
+            return (.vendorWebsite(url: updateURL, label: host), evidence)
+        }
+
         // 8. A developer signature with nothing pointing anywhere. Identified as
         //    to who signed it, and honestly silent about where it was downloaded.
         if let team = signature.teamIdentifier {
@@ -232,6 +254,35 @@ enum AppProvenance {
                 source: "the bundle's own signature"
             ))
             return (.signedByDeveloper(team: team), evidence)
+        }
+
+        // 8b. Verified first-party apps built by Morad with no release repo entry yet.
+        if OriginDetector.isFirstPartyLocalBundle(facts.bundleIdentifier),
+           let profileURL = URL(string: "https://github.com/aghamorad") {
+            evidence.append(ProvenanceEvidence(
+                finding: "First-party bundle identifier (\(facts.bundleIdentifier)).",
+                source: "Info.plist CFBundleIdentifier"
+            ))
+            return (.vendorWebsite(url: profileURL, label: "First-party app"), evidence)
+        }
+
+        // 8c. Known vendor websites keyed strictly by bundle identifier.
+        if let vendor = OriginDetector.knownVendorWebsites[facts.bundleIdentifier] {
+            evidence.append(ProvenanceEvidence(
+                finding: "Verified official site for \(facts.bundleIdentifier): \(vendor.url.absoluteString).",
+                source: "Housekeeper's vendor table"
+            ))
+            return (.vendorWebsite(url: vendor.url, label: vendor.label), evidence)
+        }
+
+        // 8d. Explicit official domain printed in the app's own copyright line.
+        if let domainURL = OriginDetector.extractDomainFromCopyright(facts.copyright),
+           let host = domainURL.host {
+            evidence.append(ProvenanceEvidence(
+                finding: "The bundle's copyright line names \(host).",
+                source: "Info.plist NSHumanReadableCopyright"
+            ))
+            return (.vendorWebsite(url: domainURL, label: host), evidence)
         }
 
         // 9. Everything else. Deliberately not an accusation: a locally built
@@ -338,6 +389,16 @@ enum AppProvenance {
             return "the copy is ad-hoc signed yet declares a vendor update feed, which is the shape of a signed download that was patched"
         }
         return nil
+    }
+
+    /// Reads Electron's `Contents/Resources/app-update.yml`, when present.
+    static func readElectronUpdateConfig(bundleAt url: URL, fileManager: FileManager = .default) -> ElectronUpdateSource? {
+        let ymlURL = url.appendingPathComponent("Contents/Resources/app-update.yml")
+        guard fileManager.fileExists(atPath: ymlURL.path),
+              let content = try? String(contentsOf: ymlURL, encoding: .utf8) else {
+            return nil
+        }
+        return OriginDetector.parseElectronUpdateYAML(content)
     }
 
     /// `https://raw.githubusercontent.com/<owner>/<repo>/<branch>/...` → the repo.

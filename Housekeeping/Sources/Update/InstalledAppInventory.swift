@@ -143,6 +143,8 @@ struct CaskMatch: Equatable {
         let version = (info["CFBundleShortVersionString"] as? String) ?? ""
         let build = info["CFBundleVersion"] as? String
         let feedURL = (info["SUFeedURL"] as? String).flatMap { URL(string: $0) }
+        let electronUpdate = AppProvenance.readElectronUpdateConfig(bundleAt: url, fileManager: fileManager)
+        let copyright = info["NSHumanReadableCopyright"] as? String
         let category = info["LSApplicationCategoryType"] as? String
 
         let facts = BundleFacts(
@@ -152,6 +154,8 @@ struct CaskMatch: Equatable {
             version: version,
             build: build,
             feedURL: feedURL,
+            electronUpdate: electronUpdate,
+            copyright: copyright,
             homebrewCaskToken: cask?.token,
             githubRepo: AppUpdateEngine.knownGitHubRepos[identifier]
         )
@@ -159,6 +163,12 @@ struct CaskMatch: Equatable {
         let signature = await AppProvenance.readSignature(bundleAt: url, using: runner)
 
         let websiteURL: URL? = {
+            if case .githubRelease(let repo) = provenance {
+                return URL(string: "https://github.com/\(repo)/releases")
+            }
+            if case .vendorWebsite(let url, _) = provenance {
+                return url
+            }
             if let repo = AppUpdateEngine.knownGitHubRepos[identifier] {
                 return URL(string: "https://github.com/\(repo)/releases")
             }
@@ -438,6 +448,7 @@ enum AppDescription {
         case .homebrewCask, .homebrewFormula: return "installed with Homebrew"
         case .githubRelease(let repo): return "installed from \(repo) on GitHub"
         case .sparkleFeed: return "updated by its own update feed"
+        case .vendorWebsite(_, let label): return "origin detected as \(label)"
         case .appleSystem: return "shipped with macOS"
         case .unsignedOrSelfSigned: return "carrying no signature saying who built it"
         case .signedByDeveloper, .alteredCopy: return nil

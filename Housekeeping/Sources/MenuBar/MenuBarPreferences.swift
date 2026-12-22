@@ -85,7 +85,7 @@ final class MenuBarPreferences: ObservableObject {
     @Published private(set) var visibleBoxes: Set<MenuBarBox>
     @Published var cardOpacity: Double {
         didSet {
-            let clamped = min(max(cardOpacity, 0.25), 0.96)
+            let clamped = min(max(cardOpacity, 0.50), 0.96)
             if clamped != cardOpacity {
                 cardOpacity = clamped
                 return
@@ -97,10 +97,10 @@ final class MenuBarPreferences: ObservableObject {
     private init() {
         self.visibleBoxes = Self.loadVisibleBoxes(from: .standard)
         if UserDefaults.standard.object(forKey: Self.cardOpacityKey) == nil {
-            self.cardOpacity = 0.42
+            self.cardOpacity = 0.80
         } else {
             let saved = UserDefaults.standard.double(forKey: Self.cardOpacityKey)
-            self.cardOpacity = min(max(saved, 0.25), 0.96)
+            self.cardOpacity = min(max(saved, 0.50), 0.96)
         }
     }
 

@@ -1,3 +1,23 @@
+## 2026-12-22 — Menu Bar Popover Overlap Fix + App Updates Icons, Smart Origin Detection & Pirate Flag Badges
+
+- **Menu bar popover (`MenuBarPanel.swift`, `MenuBarPreferences.swift`, `UI/SettingsView.swift`):**
+  - Removed the outer `LiquidGlassGroup` (`GlassEffectContainer`) wrapping the scrollable section so macOS 26/27 `.glassEffect()` cards no longer bleed onto the pinned header or bottom Quick Actions / footer dock.
+  - Added strict `.clipped()` + `.clipShape(RoundedRectangle(cornerRadius: 24))` on both the outer `ScrollView` and the `TOP MEMORY` / `TOP CPU` list, pinned header/footer with `.zIndex(2)`, and wired `DoorButton` and the footer capsule to `menuBarPrefs.cardOpacity`.
+  - Raised default Glass Opacity `0.42 → 0.80` and slider minimum `0.25 → 0.50`; raised `consumerListHeight` (`compact: 116`, `standard: 174`, `large: 232`) so the 3rd row in `TOP MEMORY` is never sliced in half.
+- **App & Package Updates (`UpdateModels.swift`, `AppProvenance.swift`, `InstalledAppInventory.swift`, `AppUpdateEngine.swift`, `UpdateBridge.swift`, `UpdateView.swift`):**
+  - Added cached real macOS app icons (`UpdateIconCache` using `NSWorkspace.shared.icon(forFile:)`) for every `.app` bundle, with distinct Homebrew icons for CLI formulae/casks.
+  - Added `UpdateCategory` + stored `provenance` on `UpdateRow` separating **Homebrew**, **Apps**, **App Store Apps**, **Unknown Origins**, **Likely Pirated**, and **Native Mac Apps** with live-count filter pills (`minimum: 164`, zero truncation), single sort menu chevron (`.menuIndicator(.hidden)` + `.fixedSize()`), `LazyVStack`, honest status icons (no green checkmarks on altered/unknown/refused rows), and **🏴‍☠️** badges for **Likely Pirated**.
+  - Added `OriginDetector` (`ElectronUpdateSource` YAML parser for `Contents/Resources/app-update.yml`, explicit copyright domain extraction skipping `example.com`/emails, first-party Morad bundle prefix check, and `knownVendorWebsites` e.g. `com.shecan.client → shecan.ir`), plus expanded verified `knownGitHubRepos` (`Housekeeper`, `MediaDock 9`, `RouteSweep`, `MoBox`, `Qalam`, `Virastar`, `ZLT X28`, `RaveBSD`, `Hermes`, `Hiddify`, `MacDub`, `PS5Upload`, `Furious`). Electron `app-update.yml` never falsely flags ad-hoc builds as altered.
+  - Fixed update actions: `canSelfUpdate` enables `mas upgrade` when `mas` is installed; fallback **Open Download** when a GitHub/Sparkle release has no `.dmg`/`.zip`; `--greedy` on `brew upgrade --cask`; `upgradeViaStore` reports app name instead of numeric ID; lowercase `tell application "System Events"` + single-quote strip in `askpass.sh`.
+- **Regression guards & verification (`SafetyTests.swift`, `script/test_safety.sh`, `script/check_harness.py`):**
+  - `script/typecheck.sh`: PASS (`-warnings-as-errors`)
+  - `python3 script/check_harness.py`: `35 passed, 0 failed`
+  - `bash script/test_safety.sh`: `534 assertions` passed (11 `UpdateCategory`/`canSelfUpdate` + 8 `OriginDetector` assertions)
+  - `python3 script/test_background_mcp.py`: `92 assertions` passed
+  - `python3 script/audit_ui_controls.py`: `0` literal empty actions across `160` Swift files
+  - `scan_ui_slop.py`: `0 BAN, 0 WARN` across `MenuBar`, `Update`, and `SettingsView.swift`
+  - Built & installed universal `dist/v0.38.28-polish/Housekeeper.app` (`52` universal Mach-O files, `x86_64` + `arm64`, SHA-256 `058b8994b22be20f1286561596b593d3b625bdcaf644071cdc31410f9b870700`), `codesign --verify --deep --strict` PASS, old app moved to `~/.Trash`, relaunched in `--background`.
+
 ## 2026-12-21 — Added Bookkeeping Studio (Safari + Chrome Bookmark Merger & Organizer)
 
 - **Added `Housekeeping/Sources/Bookkeeping/`:**

@@ -1980,8 +1980,139 @@ struct SafetyTests {
         try driveHealthAndBlockedAppTests()
         try mediaDockTests(testRoot: testRoot)
         try bookkeepingTests(testRoot: testRoot)
+        try updateCategoryAndActionTests()
 
-        print("Housekeeping safety, scanner, classification, explanation, last-used age, running-application, quarantine, quarantine-migration, cleanup-history, left-alone-list, working-copy-guard, path-display, office-add-in-audit, two-folder-reconcile, cleaner-scope, space-lens, trash-scope, route-tunnel-state, launch-behavior, permissions-setup, drive-health, blocked-app-watcher, mediadock, bookkeeping, and self-update tests passed: \(assertionCount) assertions")
+        print("Housekeeping safety, scanner, classification, explanation, last-used age, running-application, quarantine, quarantine-migration, cleanup-history, left-alone-list, working-copy-guard, path-display, office-add-in-audit, two-folder-reconcile, cleaner-scope, space-lens, trash-scope, route-tunnel-state, launch-behavior, permissions-setup, drive-health, blocked-app-watcher, mediadock, bookkeeping, update-categories, and self-update tests passed: \(assertionCount) assertions")
+    }
+
+    private static func updateCategoryAndActionTests() throws {
+        try expect(
+            UpdateCategory.classify(channel: .homebrewCask, provenance: .homebrewCask(token: "vlc")) == .homebrew,
+            "Homebrew cask must classify under Homebrew."
+        )
+        try expect(
+            UpdateCategory.classify(channel: .homebrewFormula, provenance: .homebrewFormula(name: "ffmpeg")) == .homebrew,
+            "Homebrew formula must classify under Homebrew."
+        )
+        try expect(
+            UpdateCategory.classify(channel: .macAppStore, provenance: .macAppStore) == .appStore,
+            "Mac App Store app must classify under App Store Apps."
+        )
+        try expect(
+            UpdateCategory.classify(channel: .githubRelease, provenance: .githubRelease(repo: "iina/iina")) == .apps,
+            "GitHub release app must classify under Apps."
+        )
+        try expect(
+            UpdateCategory.classify(channel: .sparkleFeed, provenance: .sparkleFeed(url: nil)) == .apps,
+            "Sparkle feed app must classify under Apps."
+        )
+        try expect(
+            UpdateCategory.classify(channel: .unidentified, provenance: .signedByDeveloper(team: "ABCD1234")) == .apps,
+            "Developer-signed app without feed must classify under Apps, not Unknown Origins."
+        )
+        try expect(
+            UpdateCategory.classify(channel: .unidentified, provenance: .unsignedOrSelfSigned) == .unknownOrigins,
+            "Unsigned or self-signed app must classify under Unknown Origins."
+        )
+        try expect(
+            UpdateCategory.classify(channel: .unidentified, provenance: .alteredCopy(reasons: ["TNT"])) == .likelyPirated,
+            "Altered/repackaged copy must classify under Likely Pirated."
+        )
+        try expect(
+            UpdateCategory.classify(channel: .systemSoftware, provenance: .appleSystem) == .nativeMacApps,
+            "Apple system app (e.g. Activity Monitor) must classify under Native Mac Apps."
+        )
+
+        let masActionRow = UpdateRow(
+            id: "com.example.store",
+            name: "Store App",
+            summary: nil,
+            detail: "Mac App Store",
+            channel: .macAppStore,
+            provenance: .macAppStore,
+            installedVersion: "1.0",
+            check: .available(version: "2.0", download: nil),
+            action: .appStoreUpgrade(adamID: "123456"),
+            isExcepted: false,
+            isSelected: false,
+            evidence: [],
+            path: "/Applications/Store App.app",
+            websiteURL: nil
+        )
+        try expect(
+            masActionRow.canSelfUpdate,
+            "Mac App Store row with mas upgrade action must allow self-update."
+        )
+
+        let openPageRow = UpdateRow(
+            id: "com.example.manual",
+            name: "Manual App",
+            summary: nil,
+            detail: "GitHub release",
+            channel: .githubRelease,
+            provenance: .githubRelease(repo: "example/manual"),
+            installedVersion: "1.0",
+            check: .available(version: "2.0", download: nil),
+            action: .openWebsite(url: URL(string: "https://example.com/releases")!),
+            isExcepted: false,
+            isSelected: false,
+            evidence: [],
+            path: "/Applications/Manual App.app",
+            websiteURL: URL(string: "https://example.com/releases")
+        )
+        try expect(
+            openPageRow.canUpdate && !openPageRow.canSelfUpdate,
+            "Website-only fallback row must be clickable without entering batch self-update."
+        )
+
+        // Smart origin detection tests (OriginDetector)
+        let ghYAML = """
+        owner: vr4all-standalone
+        repo: vr4all-standalone
+        provider: github
+        """
+        try expect(
+            OriginDetector.parseElectronUpdateYAML(ghYAML) == .github(repo: "vr4all-standalone/vr4all-standalone"),
+            "Electron github app-update.yml must resolve to owner/repo."
+        )
+        let genericGH = """
+        provider: generic
+        url: https://github.com/debpalash/VoiceStudio/releases/latest/download
+        """
+        try expect(
+            OriginDetector.parseElectronUpdateYAML(genericGH) == .github(repo: "debpalash/VoiceStudio"),
+            "Electron generic GitHub releases URL must resolve to owner/repo."
+        )
+        let vendorYAML = """
+        provider: generic
+        url: https://gapgpt.ir/releases/app/desktop
+        """
+        try expect(
+            OriginDetector.parseElectronUpdateYAML(vendorYAML) == .generic(url: URL(string: "https://gapgpt.ir/releases/app/desktop")!),
+            "Electron generic vendor URL must preserve vendor URL."
+        )
+        try expect(
+            OriginDetector.extractDomainFromCopyright("Copyright © 2023 hiddify.com. All rights reserved.") == URL(string: "https://hiddify.com"),
+            "Copyright domain extractor must read explicit vendor domains."
+        )
+        try expect(
+            OriginDetector.extractDomainFromCopyright("Copyright © 2026 example.com") == nil,
+            "Copyright domain extractor must ignore placeholder example.com."
+        )
+        try expect(
+            OriginDetector.extractDomainFromCopyright("© 2026 Dev <dev@proton.me>") == nil,
+            "Copyright domain extractor must ignore email-only domains."
+        )
+        try expect(
+            OriginDetector.isFirstPartyLocalBundle("com.morad.TentaPDF")
+                && OriginDetector.isFirstPartyLocalBundle("ir.morad.qalam")
+                && !OriginDetector.isFirstPartyLocalBundle("com.example.other"),
+            "First-party local bundle detection must match Morad bundle prefixes only."
+        )
+        try expect(
+            UpdateCategory.classify(channel: .unidentified, provenance: .vendorWebsite(url: URL(string: "https://gapgpt.ir")!, label: "gapgpt.ir")) == .apps,
+            "Apps with detected vendor website must classify under Apps, not Unknown Origins."
+        )
     }
 
     private static func bookkeepingTests(testRoot: URL) throws {

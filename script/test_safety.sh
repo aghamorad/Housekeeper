@@ -100,6 +100,7 @@ mkdir -p "$BUILD_DIR/ModuleCache"
   "$ROOT_DIR/Housekeeping/Sources/Bookkeeping/BookkeepingParser.swift" \
   "$ROOT_DIR/Housekeeping/Sources/Bookkeeping/BookkeepingEngine.swift" \
   "$ROOT_DIR/Housekeeping/Sources/Bookkeeping/BookkeepingAIOrganizer.swift" \
+  "$ROOT_DIR/Housekeeping/Sources/Update/UpdateModels.swift" \
   "$ROOT_DIR/HousekeepingTests/SafetyTests.swift" \
   -o "$BUILD_DIR/HousekeepingSafetyTests"
 

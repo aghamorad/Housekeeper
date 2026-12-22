@@ -288,6 +288,26 @@ if ('"muse_glimmer_batching_worker"' in pk_src
 else:
     fail("Missing Muse Glimmer 1.5 standalone ProcessKnowledge/RSS fix or CPU tab label")
 
+# Menu bar ScrollView clipping & App Updates icons/categories/greedy casks (2026-12-22)
+uv_src = read("Housekeeping/Sources/Update/UpdateView.swift")
+um_src = read("Housekeeping/Sources/Update/UpdateModels.swift")
+aue_src = read("Housekeeping/Sources/Update/AppUpdateEngine.swift")
+if (".clipped()" in mbp_src
+        and "door\n                    .zIndex(2)" in mbp_src
+        and "LiquidGlassGroup(spacing: menuBarSize.sectionSpacing)" not in mbp_src):
+    ok("Menu bar ScrollView clipped outside outer GlassEffectContainer with pinned header/footer")
+else:
+    fail("Menu bar ScrollView clipping or GlassEffectContainer separation missing in MenuBarPanel.swift")
+
+if ("NSWorkspace.shared.icon(forFile: path)" in uv_src
+        and "enum UpdateCategory:" in um_src
+        and all(label in um_src for label in ['"Homebrew"', '"Apps"', '"App Store Apps"', '"Unknown Origins"', '"Likely Pirated"', '"Native Mac Apps"'])
+        and '"--greedy"' in aue_src
+        and "updateCategoryAndActionTests" in st):
+    ok("App Updates real icons, 6-category separation, greedy cask upgrades & regression tests verified")
+else:
+    fail("App Updates icons, UpdateCategory separation, --greedy cask upgrades, or SafetyTests missing")
+
 # Release scripts compile the Swift source tree, not just Xcode's target list.
 # Catch membership drift before it reaches someone opening the Xcode project.
 if sys.platform == "darwin":
