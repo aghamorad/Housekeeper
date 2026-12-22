@@ -186,6 +186,9 @@ stage() {
   if [[ -d "$ROOT_DIR/Housekeeping/Resources/BenignMonster" ]]; then
     ditto "$ROOT_DIR/Housekeeping/Resources/BenignMonster" "$app/Contents/Resources/BenignMonster"
   fi
+  if [[ -d "$ROOT_DIR/Housekeeping/Resources/MascotMotion" ]]; then
+    ditto "$ROOT_DIR/Housekeeping/Resources/MascotMotion" "$app/Contents/Resources/MascotMotion"
+  fi
   if [[ -f "$ROOT_DIR/Housekeeping/Resources/locations.json" ]]; then
     cp "$ROOT_DIR/Housekeeping/Resources/locations.json" "$app/Contents/Resources/locations.json"
   fi

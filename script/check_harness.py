@@ -373,6 +373,28 @@ if ('s.contains("not connected")' in rm
 else:
     fail("Missing Route Sweep failure-021 parity guards in RouteModels, RouteProviders, or RouteEngine")
 
+# Clutter Dash 74x74 active Safe Clean Up banner invariant (v0.38.31)
+cd_src = read("Housekeeping/Sources/UI/ClutterDashMascotView.swift")
+cv_src = read("Housekeeping/Sources/UI/CleanerView.swift")
+sb_src = read("Housekeeping/Sources/UI/HousekeeperScanningBanner.swift")
+pkg_src = read("script/package_release.sh")
+if (
+    "struct ClutterDashBannerMascotView" in cd_src
+    and "loadAtlasOnDemandIfEligible()" in cd_src
+    and "HousekeeperMascot.loadClutterCleaning()" in cd_src
+    and "/Users/" not in cd_src
+    and "/Volumes/" not in cd_src
+    and "var mascotStyle: BannerMascotStyle = .animatedStage" in sb_src
+    and "mascotStyle: .clutterDash" in cv_src
+    and ".frame(width: 44, height: 44)" in cv_src
+    and "Resources/MascotMotion" in pkg_src
+    and (ROOT / "Housekeeping/Resources/MascotMotion/clutter_dash.png").is_file()
+    and (ROOT / "Housekeeping/Resources/MascotMotion/clutter_dash_timings.json").is_file()
+):
+    ok("Clutter Dash 74x74 active Safe Clean Up banner, bundled MascotMotion resources & 44x44 header preservation verified")
+else:
+    fail("Missing Clutter Dash active banner, MascotMotion resources, on-demand decode, or 44x44 header preservation guard")
+
 for c in CHECKS: print(c)
 for e in ERRORS: print(e, file=sys.stderr)
 print(f"\nHarness Check Summary: {len(CHECKS)} passed, {len(ERRORS)} failed")

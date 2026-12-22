@@ -189,6 +189,9 @@
 		F100020B /* BackgroundActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F200020B /* BackgroundActivityView.swift */; };
 		F100020C /* BackgroundReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F200020C /* BackgroundReviewView.swift */; };
 		F100020D /* HousekeeperScanningBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F200020D /* HousekeeperScanningBanner.swift */; };
+		F1000240 /* ClutterDashMascotView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000240 /* ClutterDashMascotView.swift */; };
+		F1000241 /* clutter_dash.png in Resources */ = {isa = PBXBuildFile; fileRef = F2000241 /* clutter_dash.png */; };
+		F1000242 /* clutter_dash_timings.json in Resources */ = {isa = PBXBuildFile; fileRef = F2000242 /* clutter_dash_timings.json */; };
 		F100020F /* SpeedTestView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F200020F /* SpeedTestView.swift */; };
 		F1000230 /* DriveHealthEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000230 /* DriveHealthEngine.swift */; };
 		F1000231 /* DriveHealthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000231 /* DriveHealthView.swift */; };
@@ -385,6 +388,9 @@
 		F200020B /* BackgroundActivityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UI/BackgroundActivityView.swift; sourceTree = "<group>"; };
 		F200020C /* BackgroundReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UI/BackgroundReviewView.swift; sourceTree = "<group>"; };
 		F200020D /* HousekeeperScanningBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UI/HousekeeperScanningBanner.swift; sourceTree = "<group>"; };
+		F2000240 /* ClutterDashMascotView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UI/ClutterDashMascotView.swift; sourceTree = "<group>"; };
+		F2000241 /* clutter_dash.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = Resources/MascotMotion/clutter_dash.png; sourceTree = "<group>"; };
+		F2000242 /* clutter_dash_timings.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = Resources/MascotMotion/clutter_dash_timings.json; sourceTree = "<group>"; };
 		F200020F /* SpeedTestView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UI/SpeedTestView.swift; sourceTree = "<group>"; };
 		F2000230 /* DriveHealthEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Hardware/DriveHealthEngine.swift; sourceTree = "<group>"; };
 		F2000231 /* DriveHealthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UI/DriveHealthView.swift; sourceTree = "<group>"; };
@@ -438,6 +444,9 @@
 				F200020B,
 				F200020C,
 				F200020D,
+				F2000240,
+				F2000241,
+				F2000242,
 				F200020F,
 				F2000230,
 				F2000231,
@@ -677,6 +686,7 @@
 				F100020B,
 				F100020C,
 				F100020D,
+				F1000240,
 				F100020F,
 				F1000230,
 				F1000231,
@@ -855,6 +865,8 @@
 				A1000043,
 				A1000028,
 				A1000089,
+				F1000241,
+				F1000242,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

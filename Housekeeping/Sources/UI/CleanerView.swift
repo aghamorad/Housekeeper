@@ -125,6 +125,8 @@ struct CleanerView: View {
             stepCount: "\(model.completedCategories.count) of \(CleanCategory.allCases.count) categories",
             progressFraction: Double(model.completedCategories.count) / Double(max(CleanCategory.allCases.count, 1)),
             mode: .scanningFolders,
+            mascotStyle: .clutterDash,
+            isActive: model.phase == .scanning,
             onStop: { model.stopScan() }
         )
     }
@@ -151,6 +153,8 @@ struct CleanerView: View {
             stepCount: progress.map { "\($0.completed) of \($0.total)" },
             progressFraction: progress.map { Double($0.completed) / Double(max($0.total, 1)) },
             mode: model.category == .trash ? .emptyingTrash : .cleaningItems,
+            mascotStyle: .clutterDash,
+            isActive: model.phase == .working,
             onStop: nil
         )
     }

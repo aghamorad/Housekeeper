@@ -419,6 +419,11 @@ private struct CartoonHousekeeperCanvas: View {
     }
 }
 
+enum BannerMascotStyle: Equatable {
+    case animatedStage
+    case clutterDash
+}
+
 /// A warm, reassuring, animated scanning banner featuring the Housekeeper Octopus mascot.
 /// Displays articulated cartoon arm & folder-sweeping motion, live path discovery, step counters, and clear safety guarantees.
 struct HousekeeperScanningBanner: View {
@@ -428,19 +433,32 @@ struct HousekeeperScanningBanner: View {
     var stepCount: String? = nil
     var progressFraction: Double? = nil
     var mode: CleaningActivityMode = .scanningFolders
+    var mascotStyle: BannerMascotStyle = .animatedStage
+    var isActive: Bool = true
     var onStop: (() -> Void)? = nil
 
     @Environment(\.uiStyle) private var style
 
     var body: some View {
         HStack(spacing: 18) {
-            AnimatedCleaningMascotStage(
-                mode: mode,
-                isActive: true,
-                size: 74,
-                showFolderTrack: true,
-                accent: style.accent
-            )
+            Group {
+                switch mascotStyle {
+                case .animatedStage:
+                    AnimatedCleaningMascotStage(
+                        mode: mode,
+                        isActive: isActive,
+                        size: 74,
+                        showFolderTrack: true,
+                        accent: style.accent
+                    )
+                case .clutterDash:
+                    ClutterDashBannerMascotView(
+                        isActive: isActive,
+                        activityLabel: mode.propBadgeTitle,
+                        size: 74
+                    )
+                }
+            }
             .padding(4)
             .background(style.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
