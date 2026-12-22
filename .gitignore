@@ -36,3 +36,7 @@ dist/
 # the repository rather than being cloned by everyone forever. packaging fails
 # with a clear message rather than shipping an app whose housekeeper is dead.
 Housekeeping/Resources/llama-server
+
+# Private local agent handoffs and settings (not release source)
+/what dots did/
+/.claude/

@@ -551,7 +551,7 @@ struct ModelsView: View {
                         ThemeButton(
                             title: copiedEndpoint == lanURL ? "Copied URL" : "Copy LAN URL",
                             systemImage: copiedEndpoint == lanURL ? "checkmark" : "doc.on.doc",
-                            help: "Copies \(lanURL) so another Mac (like sonmac) can talk to this server."
+                            help: "Copies \(lanURL) so another Mac on your local network can talk to this server."
                         ) {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(lanURL, forType: .string)

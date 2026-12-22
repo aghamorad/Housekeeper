@@ -617,7 +617,7 @@ extension FoundItem {
 // MARK: - Path display
 
 extension URL {
-    /// `/Users/Morad/Library/Logs` becomes `~/Library/Logs`. A path outside the
+    /// `/Users/alex/Library/Logs` becomes `~/Library/Logs`. A path outside the
     /// home directory is returned unchanged.
     ///
     /// Every row in the list lives under the same home directory, so that prefix

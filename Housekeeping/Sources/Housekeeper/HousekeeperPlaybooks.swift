@@ -71,13 +71,10 @@ enum HousekeeperPlaybooks {
                     .appendingPathComponent("Resources/TroubleshootingPlaybooks.json")
             )
         }
-        // Source-tree resolution for swiftc test binaries and local runs.
-        let sourceURL = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent() // Housekeeper
-            .deletingLastPathComponent() // Sources
-            .deletingLastPathComponent() // Housekeeping
-            .appendingPathComponent("Resources/TroubleshootingPlaybooks.json")
-        urls.append(sourceURL)
+        // Source-tree resolution for swiftc test binaries and local runs (avoids embedding build-machine #filePath).
+        let cwdURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent("Housekeeping/Resources/TroubleshootingPlaybooks.json")
+        urls.append(cwdURL)
         return urls
     }
 

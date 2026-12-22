@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import CoreServices
 
 /// The flagship Command Deck for Housekeeper.
 /// Combines live storage health, instant 1-click hero launch tiles, live tool search,
@@ -16,6 +17,7 @@ struct OverviewView: View {
     @State private var backgroundMergeMessage: String?
     @State private var tourStep: Int? = nil
     @AppStorage("housekeeper.showAllToolsOnDeck.v2") private var showAllToolsOnDeck = false
+    @StateObject private var mostUsedApps = MostUsedAppsStore()
 
     @AppStorage("housekeeper.guidedHome") private var guidedHome = true
     private static let tourDoneKey = "housekeeping.overviewTourDone.v1"
@@ -126,6 +128,8 @@ struct OverviewView: View {
                 }
             }
 
+            OverviewMostUsedAppsSection(store: mostUsedApps)
+
             HStack(spacing: 6) {
                 Image(systemName: "sparkles")
                     .zoomSystemFont(size: 12, weight: .semibold)
@@ -137,6 +141,9 @@ struct OverviewView: View {
             .padding(.top, 2)
         }
         .frame(maxWidth: 780)
+        .onAppear {
+            mostUsedApps.refresh()
+        }
     }
 
     private func taskRow(_ name: String, _ detail: String, _ icon: String, colors: [Color], action: @escaping () -> Void) -> some View {
@@ -1256,5 +1263,414 @@ private struct HousekeeperCurvedArrow: View {
             head.closeSubpath()
             ctx.fill(head, with: .color(color))
         }
+    }
+}
+
+// MARK: - Simple Homepage: Most-Used Apps (Local-Only, Zero Polling)
+
+struct MostUsedAppEntry: Identifiable, Codable, Equatable {
+    let bundleID: String
+    let name: String
+    let path: String
+    let useCount: Int
+    let lastUsed: Date?
+    let fromLocalRecord: Bool
+
+    var id: String { bundleID }
+}
+
+private struct StoredAppUseRecord: Codable, Equatable {
+    let bundleID: String
+    let name: String
+    let path: String
+    var localLaunches: Int
+    var lastLaunched: Date
+}
+
+@MainActor
+final class MostUsedAppsStore: ObservableObject {
+    static let recordsKey = "housekeeper.simple.mostUsedApps.records.v1"
+    static let useSpotlightKey = "housekeeper.simple.mostUsedApps.useMacHistory.v1"
+
+    /// Optional overrides used strictly by isolated acceptance runs so live user defaults are untouched.
+    static var activeDefaultsOverride: UserDefaults? = nil
+    static var activeSearchRootsOverride: [URL]? = nil
+
+    @Published private(set) var apps: [MostUsedAppEntry] = []
+    @Published private(set) var usesMacHistory: Bool
+    @Published var statusNote: String? = nil
+
+    let defaults: UserDefaults
+    let searchRoots: [URL]
+    let maxDisplayCount: Int
+
+    init(
+        defaults: UserDefaults? = nil,
+        searchRoots: [URL]? = nil,
+        maxDisplayCount: Int = 6
+    ) {
+        let resolvedDefaults = defaults ?? Self.activeDefaultsOverride ?? .standard
+        self.defaults = resolvedDefaults
+        if let roots = searchRoots ?? Self.activeSearchRootsOverride {
+            self.searchRoots = roots
+        } else {
+            let homeApps = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")
+            self.searchRoots = [
+                URL(fileURLWithPath: "/Applications", isDirectory: true),
+                homeApps,
+                URL(fileURLWithPath: "/System/Applications", isDirectory: true)
+            ]
+        }
+        self.maxDisplayCount = maxDisplayCount
+        if resolvedDefaults.object(forKey: Self.useSpotlightKey) == nil {
+            self.usesMacHistory = true
+        } else {
+            self.usesMacHistory = resolvedDefaults.bool(forKey: Self.useSpotlightKey)
+        }
+    }
+
+    func refresh() {
+        let fm = FileManager.default
+        var stored = loadStoredRecords()
+        var prunedAny = false
+        stored = stored.filter { rec in
+            let exists = fm.fileExists(atPath: rec.path)
+            if !exists { prunedAny = true }
+            return exists
+        }
+        if prunedAny {
+            saveStoredRecords(stored)
+        }
+
+        var mergedByBundleID: [String: MostUsedAppEntry] = [:]
+
+        // 1. Existing local macOS Spotlight metadata (only if user hasn't cleared/paused Mac history)
+        if usesMacHistory {
+            for candidate in scanInstalledApps() {
+                let key = candidate.bundleID.lowercased()
+                if let existing = mergedByBundleID[key] {
+                    let betterPath = prefersPath(candidate.path, over: existing.path)
+                    let chosenPath = betterPath ? candidate.path : existing.path
+                    let chosenName = betterPath ? candidate.name : existing.name
+                    let mergedCount = max(existing.useCount, candidate.useCount)
+                    let mergedDate = latestDate(existing.lastUsed, candidate.lastUsed)
+                    mergedByBundleID[key] = MostUsedAppEntry(
+                        bundleID: existing.bundleID,
+                        name: chosenName,
+                        path: chosenPath,
+                        useCount: mergedCount,
+                        lastUsed: mergedDate,
+                        fromLocalRecord: existing.fromLocalRecord
+                    )
+                } else {
+                    mergedByBundleID[key] = candidate
+                }
+            }
+        }
+
+        // 2. Local opt-in records (launches recorded by Housekeeper)
+        for rec in stored {
+            let key = rec.bundleID.lowercased()
+            guard fm.fileExists(atPath: rec.path) else { continue }
+            if let existing = mergedByBundleID[key] {
+                mergedByBundleID[key] = MostUsedAppEntry(
+                    bundleID: existing.bundleID,
+                    name: existing.name,
+                    path: existing.path,
+                    useCount: existing.useCount + rec.localLaunches,
+                    lastUsed: latestDate(existing.lastUsed, rec.lastLaunched),
+                    fromLocalRecord: true
+                )
+            } else {
+                mergedByBundleID[key] = MostUsedAppEntry(
+                    bundleID: rec.bundleID,
+                    name: rec.name,
+                    path: rec.path,
+                    useCount: rec.localLaunches,
+                    lastUsed: rec.lastLaunched,
+                    fromLocalRecord: true
+                )
+            }
+        }
+
+        let sorted = mergedByBundleID.values
+            .filter { $0.useCount > 0 || $0.fromLocalRecord }
+            .sorted { a, b in
+                if a.useCount != b.useCount { return a.useCount > b.useCount }
+                let da = a.lastUsed ?? .distantPast
+                let db = b.lastUsed ?? .distantPast
+                if da != db { return da > db }
+                return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+            }
+
+        apps = Array(sorted.prefix(maxDisplayCount))
+    }
+
+    func recordUse(bundleID: String, name: String, path: String, now: Date = Date()) {
+        guard !bundleID.isEmpty, FileManager.default.fileExists(atPath: path) else { return }
+        var stored = loadStoredRecords()
+        let key = bundleID.lowercased()
+        if let idx = stored.firstIndex(where: { $0.bundleID.lowercased() == key }) {
+            stored[idx].localLaunches += 1
+            stored[idx].lastLaunched = now
+        } else {
+            stored.append(StoredAppUseRecord(
+                bundleID: bundleID,
+                name: name,
+                path: path,
+                localLaunches: 1,
+                lastLaunched: now
+            ))
+        }
+        saveStoredRecords(stored)
+        statusNote = nil
+        refresh()
+    }
+
+    func openApp(_ entry: MostUsedAppEntry) {
+        let url = URL(fileURLWithPath: entry.path)
+        guard FileManager.default.fileExists(atPath: entry.path) else {
+            statusNote = "\(entry.name) is no longer installed and was removed from this list."
+            refresh()
+            return
+        }
+        recordUse(bundleID: entry.bundleID, name: entry.name, path: entry.path)
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, _ in }
+    }
+
+    func clearHistory() {
+        defaults.removeObject(forKey: Self.recordsKey)
+        usesMacHistory = false
+        defaults.set(false, forKey: Self.useSpotlightKey)
+        apps = []
+        statusNote = "Most-used app history cleared."
+    }
+
+    func restoreMacHistory() {
+        usesMacHistory = true
+        defaults.set(true, forKey: Self.useSpotlightKey)
+        statusNote = nil
+        refresh()
+    }
+
+    private func loadStoredRecords() -> [StoredAppUseRecord] {
+        guard let data = defaults.data(forKey: Self.recordsKey),
+              let decoded = try? JSONDecoder().decode([StoredAppUseRecord].self, from: data) else {
+            return []
+        }
+        // Deduplicate stored records defensively by normalized bundle ID.
+        var byKey: [String: StoredAppUseRecord] = [:]
+        for item in decoded {
+            let key = item.bundleID.lowercased()
+            if var prev = byKey[key] {
+                prev.localLaunches += item.localLaunches
+                if item.lastLaunched > prev.lastLaunched { prev.lastLaunched = item.lastLaunched }
+                byKey[key] = prev
+            } else {
+                byKey[key] = item
+            }
+        }
+        return Array(byKey.values)
+    }
+
+    private func saveStoredRecords(_ records: [StoredAppUseRecord]) {
+        if let data = try? JSONEncoder().encode(records) {
+            defaults.set(data, forKey: Self.recordsKey)
+        }
+    }
+
+    private func scanInstalledApps() -> [MostUsedAppEntry] {
+        let fm = FileManager.default
+        let ownBundleID = Bundle.main.bundleIdentifier?.lowercased()
+        var found: [MostUsedAppEntry] = []
+
+        for root in searchRoots {
+            guard let children = try? fm.contentsOfDirectory(
+                at: root,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            ) else { continue }
+
+            for url in children where url.pathExtension.lowercased() == "app" {
+                guard let bundle = Bundle(url: url),
+                      let bundleID = bundle.bundleIdentifier,
+                      !bundleID.isEmpty else { continue }
+                if let ownBundleID, bundleID.lowercased() == ownBundleID { continue }
+
+                let displayName = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+                    ?? (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)
+                    ?? url.deletingPathExtension().lastPathComponent
+
+                let meta = spotlightMetadata(for: url)
+                guard meta.useCount > 0 else { continue }
+                found.append(MostUsedAppEntry(
+                    bundleID: bundleID,
+                    name: displayName,
+                    path: url.path,
+                    useCount: meta.useCount,
+                    lastUsed: meta.lastUsed,
+                    fromLocalRecord: false
+                ))
+            }
+        }
+        return found
+    }
+
+    private func spotlightMetadata(for url: URL) -> (useCount: Int, lastUsed: Date?) {
+        guard let item = MDItemCreateWithURL(kCFAllocatorDefault, url as CFURL) else {
+            return (0, nil)
+        }
+        let countNum = MDItemCopyAttribute(item, "kMDItemUseCount" as CFString) as? NSNumber
+        let lastDate = MDItemCopyAttribute(item, kMDItemLastUsedDate) as? Date
+        return (countNum?.intValue ?? 0, lastDate)
+    }
+
+    private func prefersPath(_ a: String, over b: String) -> Bool {
+        if a.hasPrefix("/Applications/") && !b.hasPrefix("/Applications/") { return true }
+        return false
+    }
+
+    private func latestDate(_ a: Date?, _ b: Date?) -> Date? {
+        switch (a, b) {
+        case let (d1?, d2?): return max(d1, d2)
+        case let (d1?, nil): return d1
+        case let (nil, d2?): return d2
+        case (nil, nil): return nil
+        }
+    }
+}
+
+private struct OverviewMostUsedAppsSection: View {
+    @ObservedObject var store: MostUsedAppsStore
+    @Environment(\.uiStyle) private var style
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Label("Most-Used Apps", systemImage: "app.badge.checkmark")
+                    .zoomCustomFont("Avenir Next", size: 15, weight: .semibold)
+                    .foregroundStyle(.primary)
+                Text("Local Mac history only")
+                    .zoomSystemFont(size: 11)
+                    .foregroundStyle(style.secondaryText)
+                Spacer()
+                if !store.apps.isEmpty {
+                    Button("Clear") {
+                        HousekeepingFeedback.press()
+                        store.clearHistory()
+                    }
+                    .buttonStyle(.plain)
+                    .zoomSystemFont(size: 11.5, weight: .medium)
+                    .foregroundStyle(style.secondaryText)
+                    .accessibilityLabel("Clear most-used apps list")
+                    .accessibilityHint("Clears local app usage records and hides Mac app history.")
+                } else if !store.usesMacHistory {
+                    Button("Show Mac History") {
+                        HousekeepingFeedback.press()
+                        store.restoreMacHistory()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .accessibilityLabel("Show Mac app history")
+                }
+            }
+
+            if let note = store.statusNote {
+                Text(note)
+                    .zoomSystemFont(size: 11.5)
+                    .foregroundStyle(style.secondaryText)
+            }
+
+            if store.apps.isEmpty {
+                HStack(spacing: 12) {
+                    Image(systemName: "app.dashed")
+                        .zoomSystemFont(size: 18)
+                        .foregroundStyle(style.secondaryText)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(store.usesMacHistory ? "No app usage recorded yet" : "Most-used app history is cleared")
+                            .zoomSystemFont(size: 13, weight: .semibold)
+                        Text(store.usesMacHistory
+                             ? "Apps you open on this Mac will appear here automatically. Nothing leaves your Mac."
+                             : "You can turn local Mac app history back on anytime, or keep this section empty.")
+                            .zoomSystemFont(size: 12)
+                            .foregroundStyle(style.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 4)
+                    if !store.usesMacHistory {
+                        Button("Turn Back On") {
+                            HousekeepingFeedback.press()
+                            store.restoreMacHistory()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .housekeepingCard(cornerRadius: 16)
+            } else {
+                LazyVGrid(
+                    columns: [
+                        GridItem(.flexible(), spacing: 10),
+                        GridItem(.flexible(), spacing: 10),
+                        GridItem(.flexible(), spacing: 10)
+                    ],
+                    spacing: 10
+                ) {
+                    ForEach(store.apps) { app in
+                        OverviewMostUsedAppTile(app: app) {
+                            HousekeepingFeedback.press()
+                            store.openApp(app)
+                        }
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Most-Used Apps")
+    }
+}
+
+private struct OverviewMostUsedAppTile: View {
+    let app: MostUsedAppEntry
+    let action: () -> Void
+
+    @Environment(\.uiStyle) private var style
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: app.path))
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(app.name)
+                        .zoomSystemFont(size: 12.5, weight: .semibold)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(app.useCount == 1 ? "Opened 1 time" : "Opened \(app.useCount) times")
+                        .zoomSystemFont(size: 10.5)
+                        .foregroundStyle(style.secondaryText)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .housekeepingCard(cornerRadius: 14)
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(hovering ? style.accent.opacity(0.45) : Color.clear, lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityLabel("Open \(app.name)")
+        .accessibilityHint("Opened \(app.useCount) times on this Mac.")
     }
 }

@@ -57,7 +57,7 @@ enum ModelRuntime: String, CaseIterable, Identifiable {
     var summary: String {
         switch self {
         case .omlx: return "Native Apple Silicon MLX server with KV caching and automatic memory management (~/.omlx/models)."
-        case .museInference: return "Meta’s ExecuTorch + Metal server on port 8010 with vision and DFlash speculative decoding (SANDISK-MO)."
+        case .museInference: return "Meta’s ExecuTorch + Metal server on port 8010 with vision and DFlash speculative decoding."
         case .mlx: return "Apple Silicon MLX model store and active runtime on port 18434. Models can be loaded into memory or unloaded to free RAM."
         case .drawThings: return "Native Metal-accelerated image generation engine for Apple Silicon (~/Library/Containers/com.liuliu.draw-things)."
         case .comfyUI: return "Node-based visual image synthesis workbench and local server."
@@ -122,7 +122,7 @@ struct ModelGroup: Identifiable {
     var port: Int?
     /// Whether that HTTP endpoint answered during the last read.
     var isServerLive: Bool = false
-    /// OpenAI-compatible LAN URL reachable by other Macs (e.g. sonmac) when bound to 0.0.0.0 / LAN.
+    /// OpenAI-compatible LAN URL reachable by other Macs on the local network when bound to 0.0.0.0 / LAN.
     var lanURL: String?
 
     var id: String { runtime.rawValue }
@@ -427,9 +427,7 @@ final class LocalModelInventory: ObservableObject {
 
     // MARK: - Muse Inference (Meta ExecuTorch Metal Server on :8010)
 
-    nonisolated private static let museModelsRoot = "/Volumes/SANDISK-MO/AI Work/Models/Muse Inference"
     nonisolated private static let museCLIPath = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/muse-cli").path
-    nonisolated private static let museVenvBin = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("C3PO/Tools/muse-inference/.venv/bin/muse-inference").path
     nonisolated private static let musePIDFile: String = {
         let appSupport = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Housekeeper", isDirectory: true)
@@ -441,7 +439,37 @@ final class LocalModelInventory: ObservableObject {
         return appSupport.appendingPathComponent("muse-inference.log").path
     }()
 
-    /// Best-effort IPv4 address of en0 (Wi-Fi) so other Macs (e.g. sonmac) can copy a ready LAN URL.
+    /// Dynamically discovers a local or external-volume Muse Inference model cache without hardcoding
+    /// any machine-specific volume name.
+    nonisolated private static func resolveMuseModelsRoot() -> (root: String, storageLabel: String)? {
+        let fm = FileManager.default
+        let env = ProcessInfo.processInfo.environment
+        for key in ["MUSE_MODELS_DIR", "HF_HOME"] {
+            if let raw = env[key], !raw.isEmpty, fm.fileExists(atPath: "\(raw)/hub") {
+                return (raw, "Local cache")
+            }
+        }
+        let home = fm.homeDirectoryForCurrentUser.path
+        for rel in ["Models/Muse Inference", ".cache/huggingface"] {
+            let candidate = "\(home)/\(rel)"
+            if fm.fileExists(atPath: "\(candidate)/hub") {
+                return (candidate, "Internal SSD")
+            }
+        }
+        if let volumes = try? fm.contentsOfDirectory(atPath: "/Volumes") {
+            for vol in volumes.sorted() where !vol.hasPrefix(".") {
+                for rel in ["AI Work/Models/Muse Inference", "Models/Muse Inference"] {
+                    let candidate = "/Volumes/\(vol)/\(rel)"
+                    if fm.fileExists(atPath: candidate) {
+                        return (candidate, vol)
+                    }
+                }
+            }
+        }
+        return nil
+    }
+
+    /// Best-effort IPv4 address of en0 (Wi-Fi) so other Macs on the LAN can copy a ready URL.
     nonisolated static func currentLANIPv4() -> String? {
         var ifaddr: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return nil }
@@ -471,14 +499,22 @@ final class LocalModelInventory: ObservableObject {
 
     nonisolated private static func museExecutablePath() -> String? {
         let fm = FileManager.default
+        if let envCLI = ProcessInfo.processInfo.environment["MUSE_CLI_PATH"], fm.isExecutableFile(atPath: envCLI) {
+            return envCLI
+        }
         if fm.isExecutableFile(atPath: museCLIPath) { return museCLIPath }
-        if fm.isExecutableFile(atPath: museVenvBin) { return museVenvBin }
+        for dir in ["/opt/homebrew/bin", "/usr/local/bin"] {
+            for bin in ["muse-cli", "muse-inference"] {
+                let candidate = "\(dir)/\(bin)"
+                if fm.isExecutableFile(atPath: candidate) { return candidate }
+            }
+        }
         return nil
     }
 
-    nonisolated private static func scanMuseInferenceModels() -> [(name: String, variant: String, path: String, bytes: Int64, hasVision: Bool)] {
+    nonisolated private static func scanMuseInferenceModels(at root: String) -> [(name: String, variant: String, path: String, bytes: Int64, hasVision: Bool)] {
         let fm = FileManager.default
-        let hubPath = "\(museModelsRoot)/hub"
+        let hubPath = "\(root)/hub"
         guard let repos = try? fm.contentsOfDirectory(atPath: hubPath) else { return [] }
         var results: [(String, String, String, Int64, Bool)] = []
         for repo in repos where repo.hasPrefix("models--meta-models--Muse-") {
@@ -512,10 +548,12 @@ final class LocalModelInventory: ObservableObject {
         group.isServerLive = isLive
         group.lanURL = Self.lanEndpoint(bindHost: "0.0.0.0", port: museInferencePort)
 
-        let diskMounted = FileManager.default.fileExists(atPath: "/Volumes/SANDISK-MO")
+        let resolvedRoot = Self.resolveMuseModelsRoot()
+        let diskMounted = resolvedRoot != nil
+        let storageLabel = resolvedRoot?.storageLabel ?? "External SSD"
         let cliPath = Self.museExecutablePath()
-        let onDisk = diskMounted
-            ? await Task.detached(priority: .utility) { Self.scanMuseInferenceModels() }.value
+        let onDisk = resolvedRoot != nil
+            ? await Task.detached(priority: .utility) { Self.scanMuseInferenceModels(at: resolvedRoot!.root) }.value
             : []
 
         var liveIDs = Set<String>()
@@ -536,7 +574,7 @@ final class LocalModelInventory: ObservableObject {
             facts.append("DFlash")
             facts.append("4-bit INT4")
             facts.append("128K ctx")
-            facts.append("SANDISK-MO")
+            facts.append(storageLabel)
             if entry.bytes > 0 {
                 facts.append(ByteCountFormatter.string(fromByteCount: entry.bytes, countStyle: .file))
             }
@@ -555,11 +593,11 @@ final class LocalModelInventory: ObservableObject {
                 note: isLoaded
                     ? "Live on 127.0.0.1:\(museInferencePort)\(group.lanURL.map { " and \($0)" } ?? ""). Click Unload to stop the server and free unified RAM."
                     : (canControl
-                        ? "Stored on SANDISK-MO. Click Load to start muse-inference on :\(museInferencePort) (reachable by sonmac)."
+                        ? "Stored on \(storageLabel). Click Load to start muse-inference on :\(museInferencePort) (reachable over LAN)."
                         : "Install muse-cli at ~/.local/bin/muse-cli to launch from Housekeeper."),
                 necessity: .optional,
-                intersections: ["Hermes (muse-inference)", "sonmac LAN"],
-                intersectionExplanation: "ExecuTorch Metal model served on port \(museInferencePort) for the dedicated muse-inference Hermes profile on this Mac and sonmac."
+                intersections: ["Hermes (muse-inference)", "Local LAN"],
+                intersectionExplanation: "ExecuTorch Metal model served on port \(museInferencePort) for local and LAN clients."
             )
         }
 
@@ -575,7 +613,7 @@ final class LocalModelInventory: ObservableObject {
                 reference: liveName,
                 note: "Responding on :\(museInferencePort). Click Unload to stop the server and free RAM.",
                 necessity: .optional,
-                intersections: ["Hermes (muse-inference)", "sonmac LAN"]
+                intersections: ["Hermes (muse-inference)", "Local LAN"]
             ))
         }
 
@@ -583,11 +621,11 @@ final class LocalModelInventory: ObservableObject {
             let lanNote = group.lanURL.map { " · LAN: \($0)" } ?? ""
             group.hint = "Muse Inference is live on 127.0.0.1:\(museInferencePort)\(lanNote). Click Unload to stop and free RAM."
         } else if !diskMounted {
-            group.hint = "SANDISK-MO is unplugged. Plug it in to load Muse Glimmer 1.5 from /Volumes/SANDISK-MO/AI Work/Models/Muse Inference."
+            group.hint = "No Muse Inference model directory found. Connect your model drive or set MUSE_MODELS_DIR."
         } else if !group.models.isEmpty {
-            group.hint = "Muse Inference is stopped (port :\(museInferencePort) idle). Click Load to warm it into RAM for Hermes on this Mac and sonmac."
+            group.hint = "Muse Inference is stopped (port :\(museInferencePort) idle). Click Load to warm it into RAM for local and LAN clients."
         } else if cliPath != nil {
-            group.hint = "muse-inference is installed, but no .pte model was found in /Volumes/SANDISK-MO/AI Work/Models/Muse Inference."
+            group.hint = "muse-inference is installed, but no .pte model was found in the detected Muse Inference directory."
         }
         return group
     }
@@ -597,8 +635,8 @@ final class LocalModelInventory: ObservableObject {
             problem = "muse-inference CLI was not found at ~/.local/bin/muse-cli."
             return
         }
-        guard FileManager.default.fileExists(atPath: "/Volumes/SANDISK-MO") else {
-            problem = "External SSD SANDISK-MO is not mounted. Plug it in before loading Muse Glimmer 1.5."
+        guard let resolvedRoot = Self.resolveMuseModelsRoot() else {
+            problem = "No Muse Inference model directory is mounted. Connect your model drive or set MUSE_MODELS_DIR."
             return
         }
         let fm = FileManager.default
@@ -610,7 +648,7 @@ final class LocalModelInventory: ObservableObject {
         process.executableURL = URL(fileURLWithPath: cli)
         process.arguments = ["serve", "--host", "0.0.0.0", "--port", String(museInferencePort)]
         var env = ProcessInfo.processInfo.environment
-        env["HF_HOME"] = Self.museModelsRoot
+        env["HF_HOME"] = resolvedRoot.root
         process.environment = env
         let logHandle = FileHandle(forWritingAtPath: Self.museLogFile)
         process.standardOutput = logHandle ?? FileHandle.nullDevice

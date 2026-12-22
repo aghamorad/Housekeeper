@@ -40,4 +40,10 @@ if HousekeepingCLI.wantsCommandLine(Array(CommandLine.arguments.dropFirst())) {
     dispatchMain()
 }
 
+if CommandLine.arguments.contains("--acceptance-fixture") {
+    MainActor.assumeIsolated {
+        HousekeeperAcceptanceRunner.bootstrapAndRun(arguments: CommandLine.arguments)
+    }
+}
+
 HousekeepingApp.main()

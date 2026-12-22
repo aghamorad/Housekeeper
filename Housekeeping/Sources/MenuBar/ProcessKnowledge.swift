@@ -214,7 +214,7 @@ public enum ProcessKnowledge {
         "muse-inference": Profile(
             displayName: "Muse Glimmer 1.5",
             category: "Artificial Intelligence",
-            summary: "Meta’s muse-inference server hosting Muse Glimmer 1.5 on port 8010 (shared with sonmac).",
+            summary: "Meta’s muse-inference server hosting Muse Glimmer 1.5 on port 8010 (shared over LAN).",
             safetyLevel: .safeToQuit,
             safetyAdvice: "Safe to quit. Unload in Housekeeper → Local Models (or stop here) to free unified RAM immediately.",
             icon: "sparkles"

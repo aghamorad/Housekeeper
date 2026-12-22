@@ -28,17 +28,24 @@ struct RoutesView: View {
     @State private var simpleCountryFilter = ""
     @State private var showAllSimpleCountries = false
     @State private var showPlainGuide = false
-    @State private var showLiveTunnelWarning = false
     /// Narrow windows show the settings and the results one at a time, so a
     /// 940pt window never crushes the server list to zero height or clips the
     /// results column.
     @State private var compactPane: RoutePane = .setup
 
+    private var consentAlertPresented: Binding<Bool> {
+        Binding(
+            get: { model.pendingConsentAction != nil },
+            set: { if !$0 { model.pendingConsentAction = nil } }
+        )
+    }
+
     var body: some View {
         GeometryReader { proxy in
             let isCompact = proxy.size.width < 860
+            let toolbarCompact = proxy.size.width < 1140
             VStack(spacing: 0) {
-                header(isCompact: isCompact)
+                header(isCompact: isCompact, toolbarCompact: toolbarCompact)
                 Divider()
 
                 if let banner = model.banner {
@@ -94,22 +101,38 @@ struct RoutesView: View {
         // hanging. What would be lost is the result — and the ability to stop it —
         // on the one screen where a keypress away from the window is easy to make
         // by accident. Escape closes the sheet once the run is over.
-        .interactiveDismissDisabled(model.engine.isRunning)
-        .alert("Your VPN is currently connected", isPresented: $showLiveTunnelWarning) {
-            Button("Keep Current VPN (Cancel)", role: .cancel) {
-                showLiveTunnelWarning = false
+        .interactiveDismissDisabled(model.engine.isRunning || model.engine.isStopping)
+        .alert(
+            model.activeVPNDisplayName != nil
+                ? "Live tunnel sweep will switch your active VPN"
+                : "Allow live tunnel switching?",
+            isPresented: consentAlertPresented
+        ) {
+            Button("Cancel", role: .cancel) {
+                model.pendingConsentAction = nil
             }
             if model.providerKind != .surfshark {
-                Button("Switch to Surfshark Direct Check") {
+                Button("Use Surfshark Direct Check") {
+                    let wasLazy = model.pendingConsentAction == .lazySweep
+                    model.pendingConsentAction = nil
                     model.providerKind = .surfshark
+                    Task {
+                        await model.refreshAll()
+                        if wasLazy {
+                            model.startLazySweep()
+                        }
+                    }
                 }
             }
-            Button("Continue Live Tunnel Sweep", role: .destructive) {
-                model.startTest()
+            Button(model.pendingConsentAction == .lazySweep ? "Allow Live Tunnel Lazy 10m" : "Allow Live Tunnel Sweep", role: .destructive) {
+                model.confirmPendingConsent()
             }
         } message: {
-            let activeName = model.activeConnectedVPN?.kind.displayName ?? "Your VPN"
-            Text("\(activeName) is connected right now. Running a live tunnel sweep on \(model.providerKind.displayName) will temporarily disconnect it while testing routes. Surfshark Direct Check tests servers without touching your active VPN.")
+            let count = model.targets.count
+            let activePrefix = model.activeVPNDisplayName.map {
+                "\($0) is connected right now and will be disconnected while testing. "
+            } ?? ""
+            Text("\(activePrefix)\(model.providerKind.displayName) tests \(count) live tunnel \(count == 1 ? "route" : "routes") by connecting and disconnecting one server at a time. Surfshark Direct Check checks servers without touching your VPN.")
         }
         .onChange(of: model.uiMode) { _ in expandSelectedCountries() }
         .onChange(of: model.granularity) { _ in expandSelectedCountries() }
@@ -191,7 +214,7 @@ struct RoutesView: View {
 
     // MARK: - Header
 
-    private func header(isCompact: Bool) -> some View {
+    private func header(isCompact: Bool, toolbarCompact: Bool) -> some View {
         VStack(alignment: .leading, spacing: isCompact ? 10 : 0) {
             if isCompact {
                 // Housekeeper's own top bar already says "Route Sweep"; in a
@@ -203,67 +226,77 @@ struct RoutesView: View {
                 HStack(alignment: .center, spacing: 12) {
                     titleBlock
                     Spacer(minLength: 8)
-                    toolbar(compact: false)
+                    toolbar(compact: toolbarCompact)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Test Routes")
+            Text("Route Sweep")
                 .font(style.titleFont)
                 .foregroundColor(style.text)
-            Text("Try the routes your client offers and find the one that actually carries traffic.")
-                .font(style.smallFont)
-                .foregroundColor(style.secondaryText)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(1)
             statusRow
         }
-        .layoutPriority(1)
+        .frame(minWidth: 200, alignment: .leading)
     }
 
     private var statusRow: some View {
-        HStack(spacing: 6) {
+        let isSafeDirect = !model.providerManagesSystemTunnel
+        let liveSummary: String = {
+            switch model.status.cliState {
+            case .untrustedPathRejected:
+                return "CLI blocked · reinstall official app"
+            case .incompatible:
+                return "CLI incompatible · press Refresh or update"
+            case .stale:
+                return "CLI moved or missing · reopen app"
+            case .missing:
+                return model.status.installed ? "CLI missing · open app or update" : "not installed"
+            case .verified, .recoveredAfterMove:
+                if model.status.tunnel == .connected {
+                    return "tunnel up\(model.status.publicIP.map { " · exit \($0)" } ?? "")"
+                }
+                return model.status.loggedIn ? "live tunnel ready · asks before switching" : model.status.detail
+            }
+        }()
+        return HStack(spacing: 6) {
             Circle()
-                .fill(model.providerKind == .surfshark ? Color.green : (model.status.tunnel == .connected ? Color.green : Color.secondary.opacity(0.5)))
+                .fill(isSafeDirect ? style.positive : (model.status.tunnel == .connected ? style.positive : (model.status.cliState == .untrustedPathRejected || model.status.cliState == .incompatible ? style.caution : style.secondaryText.opacity(0.5))))
                 .frame(width: 7, height: 7)
-            Text("\(model.providerKind.displayName) · " + (model.providerKind == .surfshark
-                 ? "direct check, leaves your active VPN connected"
-                 : (model.status.tunnel == .connected
-                    ? "tunnel up\(model.status.publicIP.map { " · exit \($0)" } ?? "")"
-                    : "no tunnel up right now")))
+            Text("\(model.providerKind.displayName) · " + (isSafeDirect
+                 ? "direct endpoint check · VPN stays on"
+                 : liveSummary))
                 .font(style.smallFont)
                 .foregroundColor(style.secondaryText)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(1)
+                .truncationMode(.tail)
         }
     }
 
-    /// The header toolbar. In a narrow window the secondary actions keep their
-    /// 44pt glass capsule and become icon-only with help/accessibility labels,
-    /// instead of squeezing their titles into unreadable slivers.
+    /// The header toolbar. In narrower windows secondary actions collapse to
+    /// icon-only capsules with tooltips and accessibility labels so button
+    /// titles never wrap into vertical letter stacks.
     private func toolbar(compact: Bool) -> some View {
-        HStack(spacing: 8) {
-            if model.engine.isRunning { runningChip }
+        let busy = model.engine.isRunning || model.engine.isStopping
+        return HStack(spacing: 7) {
+            if busy { runningChip }
 
             Button {
-                if model.providerManagesSystemTunnel && model.activeConnectedVPN != nil {
-                    model.applyLazyMode()
-                    showLiveTunnelWarning = true
-                } else {
-                    model.startLazySweep()
-                }
+                model.requestStartLazySweep()
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "wand.and.stars")
                         .zoomSystemFont(size: 11, weight: .semibold)
                     Text(compact ? "10m" : "Lazy 10m")
                         .zoomSystemFont(size: 11, weight: .semibold)
+                        .lineLimit(1)
                 }
                 .foregroundColor(style.caution)
                 .padding(.horizontal, compact ? 8 : 10)
@@ -272,8 +305,11 @@ struct RoutesView: View {
                 .overlay(Capsule().strokeBorder(style.caution.opacity(0.42), lineWidth: 0.7))
             }
             .buttonStyle(.plain)
-            .disabled(model.engine.isRunning || !model.status.isDrivable || model.locations.isEmpty)
+            .fixedSize()
+            .disabled(busy || !model.status.isDrivable || model.locations.isEmpty)
+            .opacity((busy || !model.status.isDrivable || model.locations.isEmpty) ? 0.45 : 1.0)
             .help("10-Minute Lazy Mode: automatically picks smart routes worldwide (excluding Israel) and finishes within 10 minutes.")
+            .accessibilityLabel("Start 10-minute Lazy Mode sweep")
 
             Picker("", selection: $model.uiMode) {
                 ForEach(UIMode.allCases) { mode in
@@ -282,40 +318,43 @@ struct RoutesView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: compact ? 150 : 172)
-            .disabled(model.engine.isRunning)
+            .frame(width: compact ? 148 : 168)
+            .disabled(busy)
             .help("Simple picks the settings and explains the result. Advanced exposes every control.")
 
             ThemeButton(
                 title: "Refresh",
                 systemImage: "arrow.clockwise",
-                isEnabled: !model.engine.isRunning && !model.isRefreshing,
+                isEnabled: !busy && !model.isRefreshing,
                 help: "Re-read the client's status and server list.",
                 iconOnly: compact
             ) {
                 Task { await model.refreshAll() }
             }
+            .fixedSize()
 
             ThemeButton(
                 title: "Update List",
                 systemImage: "arrow.triangle.2.circlepath",
-                isEnabled: !model.engine.isRunning && !model.isRefreshing,
+                isEnabled: !busy && !model.isRefreshing,
                 help: "Fetch or reload the server list from the client.",
                 iconOnly: compact
             ) {
                 model.refreshLocations()
             }
+            .fixedSize()
 
             ThemeButton(
                 title: "Clear",
                 systemImage: "trash",
-                isEnabled: !model.engine.results.isEmpty && !model.engine.isRunning,
+                isEnabled: !model.engine.results.isEmpty && !busy,
                 help: "Throw the measured results away. They can be taken again at any time.",
                 iconOnly: compact
             ) {
                 model.engine.clearResults()
                 selectedResultID = nil
             }
+            .fixedSize()
 
             if !model.engine.results.isEmpty {
                 Menu {
@@ -378,19 +417,24 @@ struct RoutesView: View {
     }
 
     private var runningChip: some View {
-        HStack(spacing: 5) {
+        let tint = model.engine.isStopping ? style.caution : style.accent
+        return HStack(spacing: 5) {
             ProgressView()
                 .controlSize(.small)
                 .scaleEffect(0.55)
                 .frame(width: 11, height: 11)
-            Text("\(model.engine.completedCount)/\(model.engine.totalCount)")
+            Text(model.engine.isStopping
+                 ? "Stopping…"
+                 : "\(model.engine.completedCount)/\(model.engine.totalCount)")
                 .font(style.smallFont)
-                .foregroundColor(style.accent)
+                .foregroundColor(tint)
+                .lineLimit(1)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(Capsule().fill(style.accent.opacity(0.14)))
-        .overlay(Capsule().strokeBorder(style.accent.opacity(0.30), lineWidth: 0.5))
+        .background(Capsule().fill(tint.opacity(0.14)))
+        .overlay(Capsule().strokeBorder(tint.opacity(0.30), lineWidth: 0.5))
+        .fixedSize()
     }
 
     private func bannerBar(_ text: String, tint: Color) -> some View {
@@ -426,9 +470,9 @@ struct RoutesView: View {
             if model.uiMode == .simple {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        routePlainGuideCard
-                        if model.providerKind == .expressvpn { expressMCPSettings }
                         simpleSettings
+                        if model.providerKind == .expressvpn { expressMCPSettings }
+                        routePlainGuideCard
                     }
                     .padding(compact ? 12 : 14)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -443,15 +487,15 @@ struct RoutesView: View {
         DisclosureGroup(isExpanded: $showPlainGuide) {
             VStack(alignment: .leading, spacing: 8) {
                 if model.providerKind == .surfshark {
-                    Text("Surfshark direct mode: Surfshark's Mac app does not provide a command-line switcher, so Housekeeper tests each Surfshark server directly (DNS, protocol port reachability, latency & packet loss) in ~2 seconds per server.")
+                    Text("Direct reachability check: Surfshark's Mac app does not provide a CLI switcher, so Housekeeper checks DNS, TCP port 443/1443 handshake, and ping directly (~2 seconds per server). This checks endpoint reachability only — it does not run a VPN protocol handshake or load web pages through a tunnel.")
                         .zoomSystemFont(size: 12)
                         .foregroundStyle(style.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("Your active VPN stays connected: Surfshark route sweeps never toggle or disconnect your current tunnel and stop instantaneously.")
+                    Text("Your active VPN stays connected: direct checks never disconnect or alter your current tunnel and stop immediately.")
                         .zoomSystemFont(size: 12)
                         .foregroundStyle(style.positive)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("How to use: Pick Super Quick or Quick and a few countries, press Find My Best Route, then choose the fastest green city inside the Surfshark app.")
+                    Text("How to use: Pick a depth and countries, press Find Best Direct Route, then connect to the fastest green city inside the Surfshark app to verify full tunnel traffic.")
                         .zoomSystemFont(size: 12)
                         .foregroundStyle(style.text)
                         .fixedSize(horizontal: false, vertical: true)
@@ -540,19 +584,6 @@ struct RoutesView: View {
 
     @ViewBuilder
     private var simpleSettings: some View {
-        ThemePanel(padding: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Find your best route")
-                    .font(style.labelFont)
-                    .foregroundColor(style.text)
-                Text("Pick your VPN, choose the countries to sweep, and hit Find My Best Route.")
-                    .font(style.smallFont)
-                    .foregroundColor(style.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-
         simpleClientSection
         simpleStepOne
         simpleStepTwo
@@ -621,13 +652,13 @@ struct RoutesView: View {
 
     @ViewBuilder
     private var activeVPNSafetyNote: some View {
-        if let active = model.activeConnectedVPN {
+        if let activeName = model.activeVPNDisplayName {
             if !model.providerManagesSystemTunnel {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.shield.fill")
                         .zoomSystemFont(size: 11)
                         .foregroundColor(style.positive)
-                    Text("\(active.kind.displayName) is connected — Surfshark direct check leaves it untouched.")
+                    Text("\(activeName) is connected — Surfshark direct check leaves it untouched.")
                         .zoomSystemFont(size: 10.5)
                         .foregroundColor(style.positive)
                         .fixedSize(horizontal: false, vertical: true)
@@ -637,7 +668,7 @@ struct RoutesView: View {
                     Image(systemName: "exclamationmark.shield.fill")
                         .zoomSystemFont(size: 11)
                         .foregroundColor(style.caution)
-                    Text("\(active.kind.displayName) is currently connected. Live tunnel sweeps on \(model.providerKind.displayName) temporarily switch your VPN; we will ask before starting.")
+                    Text("\(activeName) is connected. Live tunnel sweeps on \(model.providerKind.displayName) ask before switching your VPN.")
                         .zoomSystemFont(size: 10.5)
                         .foregroundColor(style.caution)
                         .fixedSize(horizontal: false, vertical: true)
@@ -734,68 +765,79 @@ struct RoutesView: View {
     }
 
     private var simpleStepTwo: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            StepBadge(number: 3, title: "How fast do you want results?")
-            VStack(spacing: 5) {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                StepBadge(number: 3, title: "How thorough?")
+                Spacer()
+                Text(model.simpleDepth.shortHint)
+                    .zoomSystemFont(size: 10.5, weight: .medium)
+                    .foregroundColor(style.accent)
+            }
+            FlowRow(spacing: 6, lineSpacing: 6) {
                 ForEach(RouteDepth.allCases) { depth in
                     let isSelected = model.simpleDepth == depth
                     Button {
                         model.simpleDepth = depth
                     } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
-                                .zoomSystemFont(size: 13)
-                                .foregroundColor(isSelected ? style.accent : style.secondaryText)
-                            Text(depth.title)
-                                .zoomSystemFont(size: 12.5, weight: isSelected ? .semibold : .medium)
-                                .foregroundColor(style.text)
-                            Spacer()
-                            Text(depth.shortHint)
-                                .zoomSystemFont(size: 11)
-                                .foregroundColor(isSelected ? style.accent : style.secondaryText)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(isSelected ? style.rowSelection : style.groupingBackground.opacity(0.65))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(isSelected ? style.accent.opacity(0.65) : style.border, lineWidth: isSelected ? 1 : 0.6)
-                        )
-                        .contentShape(Rectangle())
+                        Text(depth.title)
+                            .zoomSystemFont(size: 11.5, weight: isSelected ? .semibold : .medium)
+                            .foregroundColor(isSelected ? .white : style.text)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .background(
+                                Capsule().fill(isSelected ? style.accent : style.groupingBackground.opacity(0.8))
+                            )
+                            .overlay(
+                                Capsule().strokeBorder(isSelected ? style.accent : style.border, lineWidth: isSelected ? 1 : 0.6)
+                            )
                     }
                     .buttonStyle(.plain)
-                    .disabled(model.engine.isRunning)
+                    .disabled(model.engine.isRunning || model.engine.isStopping)
+                    .help(depth.blurb)
                 }
             }
             Text(model.simpleDepth.blurb)
                 .font(style.smallFont)
                 .foregroundColor(style.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
+
+            Button {
+                model.uiMode = .advanced
+            } label: {
+                Text("Want ports, individual servers, or custom timeouts? Switch to Advanced.")
+                    .zoomSystemFont(size: 11, weight: .medium)
+                    .foregroundColor(style.accent)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .buttonStyle(.plain)
+            .disabled(model.engine.isRunning || model.engine.isStopping)
+            .accessibilityLabel("Switch to Advanced mode for ports, individual servers, and custom timeouts")
         }
     }
 
     private func stickyRunBar(compact: Bool) -> some View {
         let runTint: Color = model.providerManagesSystemTunnel ? style.caution : style.positive
-        let modeTag = model.providerManagesSystemTunnel ? "Live Tunnel" : "Safe Direct Check"
+        let modeTag = model.providerManagesSystemTunnel ? "Live Tunnel" : "Direct Check"
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Text(model.uiMode == .simple ? targetCountWording : routeBreakdownWording)
                     .font(style.labelFont)
                     .foregroundColor(style.text)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                 Text(modeTag)
                     .zoomSystemFont(size: 9.5, weight: .semibold)
                     .foregroundColor(runTint)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(Capsule().fill(runTint.opacity(0.14)))
-                Spacer()
+                    .fixedSize()
+                Spacer(minLength: 4)
                 if !model.targets.isEmpty {
                     Text(estimate(model.estimatedSeconds))
                         .font(style.smallFont)
                         .foregroundColor(model.estimatedSeconds > 1200 ? style.caution : style.secondaryText)
+                        .fixedSize()
                 }
             }
             if model.estimatedSeconds > 1200 && !model.targets.isEmpty {
@@ -805,7 +847,14 @@ struct RoutesView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             keepLogQuestion(compact: compact)
-            if model.engine.isRunning {
+            if model.engine.isStopping {
+                Label("Stopping…", systemImage: "hourglass")
+                    .zoomSystemFont(size: 13, weight: .semibold)
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity, minHeight: 38)
+                    .background(Capsule().fill(style.caution.opacity(0.78)))
+                    .accessibilityLabel("Stopping sweep")
+            } else if model.engine.isRunning {
                 Button {
                     model.stopTest()
                 } label: {
@@ -819,14 +868,12 @@ struct RoutesView: View {
                 .help("Stop the test and keep what has been tried so far.")
             } else {
                 Button {
-                    if model.providerManagesSystemTunnel && model.activeConnectedVPN != nil {
-                        showLiveTunnelWarning = true
-                    } else {
-                        model.startTest()
-                    }
+                    model.requestStartSweep()
                 } label: {
                     Label(
-                        model.uiMode == .simple ? "Find My Best Route" : "Start Sweep",
+                        model.uiMode == .simple
+                            ? (model.providerManagesSystemTunnel ? "Find My Best Route" : "Find Best Direct Route")
+                            : (model.providerManagesSystemTunnel ? "Start Live Tunnel Sweep" : "Start Direct Check"),
                         systemImage: model.providerManagesSystemTunnel ? "bolt.fill" : "checkmark.shield.fill"
                     )
                     .zoomSystemFont(size: 13, weight: .semibold)
@@ -916,11 +963,7 @@ struct RoutesView: View {
     }
 
     private var routeBreakdownWording: String {
-        let locCount = model.selectedRows.count
-        let protoCount = model.selectedProtocols.count
-        let total = model.targets.count
-        if total == 0 { return "0 routes" }
-        return "\(total) route\(total == 1 ? "" : "s") (\(locCount) loc × \(protoCount) proto)"
+        model.routeCountBreakdownText
     }
 
     // MARK: Advanced settings
@@ -984,29 +1027,40 @@ struct RoutesView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 5) {
                             ForEach(model.protocols) { option in
-                                let on = model.selectedProtocols.contains(option.id)
+                                let testable = option.availability.isTestable
+                                let on = testable && model.selectedProtocols.contains(option.id)
                                 let vis = routeProtocolVisual(id: option.id, title: option.title)
                                 Button {
+                                    guard testable else { return }
                                     toggleProtocol(option.id)
                                 } label: {
                                     HStack(spacing: 4) {
-                                        Image(systemName: vis.icon)
+                                        Image(systemName: testable ? vis.icon : "slash.circle")
                                             .zoomSystemFont(size: 10, weight: .semibold)
-                                            .foregroundColor(on ? .white : vis.tint)
+                                            .foregroundColor(!testable ? style.secondaryText.opacity(0.78) : (on ? .white : vis.tint))
                                         Text(vis.shortLabel)
                                             .zoomSystemFont(size: 11, weight: on ? .semibold : .medium)
-                                            .foregroundColor(on ? .white : style.text)
+                                            .foregroundColor(!testable ? style.secondaryText.opacity(0.86) : (on ? .white : style.text))
                                     }
                                     .padding(.horizontal, 9)
                                     .frame(height: 27)
-                                    .background(Capsule().fill(on ? vis.tint : vis.tint.opacity(0.12)))
+                                    .background(Capsule().fill(!testable ? style.groupingBackground : (on ? vis.tint : vis.tint.opacity(0.12))))
                                 }
                                 .buttonStyle(.plain)
-                                .help("\(option.title) — \(option.note)")
+                                .disabled(!testable || model.engine.isRunning)
+                                .help("\(option.title) (\(option.availability.badgeLabel)) — \(option.note)")
                             }
                         }
                     }
                 }
+            }
+
+            if model.catalogMetadata.totalServers > 0 || model.catalogMetadata.state != .loaded {
+                Text(model.catalogMetadata.summaryLine)
+                    .zoomSystemFont(size: 10.5)
+                    .foregroundColor(model.catalogMetadata.state.isFailure ? style.negative : (model.catalogMetadata.state == .loaded ? style.secondaryText : style.caution))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -1029,23 +1083,21 @@ struct RoutesView: View {
                     .foregroundColor(style.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 5) {
-                        ForEach(VPNRegion.filterTabs) { region in
-                            let active = model.selectedRegion == region
-                            Button {
-                                model.selectedRegion = region
-                            } label: {
-                                Text(region.rawValue)
-                                    .zoomSystemFont(size: 11, weight: active ? .semibold : .medium)
-                                    .padding(.horizontal, 9)
-                                    .padding(.vertical, 4)
-                                    .background(active ? style.accent.opacity(0.16) : style.groupingBackground, in: Capsule())
-                                    .overlay(Capsule().strokeBorder(active ? style.accent.opacity(0.45) : style.border, lineWidth: 0.5))
-                                    .foregroundColor(active ? style.accent : style.secondaryText)
-                            }
-                            .buttonStyle(.plain)
+                FlowRow(spacing: 5, lineSpacing: 5) {
+                    ForEach(VPNRegion.filterTabs) { region in
+                        let active = model.selectedRegion == region
+                        Button {
+                            model.selectedRegion = region
+                        } label: {
+                            Text(region.rawValue)
+                                .zoomSystemFont(size: 11, weight: active ? .semibold : .medium)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4)
+                                .background(active ? style.accent.opacity(0.16) : style.groupingBackground, in: Capsule())
+                                .overlay(Capsule().strokeBorder(active ? style.accent.opacity(0.45) : style.border, lineWidth: 0.5))
+                                .foregroundColor(active ? style.accent : style.secondaryText)
                         }
+                        .buttonStyle(.plain)
                     }
                 }
 
@@ -1421,7 +1473,6 @@ struct RoutesView: View {
 
     private var quickStartStageCard: some View {
         let isSafeDirect = !model.providerManagesSystemTunnel
-        let canLaunchDirectly = isSafeDirect || model.activeConnectedVPN == nil
         return VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
                 routeIconBadge(
@@ -1445,19 +1496,12 @@ struct RoutesView: View {
             VStack(spacing: 8) {
                 quickStartRow(
                     title: "Lazy Mode (10 Min Auto)",
-                    subtitle: "Smart worldwide auto-sweep · 10 min · excludes Israel",
+                    subtitle: "Worldwide auto-sweep · 10 min · excludes Israel",
                     icon: "wand.and.stars",
                     tint: style.caution,
-                    badge: canLaunchDirectly ? "10m Auto" : "Plan 10m"
+                    badge: isSafeDirect ? "10m Auto" : "Confirm 10m"
                 ) {
-                    if canLaunchDirectly && model.status.isDrivable {
-                        model.startLazySweep()
-                    } else {
-                        model.applyLazyMode()
-                        if model.providerManagesSystemTunnel && model.activeConnectedVPN != nil {
-                            showLiveTunnelWarning = true
-                        }
-                    }
+                    model.requestStartLazySweep()
                 }
 
                 quickStartRow(
@@ -1465,10 +1509,10 @@ struct RoutesView: View {
                     subtitle: "Turkey, UAE, Armenia, Georgia, Qatar",
                     icon: "location.fill",
                     tint: style.positive,
-                    badge: canLaunchDirectly ? "1-Click Run" : "Pick 5"
+                    badge: isSafeDirect ? "1-Click" : "Confirm"
                 ) {
                     model.applyQuickStart(countries: ["Turkey", "United Arab Emirates", "Armenia", "Georgia", "Qatar"])
-                    if canLaunchDirectly && canRun { model.startTest() }
+                    model.requestStartSweep()
                 }
 
                 quickStartRow(
@@ -1476,16 +1520,16 @@ struct RoutesView: View {
                     subtitle: "Germany, Netherlands, France, UK, Sweden",
                     icon: "globe.europe.africa.fill",
                     tint: routeBlue,
-                    badge: canLaunchDirectly ? "1-Click Run" : "Pick 5"
+                    badge: isSafeDirect ? "1-Click" : "Confirm"
                 ) {
                     model.applyQuickStart(countries: ["Germany", "Netherlands", "France", "United Kingdom", "Sweden"])
-                    if canLaunchDirectly && canRun { model.startTest() }
+                    model.requestStartSweep()
                 }
 
                 if model.providerKind == .surfshark {
                     quickStartRow(
-                        title: "Quick Dausos Post-Quantum Check",
-                        subtitle: "Dausos TLS 443 · Turkey, Germany, Netherlands",
+                        title: "Quick TCP 443 Endpoint Check",
+                        subtitle: "TCP 443 handshake + ping · Turkey, Germany, Netherlands",
                         icon: "sparkles",
                         tint: routeTeal,
                         badge: "~6s"
@@ -1494,7 +1538,7 @@ struct RoutesView: View {
                             countries: ["Turkey", "Germany", "Netherlands"],
                             preferProtocolIDs: ["dausos"]
                         )
-                        if canRun { model.startTest() }
+                        model.requestStartSweep()
                     }
                 } else {
                     quickStartRow(
@@ -1502,10 +1546,10 @@ struct RoutesView: View {
                         subtitle: "Fast starter check on Turkey, Germany & Netherlands",
                         icon: "bolt.fill",
                         tint: routeViolet,
-                        badge: canLaunchDirectly ? "1-Click Run" : "Pick 3"
+                        badge: "Confirm"
                     ) {
                         model.applyQuickStart(countries: ["Turkey", "Germany", "Netherlands"])
-                        if canLaunchDirectly && canRun { model.startTest() }
+                        model.requestStartSweep()
                     }
                 }
             }
@@ -1561,16 +1605,29 @@ struct RoutesView: View {
     }
 
     private func winnerCard(_ best: RouteResult) -> some View {
-        ThemePanel(padding: 14) {
+        let isDirect = best.verificationMode == .directReachability
+        let acct = model.engine.accounting
+        return ThemePanel(padding: 14) {
             VStack(alignment: .leading, spacing: 12) {
+                if let reason = model.engine.stopReason, reason != .completed {
+                    HStack(spacing: 6) {
+                        Image(systemName: "info.circle.fill")
+                            .foregroundColor(style.caution)
+                        Text("\(reason.title): \(reason.detail)")
+                            .font(style.smallFont)
+                            .foregroundColor(style.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
                 HStack(spacing: 6) {
                     Image(systemName: "star.fill")
                         .foregroundColor(style.positive)
-                    Text("Best route found")
+                    Text(isDirect ? "Best reachable endpoint" : "Best verified tunnel route")
                         .font(style.labelFont)
                         .foregroundColor(style.text)
                     Spacer()
-                    Text("\(model.reachableCount) of \(model.engine.results.count) worked")
+                    Text("\(acct.succeeded) of \(acct.processed) \(isDirect ? "reachable" : "worked")")
                         .font(style.smallFont)
                         .foregroundColor(style.secondaryText)
                 }
@@ -1583,7 +1640,7 @@ struct RoutesView: View {
                         Text(routeHeadline(best))
                             .font(style.bodyFont)
                             .foregroundColor(style.text)
-                        Text(best.target.routeLabel.uppercased())
+                        Text("\(plainProtocolName(for: best.target)) · \(best.verificationMode.label)")
                             .font(style.pathFont)
                             .foregroundColor(style.secondaryText)
                     }
@@ -1592,9 +1649,15 @@ struct RoutesView: View {
                 }
 
                 HStack(spacing: 18) {
-                    StatTile(label: "Connect", value: seconds(best.connectSeconds))
-                    StatTile(label: "Ping", value: milliseconds(best.pingMs), caption: baselineCaption)
-                    StatTile(label: "Page", value: seconds(best.fetchSeconds))
+                    if isDirect {
+                        StatTile(label: "Handshake", value: seconds(best.connectSeconds))
+                        StatTile(label: "Ping", value: milliseconds(best.pingMs), caption: baselineCaption)
+                        StatTile(label: "Loss", value: percent(best.packetLoss))
+                    } else {
+                        StatTile(label: "Connect", value: seconds(best.connectSeconds))
+                        StatTile(label: "Ping", value: milliseconds(best.pingMs), caption: baselineCaption)
+                        StatTile(label: "Page", value: seconds(best.fetchSeconds))
+                    }
                 }
 
                 Text(useLine(best))
@@ -1607,12 +1670,21 @@ struct RoutesView: View {
     }
 
     private var allFailedCard: some View {
-        ThemePanel(padding: 14) {
+        let isDirect = model.engine.results.allSatisfy { $0.verificationMode == .directReachability }
+        return ThemePanel(padding: 14) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Not one route came back")
+                if let reason = model.engine.stopReason, reason != .completed {
+                    Text("\(reason.title): \(reason.detail)")
+                        .font(style.smallFont)
+                        .foregroundColor(style.caution)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text(isDirect ? "No endpoints responded directly" : "Not one route carried traffic")
                     .font(style.labelFont)
                     .foregroundColor(style.text)
-                Text("All \(model.engine.results.count) routes were tried and none of them carried traffic. Try the Thorough or Careful depth, or pick different countries.")
+                Text(isDirect
+                     ? "None of the \(model.engine.results.count) checked endpoints answered direct TCP/TLS probes from this network."
+                     : "All \(model.engine.results.count) routes were tried and none carried traffic. Try another depth, protocol, or country.")
                     .font(style.smallFont)
                     .foregroundColor(style.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1651,11 +1723,11 @@ struct RoutesView: View {
 
     private var summaryStrip: some View {
         HStack(alignment: .top, spacing: 18) {
-            StatTile(label: "Tested", value: "\(model.engine.completedCount)/\(model.engine.totalCount)")
+            StatTile(label: model.engine.skippedCount > 0 ? "Processed" : "Tested", value: "\(model.engine.completedCount)/\(model.engine.totalCount)")
             StatTile(
                 label: "Reachable",
                 value: "\(model.reachableCount)",
-                caption: model.engine.completedCount > 0
+                caption: model.engine.testedCount > 0
                     ? "\(Int((reachableFraction * 100).rounded()))% of tested"
                     : nil
             )
@@ -1747,11 +1819,28 @@ struct RoutesView: View {
                 .width(min: 52, ideal: 64)
             TableColumn("Loss") { (r: RouteResult) in metric(percent(r.packetLoss)) }
                 .width(min: 46, ideal: 58)
-            TableColumn("Page") { (r: RouteResult) in metric(seconds(r.fetchSeconds)) }
-                .width(min: 50, ideal: 64)
+            TableColumn("Page") { (r: RouteResult) in
+                if r.verificationMode == .directReachability {
+                    Text("Direct")
+                        .font(style.smallFont)
+                        .foregroundColor(style.secondaryText)
+                } else {
+                    metric(seconds(r.fetchSeconds))
+                }
+            }
+            .width(min: 50, ideal: 64)
 
             TableColumn("Verdict") { (r: RouteResult) in
-                VerdictPill(verdict: r.verdict, colour: verdictColour(r.verdict, style))
+                if r.outcome == .skipped || r.outcome == .canceled {
+                    Text(r.outcome == .canceled ? "Canceled" : "Skipped")
+                        .zoomSystemFont(size: 10, weight: .semibold)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(style.groupingBackground))
+                        .foregroundColor(style.secondaryText)
+                } else {
+                    VerdictPill(verdict: r.verdict, colour: verdictColour(r.verdict, style))
+                }
             }
             .width(min: 72, ideal: 86)
 
@@ -1771,13 +1860,14 @@ struct RoutesView: View {
     }
 
     private func detailBar(_ r: RouteResult) -> some View {
-        HStack(alignment: .top, spacing: 18) {
-            detail("Connect", seconds(r.connectSeconds))
+        let isDirect = r.verificationMode == .directReachability
+        return HStack(alignment: .top, spacing: 18) {
+            detail(isDirect ? "Handshake" : "Connect", seconds(r.connectSeconds))
             detail("Ping", milliseconds(r.pingMs))
             detail("Jitter", milliseconds(r.jitterMs))
             detail("Loss", percent(r.packetLoss))
-            detail("Page", seconds(r.fetchSeconds))
-            detail("Exit", exitText(r))
+            detail("Page", isDirect ? "N/A (direct)" : seconds(r.fetchSeconds))
+            detail(isDirect ? "Resolved IP" : "Exit", exitText(r))
             Spacer()
             if let reason = r.failureReason {
                 Text(reason)
@@ -1871,15 +1961,17 @@ struct RoutesView: View {
                     }
                 }
             }
-            if !compact {
-                Text("Writes one file, appended to, at \(RoutePaths.logDirectoryDisplayPath)/route-log.md. Off by default; nothing else is written.")
-                    .font(style.smallFont)
-                    .foregroundColor(style.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
             if model.keepLog && !compact {
-                ThemeButton(title: "Show the Log Folder", help: "Open Finder at the folder the log lives in.") {
-                    model.openLogFolder()
+                HStack(spacing: 6) {
+                    Text(RoutePaths.logDirectoryDisplayPath + "/route-log.md")
+                        .font(style.smallFont)
+                        .foregroundColor(style.secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 4)
+                    ThemeButton(title: "Show Folder", help: "Open Finder at the folder the log lives in.") {
+                        model.openLogFolder()
+                    }
                 }
             }
         }
@@ -2031,8 +2123,8 @@ struct RoutesView: View {
     }
 
     private var reachableFraction: Double {
-        guard model.engine.completedCount > 0 else { return 0 }
-        return Double(model.reachableCount) / Double(model.engine.completedCount)
+        guard model.engine.testedCount > 0 else { return 0 }
+        return Double(model.reachableCount) / Double(model.engine.testedCount)
     }
 
     private var baselineCaption: String? {
@@ -2049,9 +2141,22 @@ struct RoutesView: View {
 
     private var runHelp: String {
         if !model.status.isDrivable {
-            return model.status.installed
-                ? "Sign in to \(model.providerKind.displayName) first."
-                : "Install the \(model.providerKind.displayName) client first."
+            switch model.status.cliState {
+            case .untrustedPathRejected:
+                return "\(model.providerKind.displayName) CLI failed trust verification. Reinstall the official app into /Applications."
+            case .incompatible:
+                return "\(model.providerKind.displayName) CLI returned an incompatible format. Press Refresh or update Housekeeper."
+            case .stale:
+                return "\(model.providerKind.displayName) moved or was updated. Open it once, then press Refresh."
+            case .missing:
+                return model.status.installed
+                    ? "\(model.providerKind.displayName) CLI is missing. Open the app once or update it."
+                    : "Install the \(model.providerKind.displayName) client first."
+            case .verified, .recoveredAfterMove:
+                return model.status.installed
+                    ? "Sign in to \(model.providerKind.displayName) first."
+                    : "Install the \(model.providerKind.displayName) client first."
+            }
         }
         if model.targets.isEmpty { return "Pick at least one location, protocol and port first." }
         return "Start the test. The connection will drop and come back for each route."
@@ -2063,8 +2168,24 @@ struct RoutesView: View {
             : "\(model.targets.count) route\(model.targets.count == 1 ? "" : "s") to try"
     }
 
+    private var providerStateTag: String {
+        if !model.providerManagesSystemTunnel { return "direct check" }
+        switch model.status.cliState {
+        case .untrustedPathRejected: return "CLI blocked"
+        case .incompatible: return "CLI incompatible"
+        case .stale: return "CLI moved/missing"
+        case .missing: return model.status.installed ? "CLI missing" : "not installed"
+        case .verified, .recoveredAfterMove:
+            if !model.status.installed { return "not installed" }
+            return model.status.loggedIn ? "ready" : "signed out"
+        }
+    }
+
     private var statusWording: String {
         let name = model.providerKind.displayName
+        if model.status.cliState == .untrustedPathRejected || model.status.cliState == .incompatible || model.status.cliState == .stale {
+            return "\(name) — \(providerStateTag)"
+        }
         if !model.status.installed { return "\(name) — not installed" }
         if !model.status.loggedIn { return "\(name) — signed out" }
         return model.status.detail.isEmpty ? "\(name) — ready" : "\(name) — \(model.status.detail)"
@@ -2072,9 +2193,27 @@ struct RoutesView: View {
 
     private var footerStatus: String {
         let name = model.providerKind.displayName
-        let state = model.status.installed ? (model.status.loggedIn ? "ready" : "signed out") : "not installed"
-        if model.engine.results.isEmpty { return "\(name): \(state)" }
-        return "\(name): \(state) · \(model.reachableCount) of \(model.engine.results.count) routes carried traffic"
+        let state = providerStateTag
+        if model.engine.results.isEmpty {
+            if model.catalogMetadata.totalServers > 0 || model.catalogMetadata.state != .loaded {
+                return "\(name): \(state) · \(model.catalogMetadata.summaryLine)"
+            }
+            return "\(name): \(state)"
+        }
+        let isDirect = model.engine.results.allSatisfy { $0.verificationMode == .directReachability }
+        return "\(name): \(state) · \(model.reachableCount) of \(model.engine.results.count) \(isDirect ? "endpoints reachable" : "routes carried traffic")"
+    }
+
+    private func plainProtocolName(for target: RouteTarget) -> String {
+        switch target.proto.lowercased() {
+        case "dausos": return "TCP 443 endpoint check (Dausos)"
+        case "openvpntcp": return "OpenVPN TCP"
+        case "openvpnudp": return "OpenVPN UDP"
+        case "wireguard": return "WireGuard"
+        case "lightwayudp": return "Lightway UDP"
+        case "lightwaytcp": return "Lightway TCP"
+        default: return target.routeLabel.uppercased()
+        }
     }
 
     private func routeHeadline(_ r: RouteResult) -> String {
@@ -2084,7 +2223,11 @@ struct RoutesView: View {
     }
 
     private func useLine(_ r: RouteResult) -> String {
-        "To use it, open \(model.providerKind.displayName) and connect to \(r.target.location.city) over \(r.target.routeLabel.uppercased())."
+        let proto = plainProtocolName(for: r.target)
+        if r.verificationMode == .directReachability {
+            return "Direct reachability only: open \(model.providerKind.displayName), connect to \(r.target.location.city) using \(proto), and verify full tunnel traffic."
+        }
+        return "To use it, open \(model.providerKind.displayName) and connect to \(r.target.identifier) over \(proto)."
     }
 
     private func exitText(_ r: RouteResult) -> String {
@@ -2113,10 +2256,16 @@ struct RoutesView: View {
     }
 
     private func toggleProtocol(_ id: String) {
+        guard let option = model.protocols.first(where: { $0.id == id }),
+              option.availability.isTestable else { return }
         if model.selectedProtocols.contains(id) {
             model.selectedProtocols.remove(id)
         } else {
             model.selectedProtocols.insert(id)
+            if !option.ports.isEmpty,
+               model.selectedPorts.isDisjoint(with: Set(option.ports)) {
+                model.selectedPorts.insert(option.ports[0])
+            }
         }
     }
 
@@ -2361,16 +2510,37 @@ private struct ProtocolCard: View {
     let isSelected: Bool
     let onToggle: () -> Void
 
+    private var isTestable: Bool { option.availability.isTestable }
+
+    private var badgeColor: Color {
+        switch option.availability {
+        case .directReachable: return style.positive
+        case .liveTunnel: return style.caution
+        case .requiresTunnel, .unavailable: return style.secondaryText
+        }
+    }
+
     var body: some View {
-        Button(action: onToggle) {
+        Button {
+            guard isTestable else { return }
+            onToggle()
+        } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .foregroundColor(isSelected ? style.accent : style.secondaryText)
+                    Image(systemName: !isTestable ? "slash.circle" : (isSelected ? "checkmark.circle.fill" : "circle"))
+                        .foregroundColor(!isTestable ? style.secondaryText.opacity(0.78) : (isSelected ? style.accent : style.secondaryText))
                     Text(option.title)
                         .font(style.labelFont)
-                        .foregroundColor(style.text)
-                    Spacer()
+                        .foregroundColor(isTestable ? style.text : style.secondaryText)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text(option.availability.badgeLabel)
+                        .zoomSystemFont(size: 9.5, weight: .semibold)
+                        .foregroundColor(badgeColor)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(badgeColor.opacity(0.14)))
+                        .fixedSize()
                 }
                 if !option.note.isEmpty {
                     Text(option.note)
@@ -2384,14 +2554,16 @@ private struct ProtocolCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isSelected ? style.rowSelection : style.groupingBackground)
+                    .fill(isTestable && isSelected ? style.rowSelection : style.groupingBackground)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(isSelected ? style.accent : style.border, lineWidth: isSelected ? 1 : 0.5)
+                    .strokeBorder(isTestable && isSelected ? style.accent : style.border, lineWidth: isTestable && isSelected ? 1 : 0.5)
             )
+            .opacity(isTestable ? 1.0 : 0.80)
         }
         .buttonStyle(.plain)
+        .disabled(!isTestable)
     }
 }
 
@@ -2411,14 +2583,26 @@ private struct LocationRowView: View {
                     .foregroundColor(isSelected ? style.accent : style.secondaryText)
                 if let flag = row.flag { Text(flag) }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(row.representative.city.isEmpty ? row.representative.country : row.representative.city)
-                        .zoomSystemFont(size: 12.5, weight: isSelected ? .semibold : .regular)
-                        .foregroundColor(style.text)
-                        .lineLimit(1)
+                    HStack(spacing: 5) {
+                        Text(row.representative.city.isEmpty ? row.representative.country : row.representative.city)
+                            .zoomSystemFont(size: 12.5, weight: isSelected ? .semibold : .regular)
+                            .foregroundColor(style.text)
+                            .lineLimit(1)
+                        if granularity == .datacenter && row.representative.isStatic {
+                            Text("Static IP")
+                                .zoomSystemFont(size: 9, weight: .semibold)
+                                .foregroundColor(style.accent)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(style.accent.opacity(0.14)))
+                                .fixedSize()
+                        }
+                    }
                     Text(subtitle)
                         .font(style.smallFont)
                         .foregroundColor(style.secondaryText)
                         .lineLimit(1)
+                        .truncationMode(.middle)
                 }
                 Spacer(minLength: 0)
             }

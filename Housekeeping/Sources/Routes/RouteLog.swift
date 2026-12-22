@@ -142,22 +142,41 @@ enum RouteLog {
             .filter { $0.verdict != .failed }
             .sorted { $0.score < $1.score }
         let failed = run.results
-            .filter { $0.verdict == .failed }
+            .filter { $0.verdict == .failed && $0.outcome != .skipped && $0.outcome != .canceled }
             .sorted {
                 ($0.target.location.country, $0.target.location.city)
                     < ($1.target.location.country, $1.target.location.city)
             }
+        let stoppedEntries = run.results.filter { $0.outcome == .skipped || $0.outcome == .canceled }
+        let isDirect = !run.results.isEmpty && run.results.allSatisfy { $0.verificationMode == .directReachability }
+        let attempted = worked.count + failed.count
 
         var out = "## \(stamp(run.startedAt)) — \(run.provider.displayName)\n\n"
+        out += isDirect
+            ? "_Mode: Direct endpoint reachability (TCP handshake + ping; active VPN untouched, no authenticated VPN tunnel established)._\n\n"
+            : "_Mode: Authenticated live tunnel verification (connect + ping + real page fetch)._\n\n"
+
+        if let reason = run.stopReason, !reason.isEmpty {
+            out += "**Run note:** \(reason)\n\n"
+        }
 
         if let best = worked.first {
             out += "**Best route:** \(describe(best))\n\n"
-            out += "**\(worked.count) of \(run.results.count)** routes carried traffic.\n\n"
+            if isDirect {
+                out += "**\(worked.count) of \(attempted)** tested endpoints responded directly"
+            } else {
+                out += "**\(worked.count) of \(attempted)** tested routes carried traffic"
+            }
+            if !stoppedEntries.isEmpty {
+                out += " (\(stoppedEntries.count) not run)"
+            }
+            out += ".\n\n"
         } else if run.results.isEmpty {
             out += "**No routes were tested.**\n\n"
         } else {
-            out += "**Nothing carried traffic.** All \(run.results.count) routes were tried "
-            out += "and none of them passed data.\n\n"
+            out += isDirect
+                ? "**No endpoints responded.** All \(attempted) tested routes failed direct reachability checks.\n\n"
+                : "**Nothing carried traffic.** All \(attempted) routes were tried and none of them passed data.\n\n"
         }
 
         if let baseline = run.baseline, let ping = baseline.pingMs {
@@ -169,15 +188,18 @@ enum RouteLog {
         }
 
         if !worked.isEmpty {
-            out += "### Worked\n\n"
-            out += "| Time | Country | City | Node | Route | Connect | Ping | Jitter | Loss | Fetch | Exit |\n"
+            out += isDirect ? "### Reachable (direct check)\n\n" : "### Worked (tunnel verified)\n\n"
+            let colHeader = isDirect ? "Handshake" : "Connect"
+            let fetchHeader = isDirect ? "Page Fetch" : "Fetch"
+            let ipHeader = isDirect ? "Resolved IP" : "Exit"
+            out += "| Time | Country | City | Node | Route | \(colHeader) | Ping | Jitter | Loss | \(fetchHeader) | \(ipHeader) |\n"
             out += "|---|---|---|---|---|---|---|---|---|---|---|\n"
             for r in worked {
                 let l = r.target.location
                 out += "| \(clock(r.testedAt)) | \(cell(l.country)) | \(cell(l.city)) "
                 out += "| \(cell(l.node)) | `\(r.target.routeLabel)` "
                 out += "| \(seconds(r.connectSeconds)) | \(ms(r.pingMs)) | \(ms(r.jitterMs)) "
-                out += "| \(percent(r.packetLoss)) | \(seconds(r.fetchSeconds)) "
+                out += "| \(percent(r.packetLoss)) | \(r.verificationMode == .directReachability ? "N/A (direct)" : seconds(r.fetchSeconds)) "
                 out += "| \(cell(exit(r))) |\n"
             }
             out += "\n"
@@ -191,7 +213,18 @@ enum RouteLog {
                 let l = r.target.location
                 out += "| \(clock(r.testedAt)) | \(cell(l.country)) | \(cell(l.city)) "
                 out += "| \(cell(l.node)) | `\(r.target.routeLabel)` "
-                out += "| \(cell(r.failureReason ?? "connected but carried no traffic")) |\n"
+                out += "| \(cell(r.failureReason ?? (isDirect ? "endpoint did not respond" : "connected but carried no traffic"))) |\n"
+            }
+            out += "\n"
+        }
+
+        if !stoppedEntries.isEmpty {
+            out += "### Skipped or canceled\n\n"
+            out += "| Country | City | Node | Route | Outcome | Why |\n"
+            out += "|---|---|---|---|---|---|\n"
+            for r in stoppedEntries {
+                let l = r.target.location
+                out += "| \(cell(l.country)) | \(cell(l.city)) | \(cell(l.node)) | `\(r.target.routeLabel)` | \(r.outcome.rawValue) | \(cell(r.failureReason ?? "Not run")) |\n"
             }
             out += "\n"
         }
@@ -207,7 +240,11 @@ enum RouteLog {
         if !l.node.isEmpty { parts.append(l.node) }
         var line = "\(parts.joined(separator: ", ")) — `\(r.target.routeLabel)`"
         if let ping = r.pingMs { line += ", ping \(Int(ping.rounded())) ms" }
-        if let fetch = r.fetchSeconds { line += ", page in \(String(format: "%.2f", fetch)) s" }
+        if r.verificationMode == .authenticatedTunnel, let fetch = r.fetchSeconds {
+            line += ", page in \(String(format: "%.2f", fetch)) s"
+        } else if r.verificationMode == .directReachability, let hs = r.connectSeconds {
+            line += ", direct TCP handshake \(String(format: "%.2f", hs)) s"
+        }
         return line
     }
 

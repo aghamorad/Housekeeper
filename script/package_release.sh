@@ -130,10 +130,14 @@ python3 "$ROOT_DIR/script/bookbind_runtime_manifest.py" verify "$BOOKBIND_SRC" "
 compile() {
   local arch="$1"
   local output="$2"
+  local phys_root
+  phys_root="$(cd "$ROOT_DIR" && pwd -P)"
   "$SWIFTC" \
     -O \
     -whole-module-optimization \
     -warnings-as-errors \
+    -file-prefix-map "$ROOT_DIR=." \
+    -file-prefix-map "$phys_root=." \
     -sdk "$SDK" \
     -target "$arch-apple-macosx$MIN_MACOS" \
     -module-cache-path "$WORK_ROOT/ModuleCache" \

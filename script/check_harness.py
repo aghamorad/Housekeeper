@@ -239,11 +239,14 @@ if pb_json_text and "HousekeeperPlaybooks" in hc_src and "HousekeeperDiagnostics
     import json
     pb_data = json.loads(pb_json_text)
     pb_count = len(pb_data.get("playbooks", []))
-    leaked = [tok for tok in ["sonmac", "kashaneh", "192.168.", "@icloud.com", "@gmail.com", "aghamorad", "/users/"] if tok in pb_json_text.lower()]
+    import os
+    private_markers = ["192.168.", "@icloud.com", "@gmail.com", "/users/", "/volumes/"]
+    private_markers += [tok.lower() for tok in os.environ.get("HOUSEKEEPER_PRIVATE_MARKERS", "").splitlines() if tok]
+    leaked = [tok for tok in private_markers if tok in pb_json_text.lower()]
     if pb_count >= 9 and not leaked and "restartUniversalControl" in hd_src and "HousekeeperPlaybooks" in pb_src:
         ok(f"Privacy-clean troubleshooting playbooks ({pb_count}) & read-only chat probes verified")
     else:
-        fail(f"Playbooks check failed (count={pb_count}, leaked={leaked})")
+        fail(f"Playbooks check failed (count={pb_count}, private_matches={len(leaked)})")
 else:
     fail("Missing TroubleshootingPlaybooks.json wiring in HousekeeperConversation, Housekeeper, or package_release.sh")
 
@@ -342,6 +345,33 @@ if "isAllowedUpdateURL" in upd_src and "guard let sumsURL = release.checksumsURL
     ok("SelfUpdateEngine enforces fail-closed SHA256SUMS.txt & official GitHub HTTPS host check")
 else:
     fail("SelfUpdateEngine must strictly require SHA256SUMS.txt and validate official GitHub HTTPS hosts")
+
+# Route Sweep failure-017 catalog honesty, live-tunnel consent, cancellation & 940pt header guard
+re_src = read("Housekeeping/Sources/Routes/RouteEngine.swift")
+rmod_src = read("Housekeeping/Sources/Routes/RoutesModel.swift")
+if ("let connectIdentifier: String" in rm
+        and "enum ProtocolAvailability" in rm
+        and "enum VerificationMode" in rm
+        and "struct RouteAccounting" in rm
+        and "func requestStartSweep()" in rmod_src
+        and "func waitForIdle()" in re_src
+        and "let toolbarCompact = proxy.size.width < 1140" in rv):
+    ok("Route Sweep failure-017 catalog honesty, live-tunnel consent, cancellation & 940pt header guards verified")
+else:
+    fail("Missing Route Sweep failure-017 guards (connectIdentifier, ProtocolAvailability, VerificationMode, RouteAccounting, requestStartSweep, waitForIdle, or toolbarCompact)")
+
+# Route Sweep failure-021 Pass-5 standalone parity: parser honesty, port validation, subdir alignment & baseline stop isolation
+rp_src = read("Housekeeping/Sources/Routes/RouteProviders.swift")
+if ('s.contains("not connected")' in rm
+        and "static func parsePortList(" in rp_src
+        and "allowedSubdirs: policy.allowedRelativeSubdirs" in rp_src
+        and "Unsupported protocol" in rp_src
+        and "degradedReason: String? = nil" in rp_src
+        and "var completedCount: Int { accounting.processed }" in re_src
+        and "isMeasuringBaseline" in re_src):
+    ok("Route Sweep failure-021 Pass-5 parity (Not connected, parsePortList, Resources/bin, unsupported proto, degradedReason, baseline stop) verified")
+else:
+    fail("Missing Route Sweep failure-021 parity guards in RouteModels, RouteProviders, or RouteEngine")
 
 for c in CHECKS: print(c)
 for e in ERRORS: print(e, file=sys.stderr)

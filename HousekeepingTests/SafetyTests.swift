@@ -66,8 +66,11 @@ struct SafetyTests {
             .deletingLastPathComponent()
             .appendingPathComponent("Housekeeping/Resources/TroubleshootingPlaybooks.json")
         let playbooksRaw = try String(contentsOf: playbooksURL, encoding: .utf8).lowercased()
-        for forbidden in ["sonmac", "kashaneh", "192.168.", "@icloud.com", "@gmail.com", "aghamorad", "/users/"] {
-            try expect(!playbooksRaw.contains(forbidden), "Playbooks must never carry personal data or host details (\(forbidden)).")
+        let additionalPrivateMarkers = (ProcessInfo.processInfo.environment["HOUSEKEEPER_PRIVATE_MARKERS"] ?? "")
+            .split(separator: "\n").map { $0.lowercased() }
+        let forbiddenMarkers = ["192.168.", "@icloud.com", "@gmail.com", "/users/", "/volumes/"] + additionalPrivateMarkers
+        for forbidden in forbiddenMarkers {
+            try expect(!playbooksRaw.contains(forbidden), "Playbooks must not contain local private identifiers.")
         }
         let playbooks = HousekeeperPlaybooks.load(from: playbooksURL)
         try expect(playbooks.count >= 9, "All bundled macOS troubleshooting playbooks must decode cleanly.")
