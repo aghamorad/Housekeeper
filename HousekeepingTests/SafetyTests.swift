@@ -104,6 +104,42 @@ struct SafetyTests {
         try expect(HousekeeperDiagnostics.parseTopCPUProcesses(" 82.4 /Applications/Demo.app/Contents/MacOS/Demo\n  1.2 /usr/sbin/syslogd\n").first == "Demo (82%)",
                    "CPU parser must include busy processes and filter idle daemons.")
 
+        try expect(HousekeeperPlaybooks.match(question: "Why does System Settings Accessibility keep popping up from macos-mcp?", in: playbooks).first?.id == "ai-agent-mcp-wiring-popups",
+                   "MCP wiring and Accessibility popup questions must retrieve the ai-agent-mcp-wiring-popups playbook.")
+        try expect(HousekeeperDiagnostics.ProbeKind.match("System Settings keeps popping up from macos-mcp") == .agentWiring,
+                   "Agent wiring probe matcher must trigger on macos-mcp / popup loop questions.")
+        let dirtyWiring = HousekeeperDiagnostics.parseAgentWiringIssues(
+            fileName: "~/.hermes/profiles/example/config.yaml",
+            content: """
+            # commented macos-mcp should be ignored
+            mcp_servers:
+              macos-mcp:
+                command: uvx
+              open-skydive:
+                command: /nonexistent/openskydive
+              open-computer-use:
+                command: /opt/homebrew/bin/open-computer-use
+              cua-driver:
+                command: /Applications/CuaDriver.app/Contents/MacOS/cua-driver
+                args: ["mcp"]
+            base_url: http://127.0.0.1:18434/v1
+            """
+        )
+        try expect(dirtyWiring.count == 5, "Agent wiring parser must catch macos-mcp, open-skydive, wrapper path, missing --legacy-mcp, and retired 18434 endpoint (got \(dirtyWiring.count)).")
+        let cleanWiring = HousekeeperDiagnostics.parseAgentWiringIssues(
+            fileName: "~/.claude.json",
+            content: """
+            {"mcpServers":{"open-computer-use":{"command":"/opt/homebrew/lib/node_modules/open-computer-use/dist/Open Computer Use.app/Contents/MacOS/OpenComputerUse","args":["mcp"]},"cua-driver":{"command":"/Applications/CuaDriver.app/Contents/MacOS/cua-driver","args":["mcp","--legacy-mcp"]}}}
+            """
+        )
+        try expect(cleanWiring.isEmpty, "Clean MCP wiring must produce zero findings.")
+        let retryNote = HousekeeperDiagnostics.parseMCPRetryWarnings(
+            logName: "mcp-stderr.log",
+            logContent: "===== starting MCP server 'macos-mcp' =====\nMissing permissions: Accessibility. Opening System Preferences."
+        )
+        try expect(retryNote?.contains("1 macos-mcp") == true && retryNote?.contains("1 Accessibility") == true,
+                   "MCP log parser must count macos-mcp starts and Accessibility popup warnings.")
+
 
         let policy = CleanupSafetyPolicy(homeDirectory: home, quarantineRoot: quarantine)
 

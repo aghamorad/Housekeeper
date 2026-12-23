@@ -93,9 +93,15 @@ enum HousekeeperDiagnostics {
         case memoryAndAI
         case audioCrackle
         case fullDiskAccess
+        case agentWiring
 
         static func match(_ question: String) -> ProbeKind? {
             let q = question.lowercased()
+            if ["macos-mcp", "open-skydive", "openskydive", "agent wiring", "mcp wiring", "legacy-mcp", "accessibility popup", "accessibility keeps", "system settings keeps", "keeps popping up", "override popup"].contains(where: q.contains)
+                || (["mcp", "accessibility", "system settings", "override", "hermes", "gapcode", "dsh"].contains(where: q.contains)
+                    && ["popup", "pop up", "popping", "retry", "retrying", "wiring", "redundant", "broken", "stale", "missing tool", "check", "audit", "fix"].contains(where: q.contains)) {
+                return .agentWiring
+            }
             if ["universal control", "pointer", "cursor", "other mac", "other laptop", "magic edge", "thunderbolt"].contains(where: q.contains)
                 && ["drag", "cross", "move", "stuck", "connect", "link", "work", "not working", "can't", "cant", "check", "diagnose", "universal control"].contains(where: q.contains) {
                 return .universalControl
@@ -143,6 +149,8 @@ enum HousekeeperDiagnostics {
             return probeAudioCrackle()
         case .fullDiskAccess:
             return probeFullDiskAccess()
+        case .agentWiring:
+            return probeAgentWiring()
         }
     }
 
@@ -332,7 +340,128 @@ enum HousekeeperDiagnostics {
         )
     }
 
+    nonisolated private static func probeAgentWiring() -> HousekeeperDiagnosticReport {
+        let fm = FileManager.default
+        let home = fm.homeDirectoryForCurrentUser.path
+        var configPaths: [String] = [
+            "\(home)/.claude.json",
+            "\(home)/.codex/config.toml",
+            "\(home)/.gapcode/config.toml",
+            "\(home)/.gemini/config/mcp_config.json",
+            "\(home)/.cursor/mcp.json",
+            "\(home)/.config/mcp/config.json",
+            "\(home)/.hermes/config.yaml"
+        ]
+        for container in ["\(home)/.hermes/profiles", "\(home)/.dsh/profiles"] {
+            if let names = try? fm.contentsOfDirectory(atPath: container) {
+                for name in names.sorted() where !name.hasPrefix(".") {
+                    configPaths.append("\(container)/\(name)/config.yaml")
+                    configPaths.append("\(container)/\(name)/cordis.patch.yml")
+                }
+            }
+        }
+        // Scan extra Hermes config folders (excluding backups/snapshots) so template drift is caught too.
+        if let hermesEntries = try? fm.contentsOfDirectory(atPath: "\(home)/.hermes") {
+            let skip: Set<String> = ["backups", "state-snapshots", "hermes-agent", "profiles", "logs", "sessions", "cache", "models"]
+            for entry in hermesEntries.sorted() where !entry.hasPrefix(".") && !skip.contains(entry) {
+                let candidate = "\(home)/.hermes/\(entry)/config.yaml"
+                if fm.fileExists(atPath: candidate) {
+                    configPaths.append(candidate)
+                }
+            }
+        }
+
+        var findings: [String] = []
+        var scannedCount = 0
+        for path in Set(configPaths).sorted() {
+            guard fm.fileExists(atPath: path),
+                  let attrs = try? fm.attributesOfItem(atPath: path),
+                  let size = (attrs[.size] as? NSNumber)?.intValue,
+                  size < 2_000_000,
+                  let content = try? String(contentsOfFile: path, encoding: .utf8) else { continue }
+            scannedCount += 1
+            let shortName = (path as NSString).abbreviatingWithTildeInPath
+            findings.append(contentsOf: parseAgentWiringIssues(fileName: shortName, content: content))
+        }
+
+        var logPaths = ["\(home)/.hermes/logs/mcp-stderr.log"]
+        if let profiles = try? fm.contentsOfDirectory(atPath: "\(home)/.hermes/profiles") {
+            for p in profiles.sorted() where !p.hasPrefix(".") {
+                logPaths.append("\(home)/.hermes/profiles/\(p)/logs/mcp-stderr.log")
+            }
+        }
+        for logPath in logPaths {
+            guard fm.fileExists(atPath: logPath),
+                  let handle = FileHandle(forReadingAtPath: logPath) else { continue }
+            defer { try? handle.close() }
+            let fileSize = (try? handle.seekToEnd()) ?? 0
+            let readLen: UInt64 = 65_536
+            if fileSize > readLen {
+                try? handle.seek(toOffset: fileSize - readLen)
+            } else {
+                try? handle.seek(toOffset: 0)
+            }
+            if let data = try? handle.readToEnd(),
+               let tail = String(data: data, encoding: .utf8),
+               let warning = parseMCPRetryWarnings(logName: (logPath as NSString).abbreviatingWithTildeInPath, logContent: tail) {
+                findings.append(warning)
+            }
+        }
+
+        if findings.isEmpty {
+            findings.append("Scanned \(scannedCount) AI agent config files — no legacy macos-mcp, retired open-skydive, wrapper drift, missing --legacy-mcp flag, or Accessibility popup retry loops found.")
+        }
+        return HousekeeperDiagnosticReport(
+            kind: .agentWiring,
+            findings: findings,
+            actions: []
+        )
+    }
+
     // MARK: - Pure testable parsers
+
+    nonisolated static func parseAgentWiringIssues(fileName: String, content: String) -> [String] {
+        var issues: [String] = []
+        let activeLines = content
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("#") && !$0.hasPrefix("//") }
+        let activeText = activeLines.joined(separator: "\n")
+        let lowered = activeText.lowercased()
+
+        if lowered.contains("macos-mcp") {
+            issues.append("\(fileName): legacy 'macos-mcp' entry found (runs via rotating uv cache and can trigger repeated Accessibility / System Settings popups).")
+        }
+        if lowered.contains("open-skydive") || lowered.contains("openskydive") {
+            issues.append("\(fileName): retired 'open-skydive' MCP entry found (may fail silently when failOnStartupError is false).")
+        }
+        if lowered.contains(".local/bin/housekeeping") {
+            issues.append("\(fileName): stale '.local/bin/housekeeping' binary path (use /Applications/Housekeeper.app/Contents/MacOS/Housekeeper).")
+        }
+        if lowered.contains("/opt/homebrew/bin/open-computer-use") {
+            issues.append("\(fileName): 'open-computer-use' launches via the Homebrew Node wrapper; point directly at the native OpenComputerUse app binary.")
+        }
+        if lowered.contains("127.0.0.1:18434") || lowered.contains(".mlx-lm/models/current") {
+            issues.append("\(fileName): references retired local MLX endpoint/path (127.0.0.1:18434 or ~/.mlx-lm/models/current).")
+        }
+        if lowered.contains("cua-driver") && !lowered.contains("--legacy-mcp") {
+            issues.append("\(fileName): 'cua-driver' entry is missing '--legacy-mcp' (tool schema drift risk on cua-driver 0.82.x).")
+        }
+        return issues
+    }
+
+    nonisolated static func parseMCPRetryWarnings(logName: String, logContent: String) -> String? {
+        let lines = logContent.components(separatedBy: .newlines)
+        let popupHits = lines.filter { line in
+            let l = line.lowercased()
+            return l.contains("missing permissions: accessibility") || l.contains("opening system preferences")
+        }.count
+        let macosMCPStarts = lines.filter { $0.lowercased().contains("starting mcp server 'macos-mcp'") }.count
+        if popupHits > 0 || macosMCPStarts > 0 {
+            return "\(logName) (recent tail): \(macosMCPStarts) macos-mcp start(s), \(popupHits) Accessibility/System Settings popup warning(s)."
+        }
+        return nil
+    }
 
     nonisolated static func parseUniversalControlDefaults(_ output: String) -> UniversalControlPrefState {
         let lines = output.lowercased().components(separatedBy: .newlines)

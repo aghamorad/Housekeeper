@@ -1066,11 +1066,11 @@ enum HousekeepingCLI {
             ],
             [
                 "name": "run_diagnostic",
-                "description": "Run a read-only live Mac diagnostic probe: universal-control, sleep, memory, audio, fda, or all.",
+                "description": "Run a read-only live Mac diagnostic probe: universal-control, sleep, memory, audio, fda, agent-wiring, or all.",
                 "inputSchema": [
                     "type": "object",
                     "properties": [
-                        "probe": ["type": "string", "description": "Probe name: universal-control, sleep, memory, audio, fda, or all."]
+                        "probe": ["type": "string", "description": "Probe name: universal-control, sleep, memory, audio, fda, agent-wiring, or all."]
                     ]
                 ]
             ]
@@ -1480,8 +1480,9 @@ enum HousekeepingCLI {
         case "sleep", "thermal":        kinds = [.sleepAndThermal]
         case "memory", "ram", "ai":     kinds = [.memoryAndAI]
         case "audio", "coreaudio":      kinds = [.audioCrackle]
-        case "fda", "permissions":      kinds = [.fullDiskAccess]
-        default:                        kinds = HousekeeperDiagnostics.ProbeKind.allCases
+        case "fda", "permissions":            kinds = [.fullDiskAccess]
+        case "agent-wiring", "wiring", "mcp": kinds = [.agentWiring]
+        default:                              kinds = HousekeeperDiagnostics.ProbeKind.allCases
         }
         let reports = await Task.detached(priority: .userInitiated) {
             kinds.map { HousekeeperDiagnostics.runProbe($0) }

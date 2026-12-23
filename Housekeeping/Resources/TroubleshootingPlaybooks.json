@@ -369,6 +369,38 @@
         "Housekeeper verifies the model state after loading or unloading and will ask you to clarify if more than one model name matches.",
         "Unload idle models before gaming, video rendering, or running heavy builds to free unified GPU/RAM immediately."
       ]
+    },
+    {
+      "id": "ai-agent-mcp-wiring-popups",
+      "title": "System Settings Keeps Popping Up or AI Agent MCP Tools Fail Silently",
+      "summary": "Repeated Accessibility popups usually come from a legacy uvx-launched MCP server (such as macos-mcp) retrying inside one agent profile, while silent missing tools come from stale paths, retired servers, or flag drift across harnesses.",
+      "keywords": [
+        "macos-mcp",
+        "accessibility popup",
+        "system settings popup",
+        "keeps popping up",
+        "mcp",
+        "mcp wiring",
+        "agent wiring",
+        "open-skydive",
+        "legacy-mcp",
+        "cua-driver",
+        "open-computer-use",
+        "hermes profile",
+        "uvx",
+        "override"
+      ],
+      "whyItHappens": "An older computer-control server launched through uvx (for example macos-mcp) executes from a rotating Python archive path under ~/.cache/uv, so macOS refuses to treat it as a stable granted app and opens System Settings on every retry. Separately, harnesses that set failOnStartupError to false hide missing or retired MCP binaries (such as open-skydive), and one harness missing a required compatibility flag (such as --legacy-mcp on cua-driver) exposes different tool names than the rest.",
+      "checks": [
+        "Run Housekeeper's read-only agent-wiring diagnostic (or inspect ~/.hermes/config.yaml, ~/.hermes/profiles/*/config.yaml, ~/.claude.json, ~/.codex/config.toml, ~/.gapcode/config.toml, ~/.gemini/config/mcp_config.json, and ~/.dsh/profiles/*/cordis.patch.yml).",
+        "Check recent lines of ~/.hermes/logs/mcp-stderr.log and ~/.hermes/profiles/*/logs/mcp-stderr.log for repeated Accessibility/System Settings warnings or retry loops.",
+        "Compare flags and paths across all harnesses: flag legacy macos-mcp, retired open-skydive, missing --legacy-mcp on cua-driver 0.82.x, Node wrapper paths instead of direct OpenComputerUse, and dead localhost model endpoints."
+      ],
+      "fixes": [
+        "Remove the redundant legacy MCP entry (like macos-mcp) from the offending profile rather than granting broader System Settings permissions.",
+        "Remove retired MCP entries (like open-skydive) and align compatibility flags (such as --legacy-mcp on cua-driver) across every harness config.",
+        "Point open-computer-use directly at the native OpenComputerUse binary instead of the Homebrew Node wrapper, then validate YAML/TOML/JSON syntax and restart the affected agent gateway."
+      ]
     }
   ]
 }

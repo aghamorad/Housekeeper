@@ -493,10 +493,22 @@ struct EnvironmentAudit: Sendable {
             "\(homePath)/.claude/settings.json",
             "\(homePath)/.claude/settings.local.json",
             "\(homePath)/Library/Application Support/Claude/claude_desktop_config.json",
+            "\(homePath)/.codex/config.toml",
+            "\(homePath)/.gapcode/config.toml",
+            "\(homePath)/.gemini/config/mcp_config.json",
+            "\(homePath)/.cursor/mcp.json",
             "\(homePath)/.hermes/config.yaml",
             "\(homePath)/.hermes/.env",
             "\(homePath)/.config/mcp/config.json"
         ])
+        for container in ["\(homePath)/.hermes/profiles", "\(homePath)/.dsh/profiles"] {
+            if let names = try? fileManager.contentsOfDirectory(atPath: container) {
+                for name in names where !name.hasPrefix(".") {
+                    files.append("\(container)/\(name)/config.yaml")
+                    files.append("\(container)/\(name)/cordis.patch.yml")
+                }
+            }
+        }
         if let agents = try? fileManager.contentsOfDirectory(atPath: "\(homePath)/Library/LaunchAgents") {
             files.append(contentsOf: agents.filter { $0.hasSuffix(".plist") }
                 .map { "\(homePath)/Library/LaunchAgents/\($0)" })
