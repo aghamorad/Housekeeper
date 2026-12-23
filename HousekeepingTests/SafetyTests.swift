@@ -228,7 +228,7 @@ struct SafetyTests {
         let repoRoot = playbooksURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         for rel in ["Housekeeping/Sources/AIWorkstation/AIWorkstationAuditor.swift", "Housekeeping/Sources/UI/AIWorkstationView.swift"] {
             let src = try String(contentsOf: repoRoot.appendingPathComponent(rel), encoding: .utf8).lowercased()
-            for marker in ["192.168.", "@icloud.com", "@gmail.com", "/volumes/", "sandisk-mo", "sonmac", "c3po", "aghamorad"] + additionalPrivateMarkers {
+            for marker in forbiddenMarkers {
                 try expect(!src.contains(marker), "Public AI Workstation source \(rel) must not contain private marker '\(marker)'.")
             }
         }

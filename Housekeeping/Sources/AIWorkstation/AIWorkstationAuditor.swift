@@ -574,7 +574,7 @@ enum AIWorkstationAuditor {
             return nil
 
         case .fixHousekeeperPath:
-            let pattern = "/Users/[^/]+/\\.local/bin/housekeeping"
+            let pattern = "[^\\s\"']+\\.local/bin/housekeeping"
             guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else { return nil }
             let range = NSRange(content.startIndex..., in: content)
             guard regex.firstMatch(in: content, range: range) != nil else { return nil }
