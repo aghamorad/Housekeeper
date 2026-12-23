@@ -21,6 +21,7 @@ struct ContentView: View {
     @State private var showUpdateAvailableAlert = false
     @State private var updateAvailableMessage = ""
     @State private var promptedUpdateCommit: String? = nil
+    @State private var dismissedUpdateBannerVersion: String? = nil
     @State private var showPermissionsSetup = false
     @AppStorage(CleanupModeSettings.hasChosenModeKey) private var hasChosenCleanupMode = false
     @AppStorage(CleanupModeSettings.quarantineModeKey) private var quarantineModeEnabled = false
@@ -110,6 +111,33 @@ struct ContentView: View {
             // Support resizing all the way into native macOS Full Screen.
             .frame(minWidth: 940, maxWidth: .infinity, minHeight: 620, maxHeight: .infinity)
             .background(WindowFullScreenConfigurator(isRetro: style.isRetro).frame(width: 0, height: 0))
+            .overlay(alignment: .top) {
+                if case .available(let report) = appState.selfUpdateState,
+                   (report.release != nil || appState.selfUpdateSource != nil),
+                   dismissedUpdateBannerVersion != report.remoteCommit,
+                   appState.workspace != .selfUpdate {
+                    UpdateAvailableBanner(
+                        title: report.release.map { "Housekeeper \($0.version) is Ready" } ?? "A New Housekeeper Update is Ready",
+                        subtitle: SelfUpdateView.behindSentence(report) + " — download, verify SHA-256, and reopen automatically.",
+                        style: style,
+                        onUpdate: {
+                            dismissedUpdateBannerVersion = report.remoteCommit
+                            appState.showSelfUpdate = true
+                            if appState.selfUpdateUsesReleaseBinary {
+                                Task { await appState.runSelfUpdate() }
+                            }
+                        },
+                        onDismiss: {
+                            dismissedUpdateBannerVersion = report.remoteCommit
+                        }
+                    )
+                    .padding(.top, 12)
+                    .padding(.horizontal, 24)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(50)
+                }
+            }
+            .animation(.spring(response: 0.28, dampingFraction: 0.86), value: dismissedUpdateBannerVersion)
             .overlay {
                 if showQuickJump {
                     QuickJumpPalette(
@@ -248,12 +276,13 @@ struct ContentView: View {
         ) {
             showPermissionsSetup = true
         }
+        // Surface updates via the persistent Burgundy Liquid Glass banner instead
+        // of interrupting work with a generic system modal alert.
         if case .available(let report) = appState.selfUpdateState,
            (report.release != nil || appState.selfUpdateSource != nil),
            promptedUpdateCommit != report.remoteCommit {
             promptedUpdateCommit = report.remoteCommit
             updateAvailableMessage = SelfUpdateView.behindSentence(report)
-            showUpdateAvailableAlert = true
         }
     }
 
@@ -435,6 +464,59 @@ private struct PrimaryNotificationsModifier: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: .housekeepingScanNow)) { _ in
                 appState.startScan()
             }
+    }
+}
+
+private struct UpdateAvailableBanner: View {
+    let title: String
+    let subtitle: String
+    let style: UIStyle
+    let onUpdate: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Circle()
+                    .fill(style.positive.opacity(0.22))
+                    .frame(width: 34, height: 34)
+                Image(systemName: "arrow.down.circle.fill")
+                    .zoomSystemFont(size: 18, weight: .semibold)
+                    .foregroundStyle(style.positive)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .zoomSystemFont(size: 13.5, weight: .bold)
+                    .foregroundStyle(style.text)
+                Text(subtitle)
+                    .font(style.smallFont)
+                    .foregroundStyle(style.secondaryText)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 10)
+            ThemeButton(title: "Later", isEnabled: true) {
+                onDismiss()
+            }
+            ThemeButton(title: "Update & Install", systemImage: "arrow.down.circle", isPrimary: true) {
+                onUpdate()
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: 740)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(style.groupingBackground.opacity(0.95))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(style.accent.opacity(0.10))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(style.positive.opacity(0.45), lineWidth: 1)
+                )
+        )
+        .shadow(color: .black.opacity(0.32), radius: 14, x: 0, y: 6)
     }
 }
 

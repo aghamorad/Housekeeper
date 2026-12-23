@@ -104,6 +104,12 @@ final class SelfUpdateChecker {
         switch await get(Self.latestReleaseAPI) {
         case .failure(let reason):
             if reason.contains("404") { return .noReleaseYet }
+            // Shared VPN exit IPs routinely hit GitHub's 60 req/hr unauthenticated
+            // REST API limit (HTTP 403/429). Fall back to github.com's direct
+            // releases/latest redirect + SHA256SUMS.txt, which has no API quota.
+            if let redirectAnswer = await fetchLatestReleaseViaRedirect() {
+                return redirectAnswer
+            }
             return .failure(reason)
         case .success(let data):
             guard let payload = try? JSONDecoder().decode(ReleasePayload.self, from: data) else {
@@ -136,6 +142,60 @@ final class SelfUpdateChecker {
             )
             return .found(release)
         }
+    }
+
+    /// Zero-API-quota fallback for shared/VPN IPs when `api.github.com` returns 403/429.
+    /// Follows `https://github.com/<owner>/<repo>/releases/latest` to its `/releases/tag/vX.Y.Z`
+    /// URL, then verifies that `SHA256SUMS.txt` is live and lists the universal macOS archive.
+    private func fetchLatestReleaseViaRedirect() async -> ReleaseAnswer? {
+        guard let latestPage = URL(string: "https://github.com/\(Self.slug)/releases/latest") else {
+            return nil
+        }
+        var headReq = URLRequest(url: latestPage)
+        headReq.httpMethod = "HEAD"
+        headReq.setValue("Housekeeper-SelfUpdate", forHTTPHeaderField: "User-Agent")
+        guard let (_, response) = try? await session.data(for: headReq),
+              let http = response as? HTTPURLResponse,
+              (200...399).contains(http.statusCode),
+              let finalURL = http.url,
+              let version = Self.parseRedirectTagVersion(from: finalURL) else {
+            return nil
+        }
+
+        let tag = finalURL.lastPathComponent
+        let assetName = "Housekeeper-macOS-universal.zip"
+        guard let checksumsURL = URL(string: "https://github.com/\(Self.slug)/releases/download/\(tag)/SHA256SUMS.txt"),
+              let downloadURL = URL(string: "https://github.com/\(Self.slug)/releases/download/\(tag)/\(assetName)") else {
+            return .tagWithoutAsset(version)
+        }
+
+        guard case .success(let sumsData) = await get(checksumsURL),
+              let sumsText = String(data: sumsData, encoding: .utf8),
+              Self.parseExpectedSHA256(sumsText, assetName: assetName) != nil else {
+            return .tagWithoutAsset(version)
+        }
+
+        let release = SelfUpdateRelease(
+            version: version,
+            title: "Housekeeper v\(version)",
+            notes: "",
+            htmlURL: finalURL,
+            assetName: assetName,
+            downloadURL: downloadURL,
+            checksumsURL: checksumsURL
+        )
+        return .found(release)
+    }
+
+    static func parseRedirectTagVersion(from redirectURL: URL) -> String? {
+        let comps = redirectURL.pathComponents
+        guard let tagIndex = comps.firstIndex(of: "tag"),
+              tagIndex + 1 < comps.count else {
+            return nil
+        }
+        let rawTag = comps[tagIndex + 1]
+        let version = normalizeVersion(rawTag)
+        return version.isEmpty ? nil : version
     }
 
     // MARK: - Pure Testable Helpers

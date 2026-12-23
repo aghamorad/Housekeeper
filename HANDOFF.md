@@ -1,5 +1,5 @@
-# Public release checkpoint — Housekeeper 0.38.33
+# Public release checkpoint — Housekeeper 0.38.34
 
-See `CHANGELOG.md` for the release changes and `docs/failures/` for the regression record (22 notes, including `022-agent-mcp-wiring-audit.md`). This release adds the privacy-clean **AI Workstation** screen, color-coded sidebar disclosures (**Network**, **AI & Agents**, **System**, **More Tools**), the `agent-wiring` diagnostic probe, `housekeeper ai-workstation [--json]`, and 4 new public troubleshooting playbooks (17 total).
+See `CHANGELOG.md` for the release changes and `docs/failures/` for the regression record (22 notes). This release rebuilds **Settings** in cohesive burgundy Liquid Glass (5 color-coded tabs), adds a zero-API-quota `releases/latest` redirect + `SHA256SUMS.txt` fallback for shared/VPN IPs when `api.github.com` returns 403/429, and adds a persistent in-app **Update Available** banner.
 
 Local maintainers should keep detailed private worklogs outside the public source tree.

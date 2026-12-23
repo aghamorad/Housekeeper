@@ -2054,6 +2054,14 @@ struct SafetyTests {
         } else {
             try expect(false, "Expected .unknown when a newer release tag has no zip asset.")
         }
+        try expect(
+            SelfUpdateChecker.parseRedirectTagVersion(from: URL(string: "https://github.com/aghamorad/Housekeeper/releases/tag/v0.38.33")!) == "0.38.33",
+            "Rate-limit redirect fallback must extract version from /releases/tag/vX.Y.Z."
+        )
+        try expect(
+            SelfUpdateChecker.parseRedirectTagVersion(from: URL(string: "https://github.com/aghamorad/Housekeeper/releases")!) == nil,
+            "Rate-limit redirect fallback must reject non-tag URLs."
+        )
 
         try expect(
             !LaunchBehaviorPolicy.shouldStartInMenuBarOnly(

@@ -1,3 +1,9 @@
+## 0.38.34 — Burgundy Liquid Glass Settings, Rate-Limit-Free Updater & Persistent Update Banner
+
+- **Redesigned Settings Window (`SettingsView.swift`):** Replaced the flat grey stock macOS `Form(.grouped)` window with a cohesive two-sheet burgundy Liquid Glass design matching the main app — compact glass navigation rail with 5 color-coded tabs (**General**, **Menu Bar**, **Permissions & Safety**, **Updates & AI**, **About**), transparent edge-to-edge titlebar (`SettingsWindowChrome`), glass segmented pills, `ThemePanel` cards, `ThemeButton` controls, and full `TextZoom` scaling. Every existing binding, permission probe, helper action, model control, update exception, and About link is preserved.
+- **Rate-Limit-Free GitHub Update Detection (`SelfUpdateCheck.swift`):** Shared VPN exit IPs routinely exhaust GitHub's 60 req/hr unauthenticated REST API quota (`HTTP 403`), which previously silenced update checks completely. Added a zero-API-quota fallback that follows `github.com/<owner>/<repo>/releases/latest` directly to `/releases/tag/vX.Y.Z` and verifies `SHA256SUMS.txt` is live before reporting `.available(...)` (still strictly fail-closed on `SHA256SUMS.txt` and official `github.com` HTTPS URLs).
+- **Persistent In-App Update Available Banner (`ContentView.swift`):** Replaced the jarring one-shot system alert modal with a sleek burgundy Liquid Glass `UpdateAvailableBanner` pinned calmly at the top of the window whenever a verified newer release is ready, with **Update & Install** and **Later**.
+
 ## 0.38.33 — AI Workstation, Safe MCP Wiring Fixes, Color-Coded Sidebar & 4 New Agent Playbooks
 
 - **New AI Workstation Screen (`AIWorkstationAuditor.swift`, `AIWorkstationView.swift`):** One calm, privacy-clean, read-only-by-default workspace covering five tabs:
