@@ -401,6 +401,93 @@
         "Remove retired MCP entries (like open-skydive) and align compatibility flags (such as --legacy-mcp on cua-driver) across every harness config.",
         "Point open-computer-use directly at the native OpenComputerUse binary instead of the Homebrew Node wrapper, then validate YAML/TOML/JSON syntax and restart the affected agent gateway."
       ]
+    },
+    {
+      "id": "launchagent-exit-codes-and-mcp-ram",
+      "title": "Failing LaunchAgents (Exit 255 / 127) & Duplicate MCP Helper Processes",
+      "summary": "Explains common non-zero LaunchAgent exit codes and why running several AI apps at once creates multiple copies of the same MCP helper processes.",
+      "keywords": [
+        "launchagent",
+        "launchctl",
+        "exit 255",
+        "exit 127",
+        "exit 126",
+        "exit 78",
+        "ssh tunnel",
+        "duplicate mcp",
+        "mcp ram",
+        "background helpers",
+        "restart hermes",
+        "services"
+      ],
+      "whyItHappens": "Each desktop AI app starts its own stdio MCP child processes, so having several AI apps open naturally multiplies helpers like browser, automation, and utility servers. Meanwhile, launchctl exit 255 typically means an SSH tunnel or remote host is asleep or unreachable, exit 127 means a binary path is missing, exit 126 means execute permissions are missing, and exit 78 indicates a malformed plist. Note that SIGTERM (-15) on a currently running agent is normal right after a clean restart.",
+      "checks": [
+        "Open AI Workstation -> Services to view running MCP helpers grouped by their owning host app alongside combined memory footprint.",
+        "Review non-Apple user LaunchAgents with non-zero exit codes in AI Workstation -> Services to separate real broken paths (127) from offline remote tunnels (255).",
+        "Confirm Hermes reports 0 active agents before restarting its gateway so no in-progress task is interrupted."
+      ],
+      "fixes": [
+        "Quit AI apps you are not actively using to reclaim the memory held by their MCP child processes immediately.",
+        "Use Preview Fix in AI Workstation -> Wiring to swap wrapper launchers (like the Homebrew Node wrapper for Open Computer Use) to the direct native binary and save one extra process per app.",
+        "Disable or unload retired LaunchAgents only when you are sure the remote host or tool is no longer needed; leave tunnel agents alone when the target Mac is simply asleep."
+      ]
+    },
+    {
+      "id": "macos-permission-split-automation",
+      "title": "macOS 26/27 Accessibility vs. Screen Recording Permission Split",
+      "summary": "On recent macOS versions, Accessibility and Screen Recording live in separate Privacy & Security lists, and an app missing from Screen Recording has no switch to toggle until added with +.",
+      "keywords": [
+        "screen recording",
+        "accessibility",
+        "permission split",
+        "macos 26",
+        "macos 27",
+        "device control",
+        "cua-driver",
+        "open-computer-use",
+        "opensky",
+        "system override",
+        "plus button"
+      ],
+      "whyItHappens": "An automation driver can appear green in Accessibility while still failing to see the screen because Screen & System Audio Recording is a separate grant list. Worse, some macOS versions omit unadded apps from the list entirely so there is no toggle until the exact signed .app bundle is added. Broader System & App Protection Override grants give full-Mac access and should never be enabled by mistake.",
+      "checks": [
+        "Open AI Workstation -> Permissions to inspect live Accessibility, Screen Recording, and Full Disk Access status for detected automation apps.",
+        "Remember that CLI permission checks reflect the actual OS grant more reliably than a cached toggle inside an app window.",
+        "Verify you are adding the real .app bundle (for example inside /Applications or Homebrew's dist folder), not a rotating uv or shell script path."
+      ],
+      "fixes": [
+        "Use the direct Accessibility Pane, Screen Recording Pane, and Full Disk Access Pane buttons in AI Workstation -> Permissions to jump straight to the right list.",
+        "If an automation app is missing from Screen & System Audio Recording, click + beneath the list, choose its signed .app bundle, and click Open.",
+        "Decline broader System & App Protection Override grants unless you explicitly intend to give that exact signed app full control over the Mac."
+      ]
+    },
+    {
+      "id": "universal-skills-sync-and-dangling-links",
+      "title": "Universal Skills Symlink Drift & Unplugged External-Drive Links",
+      "summary": "How to verify that shared agent skills stay linked across every installed AI harness and spot dangling symlinks created when an external drive is unplugged.",
+      "keywords": [
+        "skills sync",
+        "symlink",
+        "dangling link",
+        "broken link",
+        "external drive",
+        "unplugged",
+        "skill parity",
+        "uv archive",
+        "npx cache",
+        "emergency backup"
+      ],
+      "whyItHappens": "When skills live in one canonical ~/Skills folder and link into each harness's skills directory, a newly added or renamed skill disappears silently from any harness missing its symlink. Similarly, project folders stored on an external SSD leave dangling symlinks behind when the drive is disconnected — overwriting them creates split local copies.",
+      "checks": [
+        "Open AI Workstation -> Health to inspect symlink counts and broken links across every detected agent skills folder.",
+        "Check External Drives & Symlinks in AI Workstation -> Health to verify mounted volumes and spot dangling symlinks before creating or saving files.",
+        "Open AI Workstation -> Leftovers to inspect orphaned uv archives, old emergency SQLite backups, superseded .bak configs, and large npx caches."
+      ],
+      "fixes": [
+        "Re-run your skill sync utility whenever a harness shows missing or broken symlinks so all installed agents see the exact same library.",
+        "Reconnect the external drive before working on a dangling symlink — never delete or overwrite a dangling symlink blindly.",
+        "Move verified obsolete uv archives, .deleted profile folders, old .bak files, and disposable npx caches to Trash via AI Workstation -> Leftovers."
+      ]
     }
   ]
 }

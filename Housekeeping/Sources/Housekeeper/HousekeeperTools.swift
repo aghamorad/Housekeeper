@@ -11,6 +11,7 @@ enum HousekeeperToolRouter {
         case cleanUp = "clean up"
         case diskBrowser = "disk browser"
         case localModels = "local models"
+        case aiWorkstation = "ai workstation"
         case quarantine = "quarantine"
         case updateApps = "update apps"
         case backgroundActivity = "background activity"

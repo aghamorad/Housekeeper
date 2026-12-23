@@ -106,6 +106,12 @@ struct SafetyTests {
 
         try expect(HousekeeperPlaybooks.match(question: "Why does System Settings Accessibility keep popping up from macos-mcp?", in: playbooks).first?.id == "ai-agent-mcp-wiring-popups",
                    "MCP wiring and Accessibility popup questions must retrieve the ai-agent-mcp-wiring-popups playbook.")
+        try expect(HousekeeperPlaybooks.match(question: "Why is my LaunchAgent exiting with exit 255?", in: playbooks).first?.id == "launchagent-exit-codes-and-mcp-ram",
+                   "LaunchAgent exit code questions must retrieve the launchagent-exit-codes-and-mcp-ram playbook.")
+        try expect(HousekeeperPlaybooks.match(question: "Why is Screen Recording missing in macOS 27 permission split?", in: playbooks).first?.id == "macos-permission-split-automation",
+                   "Permission split questions must retrieve the macos-permission-split-automation playbook.")
+        try expect(HousekeeperPlaybooks.match(question: "How do I fix dangling symlink drift after unplugging my external drive?", in: playbooks).first?.id == "universal-skills-sync-and-dangling-links",
+                   "Skills sync and dangling symlink questions must retrieve the universal-skills-sync-and-dangling-links playbook.")
         try expect(HousekeeperDiagnostics.ProbeKind.match("System Settings keeps popping up from macos-mcp") == .agentWiring,
                    "Agent wiring probe matcher must trigger on macos-mcp / popup loop questions.")
         let dirtyWiring = HousekeeperDiagnostics.parseAgentWiringIssues(

@@ -460,6 +460,7 @@ private struct ToolNotificationsModifier: ViewModifier {
                     case .cleanUp: appState.screen = .clean
                     case .diskBrowser: appState.screen = .diskBrowser
                     case .localModels: appState.screen = .localModels
+                    case .aiWorkstation: appState.screen = .aiWorkstation
                     case .quarantine: appState.screen = .quarantine
                     case .updateApps: appState.screen = .updateList
                     case .backgroundActivity: appState.screen = .backgroundActivity
@@ -929,7 +930,9 @@ private struct Job: Identifiable {
 /// answer to whatever question the screen behind it is asking.
 private struct JobBar: View {
     @AppStorage("housekeeper.guidedHome") private var guidedHome = true
-    @AppStorage("housekeeper.networkExpanded") private var showExtraTools = false
+    @AppStorage("housekeeper.networkExpanded") private var showNetworkTools = false
+    @AppStorage("housekeeper.aiExpanded") private var showAITools = true
+    @AppStorage("housekeeper.systemExpanded") private var showSystemTools = false
     @Environment(\.accessibilityReduceMotion) private var reduceSidebarMotion
     @EnvironmentObject private var appState: AppState
     @Environment(\.uiStyle) private var style
@@ -938,72 +941,107 @@ private struct JobBar: View {
     @State private var mascotHovered: Bool = false
     @Namespace private var sidebarSelectionNS
 
-    @ViewBuilder private var extraTools: some View {
-        sidebarCategory("Network & AI") {
-            if let job = allJobs.first(where: { $0.id == "cloudflare-vpn" }) {
-                sidebarJob(job, customTitle: "Cloudflare Clean VPN", customIcon: "checkmark.shield.fill")
-            }
-            if let job = allJobs.first(where: { $0.id == "speed-test" }) {
-                sidebarJob(job, customTitle: "Speed Test", customIcon: "speedometer")
-            }
-            if let job = allJobs.first(where: { $0.id == "test-routes" }) {
-                sidebarJob(job, customTitle: "Route Sweep", customIcon: "network")
-            }
-            if let job = allJobs.first(where: { $0.id == "local-models" }) {
-                sidebarJob(job, customTitle: "AI Advisor & Models", customIcon: "cpu")
-            }
+    private static let networkAccent = Color(red: 0.45, green: 0.78, blue: 0.98)
+    private static let aiAccent = Color(red: 0.78, green: 0.62, blue: 0.99)
+    private static let systemAccent = Color(red: 0.98, green: 0.76, blue: 0.40)
+
+    private var isNetworkExpanded: Bool {
+        showNetworkTools || ["cloudflare-vpn", "speed-test", "test-routes"].contains(selectedJobID ?? "")
+    }
+
+    private var isAIExpanded: Bool {
+        showAITools || ["ai-workstation", "local-models"].contains(selectedJobID ?? "")
+    }
+
+    private var isSystemExpanded: Bool {
+        showSystemTools || ["fans-thermals", "battery-health", "drive-health", "background-activity"].contains(selectedJobID ?? "")
+    }
+
+    @ViewBuilder private var networkTools: some View {
+        if let job = allJobs.first(where: { $0.id == "cloudflare-vpn" }) {
+            sidebarJob(job, customTitle: "Cloudflare Clean VPN", customIcon: "checkmark.shield.fill")
         }
-        // Category 3: System
-        sidebarCategory("System") {
-            if let job = allJobs.first(where: { $0.id == "fans-thermals" }) {
-                sidebarJob(job, customTitle: "Cooling & Fans", customIcon: "fan.fill")
-            }
-            if let job = allJobs.first(where: { $0.id == "battery-health" }) {
-                sidebarJob(job, customTitle: "Battery Health", customIcon: "battery.100.bolt")
-            }
-            if let job = allJobs.first(where: { $0.id == "drive-health" }) {
-                sidebarJob(job, customTitle: "Drive Health", customIcon: "externaldrive.badge.checkmark")
-            }
-            if let job = allJobs.first(where: { $0.id == "background-activity" }) {
-                sidebarJob(job, customTitle: "Background Activity", customIcon: "list.bullet.rectangle")
-            }
+        if let job = allJobs.first(where: { $0.id == "speed-test" }) {
+            sidebarJob(job, customTitle: "Speed Test", customIcon: "speedometer")
+        }
+        if let job = allJobs.first(where: { $0.id == "test-routes" }) {
+            sidebarJob(job, customTitle: "Route Sweep", customIcon: "network")
         }
     }
 
-    /// One sidebar disclosure control for both groups: the chevron sits on the
-    /// trailing edge and the whole row is the hit target.
+    @ViewBuilder private var aiTools: some View {
+        if let job = allJobs.first(where: { $0.id == "ai-workstation" }) {
+            sidebarJob(job, customTitle: "AI Workstation", customIcon: "cable.connector")
+        }
+        if let job = allJobs.first(where: { $0.id == "local-models" }) {
+            sidebarJob(job, customTitle: "AI Advisor & Models", customIcon: "cpu")
+        }
+    }
+
+    @ViewBuilder private var systemTools: some View {
+        if let job = allJobs.first(where: { $0.id == "fans-thermals" }) {
+            sidebarJob(job, customTitle: "Cooling & Fans", customIcon: "fan.fill")
+        }
+        if let job = allJobs.first(where: { $0.id == "battery-health" }) {
+            sidebarJob(job, customTitle: "Battery Health", customIcon: "battery.100.bolt")
+        }
+        if let job = allJobs.first(where: { $0.id == "drive-health" }) {
+            sidebarJob(job, customTitle: "Drive Health", customIcon: "externaldrive.badge.checkmark")
+        }
+        if let job = allJobs.first(where: { $0.id == "background-activity" }) {
+            sidebarJob(job, customTitle: "Background Activity", customIcon: "list.bullet.rectangle")
+        }
+    }
+
+    /// One shared sidebar disclosure control for every group: hairline colored
+    /// separator above, matching indicator dot, properly capitalized Title Case
+    /// label, trailing chevron, and full-row hit target.
     private func sidebarDisclosure<Content: View>(
         _ title: String,
+        accent: Color,
         isExpanded: Bool,
         onToggle: @escaping () -> Void,
         @ViewBuilder content: () -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: 3) {
+            Rectangle()
+                .fill(accent.opacity(0.28))
+                .frame(height: 1)
+                .padding(.horizontal, 12)
+                .padding(.top, 6)
+                .padding(.bottom, 2)
+
             Button {
                 HousekeepingFeedback.press()
                 withAnimation(reduceSidebarMotion ? nil : .easeOut(duration: 0.18)) {
                     onToggle()
                 }
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: 7) {
+                    Circle()
+                        .fill(accent.opacity(isExpanded ? 0.95 : 0.65))
+                        .frame(width: 6, height: 6)
                     Text(title)
-                        .zoomSystemFont(size: guidedHome ? 15 : 13, weight: .semibold)
-                        .foregroundStyle(style.text)
+                        .zoomSystemFont(size: guidedHome ? 13.5 : 12, weight: .semibold)
+                        .foregroundStyle(isExpanded ? style.text : style.text.opacity(0.88))
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right")
                         .zoomSystemFont(size: 10, weight: .semibold)
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                        .foregroundStyle(.secondary.opacity(0.7))
+                        .foregroundStyle(accent.opacity(isExpanded ? 0.9 : 0.65))
                 }
                 .padding(.horizontal, 12)
-                .frame(minHeight: guidedHome ? 44 : 32)
+                .frame(minHeight: guidedHome ? 36 : 30)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
 
             if isExpanded {
-                content()
+                VStack(alignment: .leading, spacing: 3) {
+                    content()
+                }
+                .padding(.bottom, 2)
             }
         }
     }
@@ -1161,16 +1199,25 @@ private struct JobBar: View {
                         }
                     }
 
-                    // Two sidebar groups, one disclosure control: right-hand
-                    // chevron and the whole row clicks. Native DisclosureGroup
-                    // put its chevron on the leading edge and only its triangle
-                    // reliably took a click.
-                    sidebarDisclosure("Network and system", isExpanded: showExtraTools,
-                                      onToggle: { showExtraTools.toggle() }) {
-                        extraTools
+                    // Separately titled, color-coded sidebar disclosures: hairline
+                    // separator, indicator dot, Title Case label, trailing chevron,
+                    // and full-row hit target.
+                    sidebarDisclosure("Network", accent: Self.networkAccent, isExpanded: isNetworkExpanded,
+                                      onToggle: { showNetworkTools.toggle() }) {
+                        networkTools
                     }
 
-                    sidebarDisclosure("More Tools", isExpanded: isMoreExpanded,
+                    sidebarDisclosure("AI & Agents", accent: Self.aiAccent, isExpanded: isAIExpanded,
+                                      onToggle: { showAITools.toggle() }) {
+                        aiTools
+                    }
+
+                    sidebarDisclosure("System", accent: Self.systemAccent, isExpanded: isSystemExpanded,
+                                      onToggle: { showSystemTools.toggle() }) {
+                        systemTools
+                    }
+
+                    sidebarDisclosure("More Tools", accent: .secondary, isExpanded: isMoreExpanded,
                                       onToggle: { showMoreSidebarTools.toggle() }) {
                         if let job = allJobs.first(where: { $0.id == "left-alone" }) {
                             sidebarJob(job, customTitle: "Protected Items", customIcon: "lock.shield")
