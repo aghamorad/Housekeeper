@@ -88,6 +88,7 @@ enum HousekeepingCLI {
         case "routes":     return await routes(rest)
         case "gatekeeper", "blocked": return try await gatekeeper(rest)
         case "diagnose":   return await diagnose(rest)
+        case "ai-workstation": return await aiWorkstation(rest)
         case "dns":        return await dns(rest)
         case "apps":       return apps(rest)
         case "mcp":        return await runMCPServer()
@@ -1512,6 +1513,43 @@ enum HousekeepingCLI {
                 }
             }
         }
+        return 0
+    }
+
+    private static func aiWorkstation(_ arguments: [String]) async -> Int32 {
+        let options = Options(arguments)
+        let snap = await Task.detached(priority: .userInitiated) {
+            AIWorkstationAuditor.scanAll(customEndpoints: UserDefaults.standard.stringArray(forKey: AIWorkstationStore.customEndpointsKey) ?? [])
+        }.value
+        if options.json {
+            printJSON([
+                "scannedConfigCount": snap.scannedConfigCount,
+                "wiringFindings": snap.wiringFindings.map { [
+                    "displayPath": $0.displayPath,
+                    "severity": $0.severity.rawValue,
+                    "title": $0.title,
+                    "hasSafeFix": $0.fixProposal != nil
+                ] },
+                "logWarnings": snap.logWarnings,
+                "runningServiceGroups": snap.serviceGroups.count,
+                "stuckLaunchAgents": snap.stuckAgents.map(\.label),
+                "leftoverCount": snap.leftovers.count,
+                "leftoverBytes": snap.leftovers.reduce(Int64(0)) { $0 + $1.sizeBytes },
+                "canonicalSkillCount": snap.canonicalSkillCount,
+                "danglingSymlinks": snap.danglingSymlinks
+            ])
+            return 0
+        }
+        Section.head("AI Workstation")
+        say("  Configs scanned: \(snap.scannedConfigCount), findings: \(snap.wiringFindings.count), log warnings: \(snap.logWarnings.count)")
+        for f in snap.wiringFindings {
+            say("  - [\(f.severity.rawValue)] \(f.displayPath): \(f.title)")
+        }
+        for w in snap.logWarnings {
+            say("  - [log] \(w)")
+        }
+        say("  MCP host groups: \(snap.serviceGroups.count), failing LaunchAgents: \(snap.stuckAgents.count)")
+        say("  Leftovers: \(snap.leftovers.count), canonical skills: \(snap.canonicalSkillCount), dangling links: \(snap.danglingSymlinks.count)")
         return 0
     }
 

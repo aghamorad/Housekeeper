@@ -458,7 +458,10 @@ enum HousekeeperDiagnostics {
         }.count
         let macosMCPStarts = lines.filter { $0.lowercased().contains("starting mcp server 'macos-mcp'") }.count
         if popupHits > 0 || macosMCPStarts > 0 {
-            return "\(logName) (recent tail): \(macosMCPStarts) macos-mcp start(s), \(popupHits) Accessibility/System Settings popup warning(s)."
+            let tailLines = lines.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.suffix(8)
+            let stillActive = tailLines.contains { $0.lowercased().contains("macos-mcp") || $0.lowercased().contains("opening system preferences") }
+            let suffix = stillActive ? " Still appears in the newest lines." : " Historical only — newest lines are clean."
+            return "\(logName) (recent tail): \(macosMCPStarts) macos-mcp start(s), \(popupHits) Accessibility/System Settings popup warning(s).\(suffix)"
         }
         return nil
     }
@@ -543,7 +546,7 @@ enum HousekeeperDiagnostics {
         return nil
     }
 
-    nonisolated private static func runCommand(_ executable: String, arguments: [String]) -> (status: Int32, output: String) {
+    nonisolated static func runCommand(_ executable: String, arguments: [String]) -> (status: Int32, output: String) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments

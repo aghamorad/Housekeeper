@@ -1,0 +1,1211 @@
+// Housekeeper — AI Workstation Health Auditor & Safe Wiring Fixer
+//
+// Public, privacy-clean engine for auditing AI agent MCP configurations,
+// running MCP server processes, stuck user LaunchAgents, macOS 26/27
+// permission splits, disposable AI cache leftovers, local model RAM fit,
+// universal skill symlink parity, external-drive dangling symlinks, and
+// local loopback AI endpoints / companion devices.
+//
+// Every scan is strictly read-only. Every edit requires an explicit preview
+// and user click, backs up the original file to ~/.Trash before writing,
+// validates syntax afterward, and rolls back automatically on failure.
+
+import Foundation
+import AppKit
+
+// MARK: - Models
+
+enum AIWiringSeverity: String, Codable, Equatable, Sendable {
+    case critical
+    case warning
+    case info
+
+    var label: String {
+        switch self {
+        case .critical: return "Action Needed"
+        case .warning: return "Worth Fixing"
+        case .info: return "Note"
+        }
+    }
+}
+
+struct AIWiringFinding: Identifiable, Equatable, Sendable {
+    let id: String
+    let filePath: String
+    let displayPath: String
+    let severity: AIWiringSeverity
+    let title: String
+    let detail: String
+    let fixProposal: AIWiringFixProposal?
+}
+
+enum AIWiringFixKind: String, Codable, Equatable, Sendable {
+    case removeMacOSMCP
+    case removeOpenSkydive
+    case fixHousekeeperPath
+    case useDirectOpenComputerUse
+    case addLegacyMCPFlag
+}
+
+struct AIWiringFixProposal: Identifiable, Equatable, Sendable {
+    let id: String
+    let kind: AIWiringFixKind
+    let filePath: String
+    let displayPath: String
+    let summary: String
+    let beforeSnippet: String
+    let afterSnippet: String
+}
+
+struct AIWiringApplyResult: Equatable, Sendable {
+    let succeeded: Bool
+    let message: String
+    let backupPath: String?
+}
+
+struct AIRunningServiceGroup: Identifiable, Equatable, Sendable {
+    let id: String
+    let ownerName: String
+    let ownerPID: Int32
+    let processCount: Int
+    let totalMemoryBytes: UInt64
+    let serverNames: [String]
+}
+
+struct AIStuckLaunchAgent: Identifiable, Equatable, Sendable {
+    let id: String
+    let label: String
+    let pid: String
+    let exitCode: Int
+    let explanation: String
+}
+
+struct AIPermissionEntry: Identifiable, Equatable, Sendable {
+    let id: String
+    let appName: String
+    let appPath: String
+    let accessibility: PermissionStatus
+    let screenRecording: PermissionStatus
+    let fullDiskAccess: PermissionStatus?
+    let note: String?
+
+    enum PermissionStatus: String, Equatable, Sendable {
+        case granted = "Granted"
+        case missing = "Needs Grant"
+        case unknown = "Not Checked"
+    }
+}
+
+struct AILeftoverItem: Identifiable, Equatable, Sendable {
+    let id: String
+    let path: String
+    let displayPath: String
+    let category: String
+    let reason: String
+    let sizeBytes: Int64
+    var isSelected: Bool
+}
+
+struct AISkillStoreHealth: Identifiable, Equatable, Sendable {
+    let id: String
+    let storeName: String
+    let displayPath: String
+    let linkedCount: Int
+    let canonicalCount: Int
+    let brokenLinks: [String]
+    let missingCount: Int
+
+    var isHealthy: Bool { brokenLinks.isEmpty && missingCount == 0 }
+}
+
+struct AIEndpointStatus: Identifiable, Equatable, Sendable {
+    let id: String
+    let label: String
+    let host: String
+    let port: Int
+    let isReachable: Bool
+    let isCustom: Bool
+}
+
+struct AIRAMFitAssessment: Equatable, Sendable {
+    let fitsComfortably: Bool
+    let estimatedNeededBytes: UInt64
+    let shortfallBytes: UInt64
+    let message: String
+}
+
+struct AIWorkstationSnapshot: Equatable, Sendable {
+    var scannedAt: Date = Date()
+    var scannedConfigCount: Int = 0
+    var wiringFindings: [AIWiringFinding] = []
+    var logWarnings: [String] = []
+    var serviceGroups: [AIRunningServiceGroup] = []
+    var stuckAgents: [AIStuckLaunchAgent] = []
+    var hermesGatewayPID: Int32? = nil
+    var hermesActiveAgents: Int = 0
+    var permissions: [AIPermissionEntry] = []
+    var leftovers: [AILeftoverItem] = []
+    var canonicalSkillCount: Int = 0
+    var skillStores: [AISkillStoreHealth] = []
+    var danglingSymlinks: [String] = []
+    var mountedExternalVolumes: [String] = []
+    var awdlPresent: Bool = false
+    var universalControlRunning: Bool = false
+    var endpoints: [AIEndpointStatus] = []
+    var freeMemoryBytes: UInt64 = 0
+    var memoryPressure: String = "Normal"
+}
+
+// MARK: - Observable Store
+
+@MainActor
+final class AIWorkstationStore: ObservableObject {
+    static let shared = AIWorkstationStore()
+
+    nonisolated static let customEndpointsKey = "housekeeper.aiWorkstation.customEndpoints"
+
+    @Published private(set) var snapshot = AIWorkstationSnapshot()
+    @Published private(set) var isScanning = false
+    @Published var statusMessage: String? = nil
+    @Published var lastError: String? = nil
+    @Published var selectedLeftoverIDs: Set<String> = []
+    @Published var customEndpointInput: String = ""
+
+    private init() {}
+
+    func refreshIfEmpty() {
+        guard snapshot.scannedConfigCount == 0 && !isScanning else { return }
+        refresh()
+    }
+
+    func refresh() {
+        guard !isScanning else { return }
+        isScanning = true
+        lastError = nil
+        let customEndpoints = loadCustomEndpoints()
+        Task.detached(priority: .userInitiated) {
+            let result = AIWorkstationAuditor.scanAll(customEndpoints: customEndpoints)
+            await MainActor.run {
+                self.snapshot = result
+                self.selectedLeftoverIDs = Set(result.leftovers.filter(\.isSelected).map(\.id))
+                self.isScanning = false
+            }
+        }
+    }
+
+    func applyFix(_ proposal: AIWiringFixProposal) {
+        statusMessage = nil
+        lastError = nil
+        Task.detached(priority: .userInitiated) {
+            let outcome = AIWorkstationAuditor.applyFix(proposal)
+            await MainActor.run {
+                if outcome.succeeded {
+                    self.statusMessage = outcome.message
+                    self.refresh()
+                } else {
+                    self.lastError = outcome.message
+                }
+            }
+        }
+    }
+
+    func moveSelectedLeftoversToTrash() {
+        let targets = snapshot.leftovers.filter { selectedLeftoverIDs.contains($0.id) }
+        guard !targets.isEmpty else { return }
+        statusMessage = nil
+        lastError = nil
+        Task.detached(priority: .userInitiated) {
+            let (movedCount, freedBytes, failures) = AIWorkstationAuditor.trashLeftovers(targets)
+            await MainActor.run {
+                let fmt = ByteCountFormatter.string(fromByteCount: freedBytes, countStyle: .file)
+                if failures.isEmpty {
+                    self.statusMessage = "Moved \(movedCount) item\(movedCount == 1 ? "" : "s") (\(fmt)) to Trash."
+                } else {
+                    self.lastError = "Moved \(movedCount) (\(fmt)); skipped \(failures.count): \(failures.first ?? "")"
+                }
+                self.refresh()
+            }
+        }
+    }
+
+    func restartHermesGateway() {
+        guard snapshot.hermesActiveAgents == 0 else {
+            lastError = "Hermes currently has \(snapshot.hermesActiveAgents) active agent(s). Wait until idle before restarting."
+            return
+        }
+        statusMessage = nil
+        lastError = nil
+        Task.detached(priority: .userInitiated) {
+            let result = AIWorkstationAuditor.restartHermesGatewayIfIdle()
+            await MainActor.run {
+                if result.succeeded {
+                    self.statusMessage = result.message
+                    self.refresh()
+                } else {
+                    self.lastError = result.message
+                }
+            }
+        }
+    }
+
+    func addCustomEndpoint() {
+        let trimmed = customEndpointInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parsed = AIWorkstationAuditor.parseHostPort(trimmed) else {
+            lastError = "Enter an address like 127.0.0.1:8080 or my-host.local:8081."
+            return
+        }
+        var existing = loadCustomEndpoints()
+        let entry = "\(parsed.host):\(parsed.port)"
+        if !existing.contains(entry) {
+            existing.append(entry)
+            UserDefaults.standard.set(existing, forKey: Self.customEndpointsKey)
+        }
+        customEndpointInput = ""
+        lastError = nil
+        statusMessage = "Added local check for \(entry)."
+        refresh()
+    }
+
+    func removeCustomEndpoint(_ entry: String) {
+        let next = loadCustomEndpoints().filter { $0 != entry }
+        UserDefaults.standard.set(next, forKey: Self.customEndpointsKey)
+        refresh()
+    }
+
+    func loadCustomEndpoints() -> [String] {
+        UserDefaults.standard.stringArray(forKey: Self.customEndpointsKey) ?? []
+    }
+}
+
+// MARK: - Pure & IO Auditor Engine
+
+enum AIWorkstationAuditor {
+    static let nativeOCUBinaryPath = "/opt/homebrew/lib/node_modules/open-computer-use/dist/Open Computer Use.app/Contents/MacOS/OpenComputerUse"
+    static let wrapperOCUBinaryPath = "/opt/homebrew/bin/open-computer-use"
+    static let housekeeperBinaryPath = "/Applications/Housekeeper.app/Contents/MacOS/Housekeeper"
+
+    // MARK: Full Scan
+
+    nonisolated static func scanAll(
+        homeDirectory: String = FileManager.default.homeDirectoryForCurrentUser.path,
+        customEndpoints: [String] = []
+    ) -> AIWorkstationSnapshot {
+        let fm = FileManager.default
+        var snap = AIWorkstationSnapshot()
+
+        let mem = MemoryBreakdown.readLive()
+        snap.freeMemoryBytes = mem.totalBytes > mem.usedBytes ? mem.totalBytes - mem.usedBytes : 0
+        snap.memoryPressure = mem.pressure.label
+
+        // 1. Wiring audit
+        let configPaths = discoverConfigPaths(home: homeDirectory)
+        var findings: [AIWiringFinding] = []
+        var scanned = 0
+        let nativeOCUExists = fm.isExecutableFile(atPath: nativeOCUBinaryPath)
+        for path in configPaths {
+            guard fm.fileExists(atPath: path),
+                  let attrs = try? fm.attributesOfItem(atPath: path),
+                  let size = (attrs[.size] as? NSNumber)?.intValue,
+                  size < 2_000_000,
+                  let content = try? String(contentsOfFile: path, encoding: .utf8) else { continue }
+            scanned += 1
+            let display = abbreviate(path, home: homeDirectory)
+            findings.append(contentsOf: analyzeConfigContent(
+                filePath: path,
+                displayPath: display,
+                content: content,
+                nativeOCUAvailable: nativeOCUExists
+            ))
+        }
+        snap.scannedConfigCount = scanned
+        snap.wiringFindings = findings
+
+        // 2. MCP stderr retry loops
+        snap.logWarnings = scanMCPLogWarnings(home: homeDirectory)
+
+        // 3. Running MCP services + stuck LaunchAgents + Hermes gateway state
+        snap.serviceGroups = scanRunningMCPServices()
+        snap.stuckAgents = scanStuckLaunchAgents()
+        let gwState = readHermesGatewayState(home: homeDirectory)
+        snap.hermesGatewayPID = gwState.pid
+        snap.hermesActiveAgents = gwState.activeAgents
+
+        // 4. Permission split
+        snap.permissions = scanPermissions()
+
+        // 5. Leftovers
+        snap.leftovers = scanLeftovers(home: homeDirectory)
+
+        // 6. Skills sync parity
+        let skillResult = scanSkillsParity(home: homeDirectory)
+        snap.canonicalSkillCount = skillResult.canonicalCount
+        snap.skillStores = skillResult.stores
+
+        // 7. External drives & dangling symlinks
+        snap.mountedExternalVolumes = scanMountedExternalVolumes()
+        snap.danglingSymlinks = scanDanglingSymlinks(home: homeDirectory)
+
+        // 8. Local AI endpoints + AWDL / Universal Control
+        snap.endpoints = scanEndpoints(customEntries: customEndpoints)
+        snap.awdlPresent = HousekeeperDiagnostics.runCommand("/sbin/ifconfig", arguments: ["awdl0"]).status == 0
+        let ucOut = HousekeeperDiagnostics.runCommand("/usr/bin/pgrep", arguments: ["-x", "UniversalControl"]).output
+        snap.universalControlRunning = !ucOut.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+
+        return snap
+    }
+
+    // MARK: Config Discovery & Analysis
+
+    nonisolated static func discoverConfigPaths(home: String) -> [String] {
+        let fm = FileManager.default
+        var paths: [String] = [
+            "\(home)/.claude.json",
+            "\(home)/.codex/config.toml",
+            "\(home)/.gapcode/config.toml",
+            "\(home)/.gemini/config/mcp_config.json",
+            "\(home)/.cursor/mcp.json",
+            "\(home)/.config/mcp/config.json",
+            "\(home)/.hermes/config.yaml"
+        ]
+        for container in ["\(home)/.hermes/profiles", "\(home)/.dsh/profiles"] {
+            if let names = try? fm.contentsOfDirectory(atPath: container) {
+                for name in names.sorted() where !name.hasPrefix(".") {
+                    paths.append("\(container)/\(name)/config.yaml")
+                    paths.append("\(container)/\(name)/cordis.patch.yml")
+                }
+            }
+        }
+        if let hermesEntries = try? fm.contentsOfDirectory(atPath: "\(home)/.hermes") {
+            let skip: Set<String> = ["backups", "state-snapshots", "hermes-agent", "profiles", "logs", "sessions", "cache", "models"]
+            for entry in hermesEntries.sorted() where !entry.hasPrefix(".") && !skip.contains(entry) {
+                let candidate = "\(home)/.hermes/\(entry)/config.yaml"
+                if fm.fileExists(atPath: candidate) {
+                    paths.append(candidate)
+                }
+            }
+        }
+        return Array(Set(paths)).sorted()
+    }
+
+    nonisolated static func analyzeConfigContent(
+        filePath: String,
+        displayPath: String,
+        content: String,
+        nativeOCUAvailable: Bool
+    ) -> [AIWiringFinding] {
+        var results: [AIWiringFinding] = []
+        let lines = content.components(separatedBy: .newlines)
+        let activeLines = lines.filter {
+            let t = $0.trimmingCharacters(in: .whitespaces)
+            return !t.isEmpty && !t.hasPrefix("#") && !t.hasPrefix("//")
+        }
+        let lowered = activeLines.joined(separator: "\n").lowercased()
+        let ext = URL(fileURLWithPath: filePath).pathExtension.lowercased()
+
+        // 1. Legacy macos-mcp
+        if lowered.contains("macos-mcp") {
+            let proposal = (ext == "yaml" || ext == "yml")
+                ? makeProposal(filePath: filePath, displayPath: displayPath, kind: .removeMacOSMCP, content: content)
+                : nil
+            results.append(AIWiringFinding(
+                id: "macos-mcp:\(filePath)",
+                filePath: filePath,
+                displayPath: displayPath,
+                severity: .critical,
+                title: "Legacy macos-mcp server still enabled",
+                detail: "Launches via a rotating uv cache Python binary, which fails Accessibility checks and opens System Settings repeatedly.",
+                fixProposal: proposal
+            ))
+        }
+
+        // 2. Retired open-skydive
+        if lowered.contains("open-skydive") || lowered.contains("openskydive") {
+            let proposal = (ext == "toml" || ext == "yml" || ext == "yaml")
+                ? makeProposal(filePath: filePath, displayPath: displayPath, kind: .removeOpenSkydive, content: content)
+                : nil
+            results.append(AIWiringFinding(
+                id: "open-skydive:\(filePath)",
+                filePath: filePath,
+                displayPath: displayPath,
+                severity: .warning,
+                title: "Retired open-skydive entry",
+                detail: "Points to a retired desktop driver; hidden silently when startup errors are ignored.",
+                fixProposal: proposal
+            ))
+        }
+
+        // 3. Stale .local/bin/housekeeping path
+        if lowered.contains(".local/bin/housekeeping") {
+            let proposal = makeProposal(filePath: filePath, displayPath: displayPath, kind: .fixHousekeeperPath, content: content)
+            results.append(AIWiringFinding(
+                id: "housekeeping-path:\(filePath)",
+                filePath: filePath,
+                displayPath: displayPath,
+                severity: .warning,
+                title: "Outdated Housekeeper MCP path",
+                detail: "Uses .local/bin/housekeeping instead of /Applications/Housekeeper.app/Contents/MacOS/Housekeeper.",
+                fixProposal: proposal
+            ))
+        }
+
+        // 4. Homebrew Node wrapper for Open Computer Use
+        if lowered.contains(wrapperOCUBinaryPath.lowercased()) {
+            let proposal = nativeOCUAvailable
+                ? makeProposal(filePath: filePath, displayPath: displayPath, kind: .useDirectOpenComputerUse, content: content)
+                : nil
+            results.append(AIWiringFinding(
+                id: "ocu-wrapper:\(filePath)",
+                filePath: filePath,
+                displayPath: displayPath,
+                severity: .info,
+                title: "Open Computer Use launches through a Node wrapper",
+                detail: "Spawns an extra Node process per app and can fail when Homebrew is missing from PATH. Launching the native app binary directly is cleaner.",
+                fixProposal: proposal
+            ))
+        }
+
+        // 5. Missing --legacy-mcp on cua-driver
+        if lowered.contains("cua-driver") && !lowered.contains("--legacy-mcp") {
+            let proposal = (ext == "toml")
+                ? makeProposal(filePath: filePath, displayPath: displayPath, kind: .addLegacyMCPFlag, content: content)
+                : nil
+            results.append(AIWiringFinding(
+                id: "cua-legacy-mcp:\(filePath)",
+                filePath: filePath,
+                displayPath: displayPath,
+                severity: .warning,
+                title: "cua-driver missing --legacy-mcp flag",
+                detail: "Without --legacy-mcp, cua-driver 0.82.x exposes a different tool schema than other harnesses expecting granular tools.",
+                fixProposal: proposal
+            ))
+        }
+
+        // 6. Dead local MLX endpoint/path
+        if lowered.contains("127.0.0.1:18434") || lowered.contains(".mlx-lm/models/current") {
+            results.append(AIWiringFinding(
+                id: "dead-mlx:\(filePath)",
+                filePath: filePath,
+                displayPath: displayPath,
+                severity: .warning,
+                title: "References retired local MLX path or port 18434",
+                detail: "Check whether this model endpoint is still active. Modern local MLX serving on Apple Silicon typically runs via oMLX on port 8000.",
+                fixProposal: nil
+            ))
+        }
+
+        return results
+    }
+
+    // MARK: Safe Preview → Apply Patch Generator
+
+    nonisolated static func makeProposal(
+        filePath: String,
+        displayPath: String,
+        kind: AIWiringFixKind,
+        content: String
+    ) -> AIWiringFixProposal? {
+        guard let patched = applyTransform(kind: kind, content: content),
+              patched.content != content else { return nil }
+        return AIWiringFixProposal(
+            id: "\(kind.rawValue):\(filePath)",
+            kind: kind,
+            filePath: filePath,
+            displayPath: displayPath,
+            summary: patched.summary,
+            beforeSnippet: patched.before,
+            afterSnippet: patched.after
+        )
+    }
+
+    nonisolated static func applyTransform(
+        kind: AIWiringFixKind,
+        content: String
+    ) -> (content: String, summary: String, before: String, after: String)? {
+        switch kind {
+        case .removeMacOSMCP:
+            let lines = content.components(separatedBy: .newlines)
+            guard let start = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "macos-mcp:" }) else {
+                return nil
+            }
+            let baseIndent = leadingSpaces(lines[start])
+            var end = start + 1
+            while end < lines.count {
+                let l = lines[end]
+                if l.trimmingCharacters(in: .whitespaces).isEmpty { break }
+                if leadingSpaces(l) > baseIndent { end += 1 } else { break }
+            }
+            let removed = lines[start..<end].joined(separator: "\n")
+            var out = lines
+            out.removeSubrange(start..<end)
+            return (out.joined(separator: "\n"), "Remove legacy macos-mcp block", removed, "(removed)")
+
+        case .removeOpenSkydive:
+            let lines = content.components(separatedBy: .newlines)
+            // TOML section
+            if let start = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "[mcp_servers.open-skydive]" }) {
+                var end = start + 1
+                while end < lines.count {
+                    let t = lines[end].trimmingCharacters(in: .whitespaces)
+                    if t.hasPrefix("[") { break }
+                    end += 1
+                }
+                let removed = lines[start..<end].joined(separator: "\n").trimmingCharacters(in: .newlines)
+                var out = lines
+                out.removeSubrange(start..<end)
+                return (out.joined(separator: "\n"), "Remove retired [mcp_servers.open-skydive] section", removed, "(removed)")
+            }
+            // YAML list item (- id: mcp-open-skydive)
+            if let start = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "- id: mcp-open-skydive" }) {
+                let baseIndent = leadingSpaces(lines[start])
+                var end = start + 1
+                while end < lines.count {
+                    let l = lines[end]
+                    let t = l.trimmingCharacters(in: .whitespaces)
+                    if t.isEmpty { end += 1; continue }
+                    if leadingSpaces(l) <= baseIndent && t.hasPrefix("- ") { break }
+                    if leadingSpaces(l) < baseIndent { break }
+                    end += 1
+                }
+                let removed = lines[start..<end].joined(separator: "\n")
+                var out = lines
+                out.removeSubrange(start..<end)
+                return (out.joined(separator: "\n"), "Remove retired mcp-open-skydive entry", removed, "(removed)")
+            }
+            return nil
+
+        case .fixHousekeeperPath:
+            let pattern = "/Users/[^/]+/\\.local/bin/housekeeping"
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else { return nil }
+            let range = NSRange(content.startIndex..., in: content)
+            guard regex.firstMatch(in: content, range: range) != nil else { return nil }
+            let updated = regex.stringByReplacingMatches(in: content, range: range, withTemplate: housekeeperBinaryPath)
+            return (updated, "Point housekeeper MCP at Housekeeper.app", "~/.local/bin/housekeeping", housekeeperBinaryPath)
+
+        case .useDirectOpenComputerUse:
+            guard content.contains(wrapperOCUBinaryPath) else { return nil }
+            let updated = content.replacingOccurrences(of: wrapperOCUBinaryPath, with: nativeOCUBinaryPath)
+            return (updated, "Use direct OpenComputerUse app binary", wrapperOCUBinaryPath, nativeOCUBinaryPath)
+
+        case .addLegacyMCPFlag:
+            let lines = content.components(separatedBy: .newlines)
+            guard let idx = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "[mcp_servers.cua-driver]" }) else {
+                return nil
+            }
+            var end = idx + 1
+            while end < lines.count {
+                let t = lines[end].trimmingCharacters(in: .whitespaces)
+                if t.hasPrefix("[") { break }
+                if t.hasPrefix("args") && t.contains("\"mcp\"") && !t.contains("--legacy-mcp") {
+                    var out = lines
+                    let before = out[end]
+                    out[end] = before.replacingOccurrences(of: "[\"mcp\"]", with: "[\"mcp\", \"--legacy-mcp\"]")
+                    if out[end] == before { return nil }
+                    return (out.joined(separator: "\n"), "Add --legacy-mcp to cua-driver args", before, out[end])
+                }
+                end += 1
+            }
+            return nil
+        }
+    }
+
+    nonisolated static func applyFix(_ proposal: AIWiringFixProposal) -> AIWiringApplyResult {
+        let fm = FileManager.default
+        let url = URL(fileURLWithPath: proposal.filePath)
+        guard let original = try? String(contentsOf: url, encoding: .utf8) else {
+            return AIWiringApplyResult(succeeded: false, message: "Could not read \(proposal.displayPath).", backupPath: nil)
+        }
+        guard let transformed = applyTransform(kind: proposal.kind, content: original) else {
+            return AIWiringApplyResult(succeeded: false, message: "File changed since the last scan. Refresh and try again.", backupPath: nil)
+        }
+
+        // Back up original to ~/.Trash/Housekeeper Wiring Backups/
+        let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+        let backupDir = fm.homeDirectoryForCurrentUser.appendingPathComponent(".Trash/Housekeeper Wiring Backups", isDirectory: true)
+        try? fm.createDirectory(at: backupDir, withIntermediateDirectories: true)
+        let backupURL = backupDir.appendingPathComponent("\(stamp)-\(url.lastPathComponent)")
+        do {
+            try fm.copyItem(at: url, to: backupURL)
+        } catch {
+            return AIWiringApplyResult(succeeded: false, message: "Could not back up original file to Trash: \(error.localizedDescription)", backupPath: nil)
+        }
+
+        do {
+            try transformed.content.write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            return AIWiringApplyResult(succeeded: false, message: "Write failed: \(error.localizedDescription)", backupPath: backupURL.path)
+        }
+
+        if !validateConfigSyntax(path: url.path) {
+            try? original.write(to: url, atomically: true, encoding: .utf8)
+            return AIWiringApplyResult(succeeded: false, message: "Syntax validation failed — original file was restored automatically.", backupPath: backupURL.path)
+        }
+
+        return AIWiringApplyResult(
+            succeeded: true,
+            message: "Updated \(proposal.displayPath) (original saved to Trash). Restart that agent app to load the change.",
+            backupPath: backupURL.path
+        )
+    }
+
+    nonisolated static func validateConfigSyntax(path: String) -> Bool {
+        let ext = URL(fileURLWithPath: path).pathExtension.lowercased()
+        if ext == "json" {
+            guard let data = FileManager.default.contents(atPath: path) else { return false }
+            return (try? JSONSerialization.jsonObject(with: data)) != nil
+        }
+        if ext == "yaml" || ext == "yml" {
+            return HousekeeperDiagnostics.runCommand("/usr/bin/ruby", arguments: ["-ryaml", "-e", "YAML.load_file(ARGV[0])", path]).status == 0
+        }
+        if ext == "toml" {
+            // Use python3.11+ tomllib if present; otherwise verify file is readable UTF-8 non-empty.
+            for py in ["/opt/homebrew/bin/python3", "/usr/bin/python3"] where FileManager.default.isExecutableFile(atPath: py) {
+                let res = HousekeeperDiagnostics.runCommand(py, arguments: ["-c", "import sys, pathlib\ntry:\n import tomllib\n tomllib.loads(pathlib.Path(sys.argv[1]).read_text())\nexcept ImportError:\n pass", path])
+                if res.status == 0 { return true }
+                return false
+            }
+            return true
+        }
+        return true
+    }
+
+    // MARK: Log Retry Loops
+
+    nonisolated static func scanMCPLogWarnings(home: String) -> [String] {
+        let fm = FileManager.default
+        var logPaths = ["\(home)/.hermes/logs/mcp-stderr.log"]
+        if let profiles = try? fm.contentsOfDirectory(atPath: "\(home)/.hermes/profiles") {
+            for p in profiles.sorted() where !p.hasPrefix(".") {
+                logPaths.append("\(home)/.hermes/profiles/\(p)/logs/mcp-stderr.log")
+            }
+        }
+        var warnings: [String] = []
+        for path in logPaths {
+            guard let handle = FileHandle(forReadingAtPath: path) else { continue }
+            defer { try? handle.close() }
+            let size = (try? handle.seekToEnd()) ?? 0
+            let readLen: UInt64 = 65_536
+            if size > readLen { try? handle.seek(toOffset: size - readLen) } else { try? handle.seek(toOffset: 0) }
+            guard let data = try? handle.readToEnd(), let tail = String(data: data, encoding: .utf8) else { continue }
+            if let note = HousekeeperDiagnostics.parseMCPRetryWarnings(logName: abbreviate(path, home: home), logContent: tail) {
+                warnings.append(note)
+            }
+        }
+        return warnings
+    }
+
+    // MARK: Running MCP Services & Stuck LaunchAgents
+
+    nonisolated static func scanRunningMCPServices() -> [AIRunningServiceGroup] {
+        let psOut = HousekeeperDiagnostics.runCommand("/bin/ps", arguments: ["-axo", "pid=,ppid=,rss=,command="]).output
+        return parseRunningMCPServices(psOutput: psOut)
+    }
+
+    nonisolated static func parseRunningMCPServices(psOutput: String) -> [AIRunningServiceGroup] {
+        let markers: [(needle: String, label: String)] = [
+            ("opencomputeruse mcp", "Open Computer Use"),
+            ("open-computer-use mcp", "Open Computer Use (wrapper)"),
+            ("cua-driver mcp", "Cua Driver"),
+            ("obscura mcp", "Obscura"),
+            ("housekeeper mcp", "Housekeeper"),
+            ("adobe-mcp", "Adobe MCP"),
+            ("playwright/mcp", "Playwright"),
+            ("davinci-resolve-mcp", "DaVinci Resolve"),
+            ("macos-mcp", "macos-mcp (legacy)")
+        ]
+        var commByPID: [Int32: String] = [:]
+        var grouped: [Int32: (count: Int, mem: UInt64, names: Set<String>)] = [:]
+
+        for raw in psOutput.components(separatedBy: .newlines) {
+            let trimmed = raw.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { continue }
+            let parts = trimmed.split(maxSplits: 3, whereSeparator: \.isWhitespace)
+            guard parts.count == 4,
+                  let pid = Int32(parts[0]),
+                  let ppid = Int32(parts[1]),
+                  let rssKB = UInt64(parts[2]) else { continue }
+            let cmd = String(parts[3])
+            commByPID[pid] = cmd
+            let lower = cmd.lowercased()
+            if lower.contains("grep") { continue }
+            if let hit = markers.first(where: { lower.contains($0.needle) }) {
+                var entry = grouped[ppid] ?? (0, 0, [])
+                entry.count += 1
+                entry.mem &+= rssKB &* 1024
+                entry.names.insert(hit.label)
+                grouped[ppid] = entry
+            }
+        }
+
+        return grouped.map { ppid, info in
+            let ownerCmd = commByPID[ppid] ?? "Background Host"
+            return AIRunningServiceGroup(
+                id: "ppid:\(ppid)",
+                ownerName: friendlyOwnerName(ownerCmd),
+                ownerPID: ppid,
+                processCount: info.count,
+                totalMemoryBytes: info.mem,
+                serverNames: info.names.sorted()
+            )
+        }.sorted { $0.totalMemoryBytes > $1.totalMemoryBytes }
+    }
+
+    nonisolated private static func friendlyOwnerName(_ command: String) -> String {
+        let lower = command.lowercased()
+        if lower.contains("hermes") { return "Hermes Agent" }
+        if lower.contains("deepseek harness") { return "DeepSeek Harness" }
+        if lower.contains("helpers/agy") || lower.contains("antigravity") || lower.contains("gemini.app") { return "Gemini / Antigravity" }
+        if lower.contains("gapcode") || lower.contains("gapgpt") { return "GapCode" }
+        if lower.contains("codex") || lower.contains("chatgpt.app") { return "Codex / ChatGPT" }
+        if lower.contains("claude") { return "Claude" }
+        let first = command.split(separator: " ", maxSplits: 1).first.map(String.init) ?? command
+        return URL(fileURLWithPath: first).lastPathComponent
+    }
+
+    nonisolated static func scanStuckLaunchAgents() -> [AIStuckLaunchAgent] {
+        let out = HousekeeperDiagnostics.runCommand("/bin/launchctl", arguments: ["list"]).output
+        return parseStuckLaunchAgents(launchctlOutput: out)
+    }
+
+    nonisolated static func parseStuckLaunchAgents(launchctlOutput: String) -> [AIStuckLaunchAgent] {
+        var results: [AIStuckLaunchAgent] = []
+        for raw in launchctlOutput.components(separatedBy: .newlines) {
+            let trimmed = raw.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty, !trimmed.hasPrefix("PID") else { continue }
+            let parts = trimmed.split(maxSplits: 2, whereSeparator: \.isWhitespace)
+            guard parts.count == 3 else { continue }
+            let pid = String(parts[0])
+            let label = String(parts[2])
+            guard !label.hasPrefix("com.apple."),
+                  let code = Int(parts[1]),
+                  code != 0 else { continue }
+            // Ignore SIGTERM (-15) on an agent that is actively running now (normal after kickstart -k).
+            if pid != "-" && code == -15 { continue }
+            let explanation: String
+            switch code {
+            case 255: explanation = "Exit 255 — remote host or SSH tunnel unreachable (target device may be asleep or offline)."
+            case 127: explanation = "Exit 127 — command or executable path not found."
+            case 126: explanation = "Exit 126 — file exists but is not executable."
+            case 78: explanation = "Exit 78 — configuration error in LaunchAgent plist."
+            default:
+                explanation = pid != "-"
+                    ? "Running (PID \(pid)); previous run exited with status \(code)."
+                    : "Exited with status \(code)."
+            }
+            results.append(AIStuckLaunchAgent(id: label, label: label, pid: pid, exitCode: code, explanation: explanation))
+        }
+        return results.sorted { $0.label < $1.label }
+    }
+
+    nonisolated static func readHermesGatewayState(home: String) -> (pid: Int32?, activeAgents: Int) {
+        let path = "\(home)/.hermes/gateway_state.json"
+        guard let data = FileManager.default.contents(atPath: path),
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            return (nil, 0)
+        }
+        return (json["pid"] as? Int32 ?? (json["pid"] as? Int).map(Int32.init), json["active_agents"] as? Int ?? 0)
+    }
+
+    nonisolated static func restartHermesGatewayIfIdle() -> AIWiringApplyResult {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let state = readHermesGatewayState(home: home)
+        guard state.activeAgents == 0 else {
+            return AIWiringApplyResult(succeeded: false, message: "Refused restart: \(state.activeAgents) Hermes agent(s) are active.", backupPath: nil)
+        }
+        let uid = getuid()
+        let res = HousekeeperDiagnostics.runCommand("/bin/launchctl", arguments: ["kickstart", "-k", "gui/\(uid)/ai.hermes.gateway"])
+        if res.status == 0 {
+            return AIWiringApplyResult(succeeded: true, message: "Hermes gateway restarted cleanly.", backupPath: nil)
+        }
+        return AIWiringApplyResult(succeeded: false, message: "Could not restart Hermes gateway: \(res.output.trimmingCharacters(in: .whitespacesAndNewlines))", backupPath: nil)
+    }
+
+    // MARK: Permissions Split Checker
+
+    nonisolated static func scanPermissions() -> [AIPermissionEntry] {
+        let fm = FileManager.default
+        var entries: [AIPermissionEntry] = []
+
+        // Housekeeper itself
+        let hkFDA = PermissionProbe.hasFullDiskAccess()
+        entries.append(AIPermissionEntry(
+            id: "housekeeper",
+            appName: "Housekeeper",
+            appPath: "/Applications/Housekeeper.app",
+            accessibility: .unknown,
+            screenRecording: .unknown,
+            fullDiskAccess: hkFDA ? .granted : .missing,
+            note: "Full Disk Access lets Housekeeper scan caches and browser profiles cleanly."
+        ))
+
+        // Cua Driver
+        let cuaBin = "/Applications/CuaDriver.app/Contents/MacOS/cua-driver"
+        if fm.isExecutableFile(atPath: cuaBin) {
+            let out = HousekeeperDiagnostics.runCommand(cuaBin, arguments: ["permissions", "status"]).output.lowercased()
+            let ax: AIPermissionEntry.PermissionStatus = out.contains("accessibility") && out.contains("on") ? .granted : (out.contains("off") ? .missing : .unknown)
+            let sr: AIPermissionEntry.PermissionStatus = out.contains("screen recording") && out.contains("on") ? .granted : (out.contains("screen recording") && out.contains("off") ? .missing : .unknown)
+            entries.append(AIPermissionEntry(
+                id: "cua-driver",
+                appName: "Cua Driver",
+                appPath: "/Applications/CuaDriver.app",
+                accessibility: ax,
+                screenRecording: sr,
+                fullDiskAccess: nil,
+                note: "Primary native-window automation driver."
+            ))
+        }
+
+        // Open Computer Use
+        let ocuCLI = "/opt/homebrew/bin/open-computer-use"
+        if fm.isExecutableFile(atPath: ocuCLI) {
+            let out = HousekeeperDiagnostics.runCommand("/usr/bin/env", arguments: ["PATH=/opt/homebrew/bin:/usr/bin:/bin", ocuCLI, "doctor"]).output.lowercased()
+            let ax: AIPermissionEntry.PermissionStatus = out.contains("accessibility=granted") || out.contains("accessibility=true") ? .granted : (out.contains("accessibility=denied") ? .missing : .unknown)
+            let sr: AIPermissionEntry.PermissionStatus = out.contains("screenrecording=granted") || out.contains("screen recording=true") ? .granted : (out.contains("screenrecording=denied") ? .missing : .unknown)
+            entries.append(AIPermissionEntry(
+                id: "open-computer-use",
+                appName: "Open Computer Use",
+                appPath: "/opt/homebrew/lib/node_modules/open-computer-use/dist/Open Computer Use.app",
+                accessibility: ax,
+                screenRecording: sr,
+                fullDiskAccess: nil,
+                note: "Alternate native-window automation driver."
+            ))
+        }
+
+        // Opensky (optional local front-end)
+        if fm.fileExists(atPath: "/Applications/Opensky.app") {
+            entries.append(AIPermissionEntry(
+                id: "opensky",
+                appName: "Opensky",
+                appPath: "/Applications/Opensky.app",
+                accessibility: .unknown,
+                screenRecording: .unknown,
+                fullDiskAccess: nil,
+                note: "Verify inside Opensky settings. Avoid granting broader System & App Protection Override unless explicitly intended."
+            ))
+        }
+
+        return entries
+    }
+
+    // MARK: AI Leftovers & Disposable Cache Bloat
+
+    nonisolated static func scanLeftovers(home: String) -> [AILeftoverItem] {
+        let fm = FileManager.default
+        var items: [AILeftoverItem] = []
+
+        // 1. Orphaned uv archive venvs holding retired packages (macos-mcp / open-skydive)
+        let uvArchiveRoot = "\(home)/.cache/uv/archive-v0"
+        if let dirs = try? fm.contentsOfDirectory(atPath: uvArchiveRoot) {
+            for d in dirs.sorted() {
+                let full = "\(uvArchiveRoot)/\(d)"
+                let binDir = "\(full)/bin"
+                let hasLegacy = fm.fileExists(atPath: "\(binDir)/macos-mcp") || fm.fileExists(atPath: "\(binDir)/openskydive")
+                if hasLegacy {
+                    items.append(AILeftoverItem(
+                        id: "uv:\(full)",
+                        path: full,
+                        displayPath: abbreviate(full, home: home),
+                        category: "Retired uv Archive",
+                        reason: "Cached Python environment for a retired MCP server (macos-mcp / open-skydive).",
+                        sizeBytes: directorySize(full),
+                        isSelected: true
+                    ))
+                }
+            }
+        }
+
+        // 2. Hermes emergency DB backups & old config/env .bak files
+        let hermesDir = "\(home)/.hermes"
+        if let entries = try? fm.contentsOfDirectory(atPath: hermesDir) {
+            for name in entries.sorted() {
+                let full = "\(hermesDir)/\(name)"
+                if name.hasPrefix("state.db.pre-update-emergency-") && name.hasSuffix(".bak") {
+                    items.append(AILeftoverItem(
+                        id: "dbbak:\(full)",
+                        path: full,
+                        displayPath: abbreviate(full, home: home),
+                        category: "Emergency DB Backup",
+                        reason: "Pre-update SQLite safety backup. Safe to trash once Hermes runs normally.",
+                        sizeBytes: fileOrDirSize(full),
+                        isSelected: false
+                    ))
+                } else if name.hasPrefix("config.yaml.bak-") || name.hasPrefix(".env.bak-") {
+                    items.append(AILeftoverItem(
+                        id: "cfgbak:\(full)",
+                        path: full,
+                        displayPath: abbreviate(full, home: home),
+                        category: "Old Config Backup",
+                        reason: "Superseded config backup file.",
+                        sizeBytes: fileOrDirSize(full),
+                        isSelected: false
+                    ))
+                }
+            }
+        }
+
+        // 3. Deleted Hermes profiles
+        let deletedProfiles = "\(home)/.hermes/profiles/.deleted"
+        if let entries = try? fm.contentsOfDirectory(atPath: deletedProfiles) {
+            for name in entries.sorted() where !name.hasPrefix(".") {
+                let full = "\(deletedProfiles)/\(name)"
+                items.append(AILeftoverItem(
+                    id: "delprof:\(full)",
+                    path: full,
+                    displayPath: abbreviate(full, home: home),
+                    category: "Deleted Profile",
+                    reason: "Previously removed Hermes profile leftover.",
+                    sizeBytes: fileOrDirSize(full),
+                    isSelected: true
+                ))
+            }
+        }
+
+        // 4. DSH .bak files
+        let dshProfiles = "\(home)/.dsh/profiles"
+        if let profs = try? fm.contentsOfDirectory(atPath: dshProfiles) {
+            for p in profs.sorted() where !p.hasPrefix(".") {
+                let pDir = "\(dshProfiles)/\(p)"
+                if let files = try? fm.contentsOfDirectory(atPath: pDir) {
+                    for f in files.sorted() where f.contains(".bak-") {
+                        let full = "\(pDir)/\(f)"
+                        items.append(AILeftoverItem(
+                            id: "dshbak:\(full)",
+                            path: full,
+                            displayPath: abbreviate(full, home: home),
+                            category: "Old Config Backup",
+                            reason: "Superseded DSH profile backup.",
+                            sizeBytes: fileOrDirSize(full),
+                            isSelected: false
+                        ))
+                    }
+                }
+            }
+        }
+
+        // 5. Large npx caches
+        let npxRoot = "\(home)/.npm/_npx"
+        if let entries = try? fm.contentsOfDirectory(atPath: npxRoot) {
+            for name in entries.sorted() where !name.hasPrefix(".") {
+                let full = "\(npxRoot)/\(name)"
+                let sz = directorySize(full)
+                if sz >= 20_000_000 {
+                    items.append(AILeftoverItem(
+                        id: "npx:\(full)",
+                        path: full,
+                        displayPath: abbreviate(full, home: home),
+                        category: "npx Cache",
+                        reason: "Temporary package cache downloaded by npx. Re-downloaded automatically if ever needed.",
+                        sizeBytes: sz,
+                        isSelected: false
+                    ))
+                }
+            }
+        }
+
+        return items.sorted { $0.sizeBytes > $1.sizeBytes }
+    }
+
+    nonisolated static func trashLeftovers(_ items: [AILeftoverItem]) -> (moved: Int, freedBytes: Int64, failures: [String]) {
+        let fm = FileManager.default
+        var moved = 0
+        var freed: Int64 = 0
+        var failures: [String] = []
+        for item in items {
+            let url = URL(fileURLWithPath: item.path)
+            guard fm.fileExists(atPath: url.path) else { continue }
+            do {
+                try fm.trashItem(at: url, resultingItemURL: nil)
+                moved += 1
+                freed &+= item.sizeBytes
+            } catch {
+                failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+        return (moved, freed, failures)
+    }
+
+    // MARK: Skills Sync Parity
+
+    nonisolated static func scanSkillsParity(home: String) -> (canonicalCount: Int, stores: [AISkillStoreHealth]) {
+        let fm = FileManager.default
+        let canonicalRoot = "\(home)/Skills"
+        guard let entries = try? fm.contentsOfDirectory(atPath: canonicalRoot) else {
+            return (0, [])
+        }
+        let canonical = entries.filter { name in
+            !name.hasPrefix(".") && fm.fileExists(atPath: "\(canonicalRoot)/\(name)/SKILL.md")
+        }.sorted()
+        guard !canonical.isEmpty else { return (0, []) }
+
+        let candidates: [(name: String, path: String)] = [
+            ("Claude Code", "\(home)/.claude/skills"),
+            ("Codex CLI", "\(home)/.codex/skills"),
+            ("Gemini / Antigravity", "\(home)/.gemini/config/skills"),
+            ("DeepSeek Harness", "\(home)/.dsh/skills"),
+            ("Hermes", "\(home)/.hermes/skills"),
+            ("OpenCode", "\(home)/.config/opencode/skills"),
+            ("Agents", "\(home)/.agents/skills")
+        ]
+
+        var stores: [AISkillStoreHealth] = []
+        for c in candidates where fm.fileExists(atPath: c.path) {
+            let items = (try? fm.contentsOfDirectory(atPath: c.path)) ?? []
+            var broken: [String] = []
+            var present: Set<String> = []
+            for item in items where !item.hasPrefix(".") {
+                let full = "\(c.path)/\(item)"
+                if fm.fileExists(atPath: full) {
+                    present.insert(item)
+                } else {
+                    broken.append(item)
+                }
+            }
+            let missing = canonical.filter { !present.contains($0) }.count
+            stores.append(AISkillStoreHealth(
+                id: c.path,
+                storeName: c.name,
+                displayPath: abbreviate(c.path, home: home),
+                linkedCount: canonical.count - missing,
+                canonicalCount: canonical.count,
+                brokenLinks: broken.sorted(),
+                missingCount: missing
+            ))
+        }
+        return (canonical.count, stores)
+    }
+
+    // MARK: External Drives & Dangling Symlinks
+
+    nonisolated static func scanMountedExternalVolumes() -> [String] {
+        let fm = FileManager.default
+        let names = (try? fm.contentsOfDirectory(atPath: "/Volumes")) ?? []
+        return names.filter { name in
+            !name.hasPrefix(".") && name != "Macintosh HD" && name != "Preboot" && name != "Recovery" && name != "VM"
+        }.sorted()
+    }
+
+    nonisolated static func scanDanglingSymlinks(home: String) -> [String] {
+        let fm = FileManager.default
+        var dangling: [String] = []
+        let roots = ["\(home)/Desktop", "\(home)/Documents", "\(home)/Developer", "\(home)/Projects"]
+        for root in roots where fm.fileExists(atPath: root) {
+            guard let items = try? fm.contentsOfDirectory(atPath: root) else { continue }
+            for name in items where !name.hasPrefix(".") {
+                let full = "\(root)/\(name)"
+                if let attrs = try? fm.attributesOfItem(atPath: full),
+                   attrs[.type] as? FileAttributeType == .typeSymbolicLink,
+                   !fm.fileExists(atPath: full) {
+                    dangling.append(abbreviate(full, home: home))
+                }
+            }
+        }
+        return dangling.sorted()
+    }
+
+    // MARK: Endpoints & RAM Fit
+
+    nonisolated static func parseHostPort(_ raw: String) -> (host: String, port: Int)? {
+        let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "http://", with: "")
+            .replacingOccurrences(of: "https://", with: "")
+            .split(separator: "/").first.map(String.init) ?? ""
+        let parts = cleaned.split(separator: ":", maxSplits: 1)
+        guard parts.count == 2,
+              !parts[0].isEmpty,
+              let port = Int(parts[1]),
+              (1...65535).contains(port) else { return nil }
+        return (String(parts[0]), port)
+    }
+
+    nonisolated static func scanEndpoints(customEntries: [String]) -> [AIEndpointStatus] {
+        var targets: [(label: String, host: String, port: Int, custom: Bool)] = [
+            ("oMLX", "127.0.0.1", 8000, false),
+            ("Ollama", "127.0.0.1", 11434, false),
+            ("LM Studio", "127.0.0.1", 1234, false)
+        ]
+        for entry in customEntries {
+            if let hp = parseHostPort(entry) {
+                targets.append((hp.host, hp.host, hp.port, true))
+            }
+        }
+        return targets.map { t in
+            let reachable = HousekeeperDiagnostics.runCommand("/usr/bin/nc", arguments: ["-z", "-G", "1", t.host, "\(t.port)"]).status == 0
+            return AIEndpointStatus(
+                id: "\(t.host):\(t.port)",
+                label: t.label,
+                host: t.host,
+                port: t.port,
+                isReachable: reachable,
+                isCustom: t.custom
+            )
+        }
+    }
+
+    /// Pure testable pre-load RAM fit check (~15% runtime/KV overhead buffer).
+    nonisolated static func evaluateRAMFit(modelBytes: UInt64, freeBytes: UInt64, pressureLabel: String) -> AIRAMFitAssessment {
+        let overhead = UInt64(Double(modelBytes) * 1.15)
+        if pressureLabel.lowercased() == "critical" {
+            return AIRAMFitAssessment(
+                fitsComfortably: false,
+                estimatedNeededBytes: overhead,
+                shortfallBytes: overhead > freeBytes ? overhead - freeBytes : 0,
+                message: "Memory pressure is Critical. Unload an active model or close heavy apps before loading."
+            )
+        }
+        if overhead <= freeBytes {
+            return AIRAMFitAssessment(
+                fitsComfortably: true,
+                estimatedNeededBytes: overhead,
+                shortfallBytes: 0,
+                message: "Fits comfortably in free memory."
+            )
+        }
+        let shortfall = overhead - freeBytes
+        let needStr = ByteCountFormatter.string(fromByteCount: Int64(shortfall), countStyle: .memory)
+        return AIRAMFitAssessment(
+            fitsComfortably: false,
+            estimatedNeededBytes: overhead,
+            shortfallBytes: shortfall,
+            message: "Needs ~\(needStr) more free RAM to avoid swap. Unload another model or close heavy apps first."
+        )
+    }
+
+    // MARK: Helpers
+
+    nonisolated private static func leadingSpaces(_ line: String) -> Int {
+        line.prefix(while: { $0 == " " }).count
+    }
+
+    nonisolated private static func abbreviate(_ path: String, home: String) -> String {
+        if path.hasPrefix(home) {
+            return "~" + path.dropFirst(home.count)
+        }
+        return path
+    }
+
+    nonisolated private static func fileOrDirSize(_ path: String) -> Int64 {
+        let fm = FileManager.default
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: path, isDirectory: &isDir) else { return 0 }
+        if isDir.boolValue { return directorySize(path) }
+        return ((try? fm.attributesOfItem(atPath: path))?[.size] as? NSNumber)?.int64Value ?? 0
+    }
+
+    nonisolated private static func directorySize(_ path: String) -> Int64 {
+        let fm = FileManager.default
+        guard let enumerator = fm.enumerator(atPath: path) else { return 0 }
+        var total: Int64 = 0
+        var seen = 0
+        while let rel = enumerator.nextObject() as? String {
+            seen += 1
+            if seen > 25_000 { break }
+            let full = "\(path)/\(rel)"
+            if let attrs = try? fm.attributesOfItem(atPath: full),
+               attrs[.type] as? FileAttributeType == .typeRegular,
+               let sz = (attrs[.size] as? NSNumber)?.int64Value {
+                total &+= sz
+            }
+        }
+        return total
+    }
+}

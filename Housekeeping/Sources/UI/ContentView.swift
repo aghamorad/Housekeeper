@@ -52,6 +52,7 @@ struct ContentView: View {
             case .mediaDock: mediaDockBody
             case .bookbind: BookbindView(engine: appState.bookbind)
             case .localModels: ModelsView(model: appState.localModels)
+            case .aiWorkstation: AIWorkstationView()
             case .selfUpdate: SelfUpdateView()
             case .clean: CleanerView(model: appState.cleaner)
             case .fanControl: FanControlView()
@@ -270,6 +271,7 @@ struct ContentView: View {
         case .quarantine: return "Quarantine"
         case .protectionList: return "Protected Items"
         case .localModels: return "AI Advisor & Models"
+        case .aiWorkstation: return "AI Workstation"
         case .fanControl: return "Cooling & Fans"
         case .uninstaller: return "Uninstall Apps"
         case .appRepair: return "Open a Downloaded App"
@@ -299,6 +301,7 @@ struct ContentView: View {
         case .quarantine: return "Recoverable holding folder (30-day safety net)"
         case .protectionList: return "Folders & apps kept untouched"
         case .localModels: return "Best LLMs, image tools, agents, and RAM for this Mac"
+        case .aiWorkstation: return "Agent MCP wiring, background helpers, macOS permissions, leftovers & skill sync"
         case .fanControl: return "Live thermal sensors and cooling"
         case .uninstaller: return "Remove apps along with leftover files"
         case .appRepair: return "Clear a download flag, nothing else"
@@ -357,6 +360,9 @@ struct ContentView: View {
             },
             QuickJumpDestination(id: "battery", title: "Battery Health", subtitle: "Cycles, wear, and sleep inhibitors", icon: "battery.100.bolt", keywords: "power charger cycles") {
                 appState.showBatteryHealth = true
+            },
+            QuickJumpDestination(id: "ai-workstation", title: "AI Workstation", subtitle: "MCP wiring, services, permissions, leftovers & skill sync", icon: "cable.connector", keywords: "mcp wiring macos-mcp permissions skills leftovers hermes dsh codex claude") {
+                appState.showAIWorkstation = true
             },
             QuickJumpDestination(id: "drive-health", title: "Drive Health & SSD Wear", subtitle: "SSD wear, temperature & USB link errors", icon: "externaldrive.badge.checkmark", keywords: "ssd smart health sandisk usb temperature wear") {
                 appState.showDriveHealth = true
@@ -1351,6 +1357,7 @@ private struct JobBar: View {
         case .routes: return "test-routes"
         case .phone: return "spoof-location"
         case .localModels: return "local-models"
+        case .aiWorkstation: return "ai-workstation"
         case .appRepair: return "repair-damaged-app"
         case .batteryHealth: return "battery-health"
         case .driveHealth: return "drive-health"
@@ -1421,6 +1428,15 @@ private struct JobBar: View {
                 zone: .reading,
                 help: "Everything installed for local inference — Ollama, LM Studio, the housekeeper's own weights, a running MLX server, the Hugging Face cache — with what each one weighs and which are holding memory now. Load and unload per model; nothing is downloaded, and a model that does not fit in the memory that is free is not offered.",
                 action: { appState.showLocalModels = true }
+            ),
+
+            Job(
+                id: "ai-workstation",
+                title: "AI Workstation",
+                systemImage: "cable.connector",
+                zone: .reading,
+                help: "Check AI agent MCP wiring, running background helpers, macOS permission splits, disposable cache leftovers, and universal skill symlink parity — with preview-before-fix and Trash-only cleanup.",
+                action: { appState.showAIWorkstation = true }
             ),
 
             Job(

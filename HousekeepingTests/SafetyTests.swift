@@ -140,6 +140,99 @@ struct SafetyTests {
         try expect(retryNote?.contains("1 macos-mcp") == true && retryNote?.contains("1 Accessibility") == true,
                    "MCP log parser must count macos-mcp starts and Accessibility popup warnings.")
 
+        // AI Workstation Auditor & Safe Preview-Apply regression tests (public, privacy-clean)
+        let yamlSample = """
+        mcp_servers:
+          macos-mcp:
+            command: /opt/homebrew/bin/uvx
+            args:
+              - macos-mcp
+          open-computer-use:
+            command: /opt/homebrew/bin/open-computer-use
+            args:
+              - mcp
+        """
+        let yamlFindings = AIWorkstationAuditor.analyzeConfigContent(
+            filePath: "/tmp/config.yaml",
+            displayPath: "~/.hermes/profiles/sample/config.yaml",
+            content: yamlSample,
+            nativeOCUAvailable: true
+        )
+        try expect(yamlFindings.contains(where: { $0.fixProposal?.kind == .removeMacOSMCP }),
+                   "AIWorkstationAuditor must propose safe removal of macos-mcp.")
+        try expect(yamlFindings.contains(where: { $0.fixProposal?.kind == .useDirectOpenComputerUse }),
+                   "AIWorkstationAuditor must propose direct OpenComputerUse binary.")
+        let patchedYAML = AIWorkstationAuditor.applyTransform(kind: .removeMacOSMCP, content: yamlSample)?.content ?? ""
+        try expect(!patchedYAML.contains("macos-mcp") && patchedYAML.contains("open-computer-use"),
+                   "Removing macos-mcp must leave sibling MCP servers intact.")
+
+        let tomlSample = """
+        [mcp_servers.cua-driver]
+        command = "/Applications/CuaDriver.app/Contents/MacOS/cua-driver"
+        args = ["mcp"]
+
+        [mcp_servers.open-skydive]
+        command = "/tmp/openskydive"
+        args = ["mcp"]
+        """
+        let fixedFlag = AIWorkstationAuditor.applyTransform(kind: .addLegacyMCPFlag, content: tomlSample)?.content ?? ""
+        try expect(fixedFlag.contains("[\"--legacy-mcp\"]") == false && fixedFlag.contains("[\"mcp\", \"--legacy-mcp\"]"),
+                   "addLegacyMCPFlag must append --legacy-mcp to cua-driver args.")
+        let removedSkydive = AIWorkstationAuditor.applyTransform(kind: .removeOpenSkydive, content: tomlSample)?.content ?? ""
+        try expect(!removedSkydive.contains("open-skydive") && removedSkydive.contains("cua-driver"),
+                   "removeOpenSkydive must drop only the retired section.")
+
+        let dshSample = """
+        - insert:
+            - id: mcp-open-skydive
+              name: '@example/mcp'
+              config:
+                command: "/tmp/openskydive"
+            - id: mcp-obscura
+              name: '@example/mcp'
+        """
+        let removedDSH = AIWorkstationAuditor.applyTransform(kind: .removeOpenSkydive, content: dshSample)?.content ?? ""
+        try expect(!removedDSH.contains("open-skydive") && removedDSH.contains("mcp-obscura"),
+                   "removeOpenSkydive must cleanly drop the YAML list entry only.")
+
+        let psGroups = AIWorkstationAuditor.parseRunningMCPServices(psOutput: """
+          200 100 102400 /Applications/Hermes.app/Contents/MacOS/Hermes
+          201 200  20480 /opt/homebrew/bin/OpenComputerUse mcp
+          202 200  10240 /opt/homebrew/bin/obscura mcp --allow-private-network
+        """)
+        try expect(psGroups.count == 1 && psGroups[0].ownerName == "Hermes Agent" && psGroups[0].processCount == 2,
+                   "Service parser must group MCP children under their owning host app.")
+
+        let stuck = AIWorkstationAuditor.parseStuckLaunchAgents(launchctlOutput: """
+        PID\tStatus\tLabel
+        -\t255\tcom.example.remote-tunnel
+        -\t1\tcom.apple.ignore-me
+        27915\t-15\tcom.example.restarted-ok
+        -\t127\tcom.example.missing-bin
+        """)
+        try expect(stuck.count == 2 && stuck.first(where: { $0.label == "com.example.remote-tunnel" })?.explanation.contains("255") == true,
+                   "LaunchAgent parser must ignore com.apple.* and restarted-SIGTERM agents, and explain non-zero exit codes.")
+
+        try expect(AIWorkstationAuditor.parseHostPort("http://127.0.0.1:8080/v1")?.port == 8080,
+                   "Host:port parser must normalize URLs.")
+        try expect(AIWorkstationAuditor.parseHostPort("bad-input") == nil,
+                   "Host:port parser must reject invalid input.")
+        try expect(AIWorkstationAuditor.evaluateRAMFit(modelBytes: 10_000_000_000, freeBytes: 20_000_000_000, pressureLabel: "Normal").fitsComfortably,
+                   "RAM fit helper must report comfortable fit when free RAM exceeds overhead.")
+        try expect(!AIWorkstationAuditor.evaluateRAMFit(modelBytes: 20_000_000_000, freeBytes: 10_000_000_000, pressureLabel: "Normal").fitsComfortably,
+                   "RAM fit helper must warn when free RAM is below weight + overhead.")
+        try expect(!AIWorkstationAuditor.evaluateRAMFit(modelBytes: 1_000_000_000, freeBytes: 20_000_000_000, pressureLabel: "Critical").fitsComfortably,
+                   "RAM fit helper must warn under Critical memory pressure.")
+
+        // Privacy cleanliness check on new public AI Workstation source files
+        let repoRoot = playbooksURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        for rel in ["Housekeeping/Sources/AIWorkstation/AIWorkstationAuditor.swift", "Housekeeping/Sources/UI/AIWorkstationView.swift"] {
+            let src = try String(contentsOf: repoRoot.appendingPathComponent(rel), encoding: .utf8).lowercased()
+            for marker in ["192.168.", "@icloud.com", "@gmail.com", "/volumes/", "sandisk-mo", "sonmac", "c3po", "aghamorad"] + additionalPrivateMarkers {
+                try expect(!src.contains(marker), "Public AI Workstation source \(rel) must not contain private marker '\(marker)'.")
+            }
+        }
+
 
         let policy = CleanupSafetyPolicy(homeDirectory: home, quarantineRoot: quarantine)
 

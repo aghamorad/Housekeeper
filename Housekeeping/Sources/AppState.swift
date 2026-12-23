@@ -62,7 +62,7 @@ final class AppState: ObservableObject {
         case cleanupConfirmation, guidedCleanup, cleanupPreview, quarantine
         case protectionList, diskBrowser, reconcile, updateList, setupCheck
         case housekeeper, routes, phone, mediaDock, bookbind, selfUpdate
-        case clean, localModels, fanControl, uninstaller, appRepair, batteryHealth, driveHealth, vpnTunnels, dnsSwitcher, speedTest, cloudflareVPN, backgroundActivity, bookkeeping
+        case clean, localModels, aiWorkstation, fanControl, uninstaller, appRepair, batteryHealth, driveHealth, vpnTunnels, dnsSwitcher, speedTest, cloudflareVPN, backgroundActivity, bookkeeping
 
         var id: String { rawValue }
 
@@ -70,7 +70,7 @@ final class AppState: ObservableObject {
             switch self {
             case .clean, .diskBrowser, .reconcile, .updateList, .setupCheck, .routes,
                  .phone, .mediaDock, .bookbind, .quarantine, .protectionList,
-                 .localModels, .fanControl, .uninstaller, .appRepair, .batteryHealth, .driveHealth, .vpnTunnels, .dnsSwitcher, .speedTest, .cloudflareVPN, .backgroundActivity, .bookkeeping: return true
+                 .localModels, .aiWorkstation, .fanControl, .uninstaller, .appRepair, .batteryHealth, .driveHealth, .vpnTunnels, .dnsSwitcher, .speedTest, .cloudflareVPN, .backgroundActivity, .bookkeeping: return true
             default: return false
             }
         }
@@ -228,6 +228,10 @@ final class AppState: ObservableObject {
     var showLocalModels: Bool {
         get { screen == .localModels }
         set { show(.localModels, newValue) }
+    }
+    var showAIWorkstation: Bool {
+        get { screen == .aiWorkstation }
+        set { show(.aiWorkstation, newValue) }
     }
     var showFanControl: Bool {
         get { screen == .fanControl }
