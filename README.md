@@ -4,7 +4,7 @@
   <img src="docs/images/housekeeper-banner.jpg" width="860" alt="Housekeeper. It started as a disk cleaner. A red pixel-art octopus in a rubbish bin holding a floppy disk. Free and open source for macOS." />
 </p>
 
-[**Download Housekeeper for macOS**](https://github.com/aghamorad/Housekeeper/releases/latest) · [All releases](https://github.com/aghamorad/Housekeeper/releases) · [What's changed](CHANGELOG.md)
+[**Download Housekeeper for macOS**](https://github.com/aghamorad/Housekeeper/releases/latest) · [All releases](https://github.com/aghamorad/Housekeeper/releases) · [What's changed](CHANGELOG.md) · [MIT licence](LICENSE)
 
 It started as a disk cleaner.
 
@@ -89,3 +89,7 @@ The application rules are in [Housekeeping/Resources/Rules](Housekeeping/Resourc
 Older technical explanations of the original scanner, protection rules, setup check and folder comparison are preserved in the [previous README](https://github.com/aghamorad/Housekeeper/blob/92ac4ef57734e1607a4751205f4501acf67b485d/README.md); refer to the current source and changelog for behavior that has since changed.
 
 If you come across something that doesn't work, [open an issue](https://github.com/aghamorad/Housekeeper/issues). A description of what you were doing, which version of the app you're using and what happened is considerably more useful than a screenshot of the octopus, lovely though he is.
+
+## Licence
+
+Housekeeper's original code and documentation are available under the [MIT License](LICENSE). You are free to use and adapt the code, including commercially, while retaining its copyright and licence notice. The mascot and project identity are separate, and bundled third-party components keep their own terms. See [Licensing and third-party components](LICENSING.md) for details.
