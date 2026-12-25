@@ -650,6 +650,9 @@ enum AIWorkstationAuditor {
             }
             guard stillReviewed() != nil else { return stale }
             try fm.createDirectory(at: backupDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            guard try fm.attributesOfItem(atPath: backupDir.path)[.type] as? FileAttributeType == .typeDirectory else {
+                return AIWiringApplyResult(succeeded: false, message: "The backup folder is linked or unavailable. No change was made.", backupPath: nil)
+            }
             try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: backupDir.path)
             try bytes.write(to: backup, options: .withoutOverwriting)
             try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)

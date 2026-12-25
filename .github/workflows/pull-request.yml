@@ -21,6 +21,9 @@ jobs:
       - name: Run safety and read-only assistant tests
         run: |
           bash script/test_safety.sh
+          bash script/test_local_runtime_privacy.sh
+          bash script/test_wiring_consent.sh
+          python3 script/test_export_literals.py
           python3 script/audit_ui_controls.py
       - name: Run background / MCP tests
         run: python3 script/test_background_mcp.py
