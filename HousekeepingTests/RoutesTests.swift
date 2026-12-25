@@ -21,7 +21,10 @@ enum PrivilegedHelper {
 final class VPNTunnelEngine: @unchecked Sendable {
     struct Report { let summary = "stubbed" }
     static let shared = VPNTunnelEngine()
-    func forceRestoreInternet() async -> Report { Report() }
+    private let lock = NSLock()
+    private var calls = 0
+    var resetCount: Int { lock.withLock { calls } }
+    func forceRestoreInternet() async -> Report { lock.withLock { calls += 1 }; return Report() }
 }
 
 @main
@@ -628,7 +631,7 @@ struct HousekeeperRoutesTestRunner {
             let loc = VPNLocation(id: "de-fra.prod.surfshark.com", city: "Frankfurt", node: "de-fra.prod.surfshark.com", country: "Germany", countryCode: "DE", continent: "Europe", isPremium: false)
             let prov = HKToggleCatalogProvider(locations: [loc])
             let model = await MainActor.run {
-                RoutesModel(defaults: defaults, providerOverrides: [.surfshark: prov], skipSystemVPNProbe: true)
+                RoutesModel(defaults: defaults, providerOverrides: [.surfshark: prov, .windscribe: prov, .expressvpn: prov], skipSystemVPNProbe: true)
             }
             await MainActor.run { model.uiMode = .advanced }
             await model.refreshAll()
@@ -648,7 +651,7 @@ struct HousekeeperRoutesTestRunner {
             // Relaunch fresh RoutesModel on same defaults with restored catalog -> selection restored
             prov.failCatalog = false
             let relaunched = await MainActor.run {
-                RoutesModel(defaults: defaults, providerOverrides: [.surfshark: prov], skipSystemVPNProbe: true)
+                RoutesModel(defaults: defaults, providerOverrides: [.surfshark: prov, .windscribe: prov, .expressvpn: prov], skipSystemVPNProbe: true)
             }
             await MainActor.run { relaunched.uiMode = .advanced }
             await relaunched.refreshAll()
@@ -765,6 +768,133 @@ struct HousekeeperRoutesTestRunner {
                        "Stopping baseline must not re-fire sweep onFinish (\(afterStopFinish)) or clobber stopReason (\(String(describing: afterStopReason)))")
         }
 
+        await run("Portfolio 7: Cancel waits for a late vendor connect before disconnecting") {
+            let p = LateConnectProvider()
+            let model = await MainActor.run { RouteEngine() }; let loc = VPNLocation(id:"A", city:"A", node:"A", country:"Canada", countryCode:"CA", continent:"", isPremium:false)
+            await MainActor.run {
+                _ = model.start(provider:p, targets:[RouteTarget(provider:.windscribe,location:loc,identifier:"A",proto:"tcp",port:443)],options:RouteOptions(),probeHost:"",probeURL:"")
+            }
+            await p.gate.untilEntered()
+            await MainActor.run { model.stop() }
+            // Let teardown acquire an actor turn while the connect remains suspended.
+            try await Task.sleep(nanoseconds: 80_000_000)
+            let stoppedEarly = await MainActor.run { !model.isStopping }
+            await p.gate.release(); await model.waitForIdle()
+            let state = await p.tunnelState()
+            try expect(!stoppedEarly && state == .disconnected, "Stopped before connect settled: \(stoppedEarly); final state=\(state)")
+        }
+
+        await run("Portfolio 8: Unconfirmed teardown is a failure, never a system-wide reset") {
+            let p = LateConnectProvider(); p.sticky = true
+            let model = await MainActor.run { RouteEngine() }; let loc = VPNLocation(id:"A",city:"A",node:"A",country:"Canada",countryCode:"CA",continent:"",isPremium:false)
+            await MainActor.run {
+                model.disconnectTimeout = 0.5
+                _ = model.start(provider:p, targets:[RouteTarget(provider:.windscribe,location:loc,identifier:"A",proto:"tcp",port:443)],options:RouteOptions(),probeHost:"",probeURL:"")
+            }
+            await p.gate.untilEntered()
+            await MainActor.run { model.stop() }; await p.gate.release(); await model.waitForIdle()
+            let why = await MainActor.run { model.stopReason }
+            let resets = VPNTunnelEngine.shared.resetCount
+            guard case .disconnectFailed = why, resets == 0 else {
+                throw TestFailure("Unverified stop reason=\(String(describing: why)), global resets=\(resets)")
+            }
+        }
+
+        await run("Portfolio 6: Signed CLI presence alone cannot verify any protocol or port") {
+            let options = await WindscribeProvider.discoverProtocols(available: true,
+                help: "Protocol tcp, newproto\nProtocol options are not available") { name in
+                switch name {
+                case "tcp": return "80, 443, 8443"
+                case "newproto": return "5544"
+                case "udp": return "invalid protocol, error 404"
+                default: return nil
+                }
+            }
+            let enabled = options.filter { $0.availability.isTestable }
+            try expect(Set(enabled.map(\.id)) == ["tcp","newproto"] && enabled.first(where:{ $0.id == "newproto" })?.ports == [5544] &&
+                options.first(where:{ $0.id == "udp" })?.availability == .unavailable &&
+                !options.contains(where:{ $0.id == "options" }), "Scheduled protocols: \(enabled.map(\.id))")
+        }
+
+        await run("Portfolio 1: Cities and cache enrichment must not cross country boundaries") {
+            let cache = VPNLocation(id: "US|Shared|Echo", city: "Shared", node: "Echo", country: "United States", countryCode: "US", continent: "NA", isPremium: false)
+            let locations = WindscribeProvider.parseLocationsFromCLIText("North Isles - Shared - Echo (Pro)\nSouth Isles - Shared - Echo", enrichment: [cache])
+            let keys = Set(locations.map(RouteSelectionPolicy.cityKey))
+            let meta = WindscribeProvider.buildMetadata(for: locations, source: .installedApp)
+            let plan = RoutePlanBuilder.build(provider: .windscribe, managesSystemTunnel: true, locations: locations,
+                protocols: [ProtocolOption(id: "tcp", title: "TCP", note: "", ports: [443], transport: .tcp, availability: .liveTunnel)],
+                selectedKeys: keys, perDatacenter: false, selectedProtocols: ["tcp"], selectedPorts: [443])
+            try expect(locations.count == 2 && locations.allSatisfy { $0.countryCode.isEmpty && $0.continent.isEmpty }
+                       && locations.first(where: { $0.country == "North Isles" })?.isPremium == true
+                       && keys.count == 2 && meta.cityCount == 2 && plan.targets.isEmpty,
+                       "CLI records=\(locations.map(\.id)); city keys=\(keys), plan=\(plan.targets.count), city count=\(meta.cityCount)")
+        }
+
+        await run("Portfolio 5: Unique city labels must not prove ambiguous vendor commands are routable") {
+            let places = ["US", "GB"].map { code in
+                VPNLocation(id: "\(code)|Shared|Echo", city: "Shared", node: "Echo", country: code,
+                    countryCode: code, continent:"", isPremium: false)
+            }
+            for dc in [true,false] {
+                // Even selecting just ONE of the ambiguous entries cannot disambiguate the CLI call.
+                let key = dc ? places[0].id : RouteSelectionPolicy.cityKey(places[0])
+                let plan = RoutePlanBuilder.build(provider:.windscribe, managesSystemTunnel:true, locations: places,
+                    protocols: [ProtocolOption(id:"tcp", title:"TCP", note:"", ports:[443], transport:.tcp, availability:.liveTunnel)],
+                    selectedKeys:[key], perDatacenter:dc, selectedProtocols:["tcp"], selectedPorts:[443])
+                try expect(plan.targets.isEmpty, "Do not run ambiguous CLI command \(plan.targets.map(\.identifier))")
+            }
+        }
+
+        await run("Portfolio 2: Complete catalog outage must not replace protocol and port choices at relaunch") {
+            let suite = "portfolio.fixture.\(UUID())"; let defaults = UserDefaults(suiteName: suite)!
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let sample = VPNLocation(id: "A", city: "Example", node: "A", country: "Canada", countryCode: "CA", continent: "NA", isPremium: false)
+            let p = HKToggleCatalogProvider(locations: [sample]); p.customOptions = [
+                ProtocolOption(id: "first", title: "First", note: "", ports: [443], transport: .tcp, availability: .directReachable),
+                ProtocolOption(id: "second", title: "Second", note: "", ports: [8443], transport: .tcp, availability: .directReachable)]
+            let overrides: [ProviderKind:any VPNProvider] = [.surfshark:p, .windscribe:p, .expressvpn:p]
+            let model = await MainActor.run { RoutesModel(defaults: defaults, providerOverrides: overrides, skipSystemVPNProbe: true) }
+            await MainActor.run { model.uiMode = .advanced }
+            await model.refreshAll()
+            await MainActor.run { model.selectedKeys = ["A"]; model.selectedProtocols = ["second"]; model.selectedPorts = [8443] }
+            p.failCatalog = true; await model.refreshAll(); p.failCatalog = false
+            let reopened = await MainActor.run { RoutesModel(defaults: defaults, providerOverrides: overrides, skipSystemVPNProbe: true) }
+            await MainActor.run { reopened.uiMode = .advanced }
+            await reopened.refreshAll()
+            let (protos,ports) = await MainActor.run { (reopened.selectedProtocols,reopened.selectedPorts) }
+            try expect(protos == ["second"] && ports == [8443], "Recovered \(protos) and \(ports), expected second:8443.")
+        }
+
+        await run("Portfolio 3: Immediate stop before first task turn must never consult provider or change idle phase") {
+            let p = HKToggleCatalogProvider(locations: []); p.managed = true
+            let model = await MainActor.run { RouteEngine() }
+            let loc = VPNLocation(id: "A", city: "A", node: "A", country: "Canada", countryCode: "CA", continent: "NA", isPremium: false)
+            await MainActor.run {
+                _ = model.start(provider: p, targets: [RouteTarget(provider: .windscribe, location: loc, identifier:"A", proto:"tcp", port:443)], options: RouteOptions(), probeHost:"", probeURL:"")
+                model.stop()
+            }
+            // Drain the cancelled task already queued behind the original MainActor turn.
+            await Task { @MainActor in await Task.yield() }.value
+            let (idle, cancelled) = await MainActor.run { (model.phase == .idle && !model.isRunning, model.accounting.canceled) }
+            try expect(idle && cancelled == 1 && p.pollCount == 0, "idle=\(idle), cancelled=\(cancelled), provider polls=\(p.pollCount)")
+        }
+
+        await run("Portfolio 4: Overlapping refreshes publish only the newest provider status") {
+            let suite = "portfolio.fixture.\(UUID())"; let defaults = UserDefaults(suiteName:suite)!
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let old = HKToggleCatalogProvider(locations: []), new = HKToggleCatalogProvider(locations: [])
+            old.probeDetail = "stale"; new.probeDetail = "fresh"
+            let gate = StatusGate(); old.probeGate = gate
+            let model = await MainActor.run { RoutesModel(defaults: defaults,
+                providerOverrides: [.surfshark:old,.windscribe:old,.expressvpn:old], skipSystemVPNProbe:true) }
+            let pending = Task { await model.refreshAll() }
+            await gate.untilEntered()
+            await MainActor.run { model.providerOverrides = [.surfshark:new,.windscribe:new,.expressvpn:new] }
+            await model.refreshAll(); await gate.release(); await pending.value
+            let pair = await MainActor.run { (model.status.detail,model.providerStatuses[.surfshark]?.detail) }
+            try expect(pair.0 == "fresh" && pair.1 == "fresh", "Selected status=\(pair.0), provider status=\(pair.1 ?? "missing")")
+        }
+
         print("===============================================================")
         print("Passed: \(passed), Failed: \(failed)")
         if failed > 0 { exit(1) }
@@ -781,6 +911,8 @@ struct HousekeeperRoutesTestRunner {
     }
 
     private static func run(_ name: String, _ block: () async throws -> Void) async {
+        if let prefix = ProcessInfo.processInfo.environment["ROUTES_QA_CASE_PREFIX"], !name.hasPrefix(prefix) { return }
+        if ProcessInfo.processInfo.environment["ROUTES_QA_SYNTHETIC_ONLY"] == "1", !name.hasPrefix("Portfolio ") { return }
         do {
             try await block()
             passed += 1
@@ -837,15 +969,31 @@ private func makeFakeCLIApp(
     return cliURL.path
 }
 
+private actor StatusGate {
+    var entered = false, open = false
+    var waiters: [CheckedContinuation<Void, Never>] = []
+    func wait() async { entered = true; if !open { await withCheckedContinuation { waiters.append($0) } } }
+    func untilEntered() async { while !entered { await Task.yield() } }
+    func release() { open = true; let pending = waiters; waiters = []; pending.forEach { $0.resume() } }
+}
+
 private final class HKToggleCatalogProvider: VPNProvider, @unchecked Sendable {
     let kind: ProviderKind = .surfshark
     let displayName = "Surfshark"
-    let managesSystemTunnel = false
+    var managed = false
+    var managesSystemTunnel: Bool { managed }
+    var probeDetail = "Direct"
+    var probeGate: StatusGate?
+    var customOptions: [ProtocolOption]?
+    private let pollLock = NSLock()
+    private var polls = 0
+    var pollCount: Int { pollLock.withLock { polls } }
     let locations: [VPNLocation]
     var failCatalog = false
     init(locations: [VPNLocation]) { self.locations = locations }
     func probeStatus() async -> ProviderStatus {
-        ProviderStatus(cliPath: nil, installed: true, loggedIn: true, detail: "Direct", tunnel: .disconnected, cliState: .verified)
+        await probeGate?.wait()
+        return ProviderStatus(cliPath: nil, installed: true, loggedIn: true, detail: probeDetail, tunnel: .disconnected, cliState: .verified)
     }
     func loadLocations() async -> [VPNLocation] { failCatalog ? [] : locations }
     func loadCatalog() async -> CatalogLoadResult {
@@ -857,11 +1005,14 @@ private final class HKToggleCatalogProvider: VPNProvider, @unchecked Sendable {
         }
         return CatalogLoadResult(locations: locations, metadata: Self.buildMetadata(for: locations, source: .installedApp))
     }
-    func protocolOptions() async -> [ProtocolOption] { await SurfsharkProvider().protocolOptions() }
+    func protocolOptions() async -> [ProtocolOption] {
+        if failCatalog { return [] }; if let customOptions { return customOptions }
+        return await SurfsharkProvider().protocolOptions()
+    }
     func prepare(_ target: RouteTarget) async throws {}
     func beginConnect(_ target: RouteTarget) async throws {}
     func disconnect() async {}
-    func tunnelState() async -> TunnelState { .disconnected }
+    func tunnelState() async -> TunnelState { pollLock.withLock { polls += 1 }; return .disconnected }
 }
 
 private final class HKMockDirectProvider: VPNProvider, @unchecked Sendable {
@@ -967,4 +1118,23 @@ private final class HKMockManagedProvider: VPNProvider, @unchecked Sendable {
             return .disconnected
         }
     }
+}
+
+private final class LateConnectProvider: VPNProvider, @unchecked Sendable {
+    let kind: ProviderKind = .windscribe, displayName = "Test CLI", managesSystemTunnel = true
+    let gate = StatusGate()
+    var sticky = false
+    private let lock = NSLock()
+    private var state: TunnelState = .disconnected
+    func probeStatus() async -> ProviderStatus { .unavailable }
+    func loadLocations() async -> [VPNLocation] { [] }
+    func protocolOptions() async -> [ProtocolOption] { [] }
+    func prepare(_ target: RouteTarget) async throws {}
+    func beginConnect(_ target: RouteTarget) async throws {
+        lock.withLock { state = .connecting }
+        await gate.wait()
+        lock.withLock { state = .connected }
+    }
+    func disconnect() async { lock.withLock { if !sticky { state = .disconnected } } }
+    func tunnelState() async -> TunnelState { lock.withLock { state } }
 }
