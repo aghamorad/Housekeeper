@@ -1281,8 +1281,8 @@ struct MostUsedAppEntry: Identifiable, Codable, Equatable {
 
 private struct StoredAppUseRecord: Codable, Equatable {
     let bundleID: String
-    let name: String
-    let path: String
+    var name: String
+    var path: String
     var localLaunches: Int
     var lastLaunched: Date
 }
@@ -1303,6 +1303,7 @@ final class MostUsedAppsStore: ObservableObject {
     let defaults: UserDefaults
     let searchRoots: [URL]
     let maxDisplayCount: Int
+    private var historyEpoch = UUID()
 
     init(
         defaults: UserDefaults? = nil,
@@ -1330,11 +1331,10 @@ final class MostUsedAppsStore: ObservableObject {
     }
 
     func refresh() {
-        let fm = FileManager.default
         var stored = loadStoredRecords()
         var prunedAny = false
         stored = stored.filter { rec in
-            let exists = fm.fileExists(atPath: rec.path)
+            let exists = matchesBundle(rec.bundleID, at: rec.path)
             if !exists { prunedAny = true }
             return exists
         }
@@ -1371,7 +1371,6 @@ final class MostUsedAppsStore: ObservableObject {
         // 2. Local opt-in records (launches recorded by Housekeeper)
         for rec in stored {
             let key = rec.bundleID.lowercased()
-            guard fm.fileExists(atPath: rec.path) else { continue }
             if let existing = mergedByBundleID[key] {
                 mergedByBundleID[key] = MostUsedAppEntry(
                     bundleID: existing.bundleID,
@@ -1407,10 +1406,12 @@ final class MostUsedAppsStore: ObservableObject {
     }
 
     func recordUse(bundleID: String, name: String, path: String, now: Date = Date()) {
-        guard !bundleID.isEmpty, FileManager.default.fileExists(atPath: path) else { return }
+        guard matchesBundle(bundleID, at: path) else { return }
         var stored = loadStoredRecords()
         let key = bundleID.lowercased()
         if let idx = stored.firstIndex(where: { $0.bundleID.lowercased() == key }) {
+            stored[idx].name = name
+            stored[idx].path = path
             stored[idx].localLaunches += 1
             stored[idx].lastLaunched = now
         } else {
@@ -1427,18 +1428,44 @@ final class MostUsedAppsStore: ObservableObject {
         refresh()
     }
 
+    /// Re-read the on-disk identity: Bundle(url:) can cache a previous installation.
+    private func matchesBundle(_ identifier: String, at path: String) -> Bool {
+        let url = URL(fileURLWithPath: path)
+        guard !identifier.isEmpty, url.pathExtension.lowercased() == "app",
+              let data = try? Data(contentsOf: url.appendingPathComponent("Contents/Info.plist")),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let actual = plist["CFBundleIdentifier"] as? String else { return false }
+        return actual.caseInsensitiveCompare(identifier) == .orderedSame
+    }
+
     func openApp(_ entry: MostUsedAppEntry) {
-        let url = URL(fileURLWithPath: entry.path)
-        guard FileManager.default.fileExists(atPath: entry.path) else {
-            statusNote = "\(entry.name) is no longer installed and was removed from this list."
-            refresh()
-            return
+        openApp(entry) { url in
+            _ = try await NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
         }
-        recordUse(bundleID: entry.bundleID, name: entry.name, path: entry.path)
-        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, _ in }
+    }
+
+    @discardableResult
+    func openApp(_ entry: MostUsedAppEntry, using launch: @escaping @MainActor (URL) async throws -> Void) -> Task<Void, Never>? {
+        guard matchesBundle(entry.bundleID, at: entry.path) else {
+            statusNote = "\(entry.name) moved or was replaced. The list has been refreshed."
+            refresh()
+            return nil
+        }
+        let epoch = historyEpoch
+        return Task { @MainActor in
+            do {
+                try await launch(URL(fileURLWithPath: entry.path))
+                guard epoch == historyEpoch else { return }
+                recordUse(bundleID: entry.bundleID, name: entry.name, path: entry.path)
+            } catch {
+                guard epoch == historyEpoch else { return }
+                statusNote = "Couldn’t open \(entry.name): \(error.localizedDescription)"
+            }
+        }
     }
 
     func clearHistory() {
+        historyEpoch = UUID()
         defaults.removeObject(forKey: Self.recordsKey)
         usesMacHistory = false
         defaults.set(false, forKey: Self.useSpotlightKey)
@@ -1564,14 +1591,6 @@ private struct OverviewMostUsedAppsSection: View {
                     .foregroundStyle(style.secondaryText)
                     .accessibilityLabel("Clear most-used apps list")
                     .accessibilityHint("Clears local app usage records and hides Mac app history.")
-                } else if !store.usesMacHistory {
-                    Button("Show Mac History") {
-                        HousekeepingFeedback.press()
-                        store.restoreMacHistory()
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .accessibilityLabel("Show Mac app history")
                 }
             }
 
