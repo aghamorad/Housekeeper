@@ -194,7 +194,7 @@ enum SelfUpdateStep: String, CaseIterable, Identifiable {
             case .fetch: return "Downloads the signed macOS release inside the app"
             case .pull: return "Checks SHA256SUMS.txt before unpacking anything"
             case .build: return "Extracts Housekeeper.app into a temporary staging folder"
-            case .verify: return "Verifies code signature and clears quarantine"
+            case .verify: return "Verifies the code signature, app identity, version and architecture"
             case .swap: return "Keeps the old copy safely in Application Support"
             case .relaunch: return "Automatically opens the updated Housekeeper"
             }

@@ -106,3 +106,7 @@ mkdir -p "$BUILD_DIR/ModuleCache"
   -o "$BUILD_DIR/HousekeepingSafetyTests"
 
 "$BUILD_DIR/HousekeepingSafetyTests"
+
+# Offline updater feed and disposable old/new bundle transaction regressions.
+bash "$ROOT_DIR/script/test_update_feed.sh"
+python3 "$ROOT_DIR/script/test_update_swap.py"

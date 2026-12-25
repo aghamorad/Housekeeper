@@ -272,7 +272,7 @@ final class SelfUpdateEngine {
         let script = try writeSwapScript(staged: newBundle, staging: staging)
         let keep = keepPath(version: plan.version)
         progress(.swap, .done("ready"))
-        launchSwapper(script: script, staged: newBundle, destination: destination, keep: keep, staging: staging)
+        try launchSwapper(script: script, staged: newBundle, destination: destination, keep: keep, staging: staging)
 
         // The sixth step is not ticked here. It is not done until the new copy is
         // open, and this process is not going to be around to see it — the script
@@ -282,7 +282,7 @@ final class SelfUpdateEngine {
 
     /// True 1-click binary release self-update (no git, no Xcode, no GitHub webpage):
     /// downloads the release zip, verifies SHA-256 against SHA256SUMS.txt, extracts
-    /// via `ditto`, strips quarantine, verifies signature, hands off atomic swap with
+    /// via `ditto`, verifies its identity and signature, hands off atomic swap with
     /// automatic rollback, and relaunches.
     static func isAllowedUpdateURL(_ url: URL) -> Bool {
         guard url.scheme?.lowercased() == "https",
@@ -298,6 +298,9 @@ final class SelfUpdateEngine {
         currentVersion: String,
         progress: @escaping (SelfUpdateStep, SelfUpdateStepState) -> Void
     ) async throws -> URL {
+        guard SelfUpdateChecker.isNewerVersion(release.version, than: currentVersion) else {
+            throw SelfUpdateFailure.invalidArchive("the requested release is not newer than the running app")
+        }
         guard Self.isAllowedUpdateURL(release.downloadURL) else {
             throw SelfUpdateFailure.downloadFailed("Update link is not from an official GitHub HTTPS host")
         }
@@ -312,7 +315,9 @@ final class SelfUpdateEngine {
         }
 
         let staging = try makeStagingDirectory()
-        let zipURL = staging.appendingPathComponent(release.assetName)
+        var handedOff = false
+        defer { if !handedOff { try? FileManager.default.removeItem(at: staging) } }
+        let zipURL = staging.appendingPathComponent("payload.zip")
         let extractDir = staging.appendingPathComponent("extracted", isDirectory: true)
         try FileManager.default.createDirectory(at: extractDir, withIntermediateDirectories: true)
 
@@ -322,7 +327,7 @@ final class SelfUpdateEngine {
             var req = URLRequest(url: release.downloadURL, timeoutInterval: 300)
             req.setValue("Housekeeper/\(currentVersion)", forHTTPHeaderField: "User-Agent")
             let (tmpFile, resp) = try await URLSession.shared.download(for: req)
-            guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            guard let http = resp as? HTTPURLResponse, let finalURL = http.url, Self.isAllowedUpdateURL(finalURL), (200..<300).contains(http.statusCode) else {
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
                 throw SelfUpdateFailure.downloadFailed("HTTP \(code)")
             }
@@ -344,7 +349,7 @@ final class SelfUpdateEngine {
         var sumReq = URLRequest(url: sumsURL, timeoutInterval: 30)
         sumReq.setValue("Housekeeper/\(currentVersion)", forHTTPHeaderField: "User-Agent")
         guard let (sumData, sumResp) = try? await URLSession.shared.data(for: sumReq),
-              let http = sumResp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let http = sumResp as? HTTPURLResponse, let finalURL = http.url, Self.isAllowedUpdateURL(finalURL), (200..<300).contains(http.statusCode),
               let sumText = String(data: sumData, encoding: .utf8),
               let expected = SelfUpdateChecker.parseExpectedSHA256(sumText, assetName: release.assetName) else {
             try? FileManager.default.removeItem(at: staging)
@@ -371,25 +376,29 @@ final class SelfUpdateEngine {
             throw SelfUpdateFailure.invalidArchive(message(from: unzip))
         }
         let entries = (try? FileManager.default.contentsOfDirectory(at: extractDir, includingPropertiesForKeys: nil)) ?? []
-        guard let newBundle = entries.first(where: { $0.pathExtension == "app" }) else {
+        #if arch(arm64)
+        let hostArch = NSBundleExecutableArchitectureARM64
+        #else
+        let hostArch = NSBundleExecutableArchitectureX86_64
+        #endif
+        let apps = entries.filter { $0.pathExtension == "app" }
+        guard apps.count == 1, let newBundle = apps.first else {
             progress(.build, .failed("No .app bundle inside archive"))
             throw SelfUpdateFailure.invalidArchive("archive had no .app bundle")
         }
         let hasExecutable = FileManager.default.isExecutableFile(atPath: newBundle.appendingPathComponent("Contents/MacOS/Housekeeper").path)
             || FileManager.default.isExecutableFile(atPath: newBundle.appendingPathComponent("Contents/MacOS/Housekeeping").path)
-        guard hasExecutable else {
+        guard hasExecutable, let candidate = Bundle(url: newBundle),
+              candidate.bundleIdentifier == Bundle.main.bundleIdentifier,
+              candidate.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == release.version,
+              candidate.executableArchitectures?.contains(NSNumber(value: hostArch)) == true else {
             progress(.build, .failed("Missing executable"))
             throw SelfUpdateFailure.buildProducedNothing(path: newBundle.path)
         }
         progress(.build, .done(newBundle.lastPathComponent))
 
-        // 4. Clear quarantine and verify signature.
+        // 4. Verify signature; preserve macOS quarantine policy on downloaded code.
         progress(.verify, .running)
-        _ = try? await runner.run(
-            executable: "/usr/bin/xattr",
-            arguments: ["-dr", "com.apple.quarantine", newBundle.path],
-            timeout: 30
-        )
         let verified = try await runner.run(
             executable: "/usr/bin/codesign",
             arguments: ["--verify", "--deep", "--strict", newBundle.path],
@@ -406,7 +415,8 @@ final class SelfUpdateEngine {
         let script = try writeSwapScript(staged: newBundle, staging: staging)
         let keep = keepPath(version: currentVersion)
         progress(.swap, .done("ready"))
-        launchSwapper(script: script, staged: newBundle, destination: dest, keep: keep, staging: staging)
+        try launchSwapper(script: script, staged: newBundle, destination: dest, keep: keep, staging: staging)
+        handedOff = true
         return newBundle
     }
 
@@ -511,38 +521,34 @@ final class SelfUpdateEngine {
         let script = staging.appendingPathComponent("swap.sh")
         let body = """
         #!/bin/sh
-        # Written by Housekeeping at update time. Waits for the running copy to
-        # exit, moves it aside, puts the new one in its place, and reopens it.
-        # Nothing here deletes the old copy — it stays in Application Support.
         set -u
-        PID="$1"
-        NEW="$2"
-        DEST="$3"
-        KEEP="$4"
-        STAGE="$5"
-
-        waited=0
+        PID="$1"; NEW="$2"; DEST="$3"; KEEP="$4"; STAGE="$5"
+        i=0
         while kill -0 "$PID" 2>/dev/null; do
-            waited=$((waited + 1))
-            [ "$waited" -gt 300 ] && break
-            sleep 0.2
+          [ "$i" -lt 120 ] || exit 1
+          i=$((i+1))
+          sleep 0.5
         done
-
+        [ -d "$DEST" ] && [ -d "$NEW" ] && [ ! -e "$KEEP" ] || exit 1
         /bin/mkdir -p "$(/usr/bin/dirname "$KEEP")" || exit 1
-
-        if [ -e "$DEST" ]; then
-            /bin/mv "$DEST" "$KEEP" || exit 1
-        fi
-
-        if /bin/mv "$NEW" "$DEST" 2>/dev/null || /usr/bin/ditto "$NEW" "$DEST"; then
-            /usr/bin/xattr -dr com.apple.quarantine "$DEST" 2>/dev/null
-            /usr/bin/open "$DEST"
+        # The replacement is prepared on the destination volume before touching the original.
+        W=$(/usr/bin/mktemp -d "$(/usr/bin/dirname "$DEST")/.app-update.XXXXXX") || exit 1
+        /usr/bin/ditto "$NEW" "$W/next.app" || { /bin/rm -rf "$W"; exit 1; }
+        /bin/mv "$DEST" "$W/prior.app" || { /bin/rm -rf "$W"; exit 1; }
+        if /bin/mv "$W/next.app" "$DEST"; then
+          if /usr/bin/open "$DEST"; then
+            # Keep the prior app, even if archiving it elsewhere is unavailable.
+            /bin/mv "$W/prior.app" "$KEEP" && /bin/rmdir "$W"
             /bin/rm -rf "$STAGE"
-        else
-            # Put the old copy back rather than leaving the machine with neither.
-            if [ -e "$KEEP" ]; then /bin/mv "$KEEP" "$DEST"; fi
-            exit 1
+            exit 0
+          fi
+          /bin/mv "$DEST" "$W/rejected.app" || exit 1
         fi
+        if /bin/mv "$W/prior.app" "$DEST"; then
+          /usr/bin/open "$DEST" || true
+          /bin/rm -rf "$W" "$STAGE"
+        fi
+        exit 1
         """
 
         try body.write(to: script, atomically: true, encoding: .utf8)
@@ -564,12 +570,11 @@ final class SelfUpdateEngine {
         while let previous, manager.fileExists(atPath: previous.appendingPathComponent(candidate).path) {
             candidate = "\(label)-\(counter).app"
             counter += 1
-            if counter > 50 { break }
         }
         return candidate
     }
 
-    private func launchSwapper(script: URL, staged: URL, destination: URL, keep: String, staging: URL) {
+    private func launchSwapper(script: URL, staged: URL, destination: URL, keep: String, staging: URL) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = [script.path, String(getpid()), staged.path, destination.path, keep, staging.path]
@@ -579,7 +584,7 @@ final class SelfUpdateEngine {
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
-        try? process.run()
+        try process.run()
     }
 
     /// Where the outgoing copy is kept. The script is handed this as an argument
