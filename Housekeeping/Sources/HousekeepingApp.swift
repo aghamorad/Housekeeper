@@ -659,13 +659,8 @@ enum HousekeeperAcceptanceRunner {
                 try Data(suiteName.utf8).write(to: marker, options: .withoutOverwriting)
             } else {
                 guard try Data(contentsOf: marker) == Data(suiteName.utf8),
-                      let children = fm.enumerator(at: workURL, includingPropertiesForKeys: [.isSymbolicLinkKey]) else {
+                      try containsNoSymlinks(workURL) else {
                     throw CocoaError(.fileReadNoPermission)
-                }
-                for case let child as URL in children {
-                    guard try child.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else {
-                        throw CocoaError(.fileReadNoPermission)
-                    }
                 }
             }
         } catch {
@@ -1127,6 +1122,16 @@ enum HousekeeperAcceptanceRunner {
         defaults.synchronize()
         let wroteReport = writeReport(outPath: outPath, phase: phase, fixturePath: fixturePath, suiteName: suiteName, checks: checks, screenshots: screenshots)
         return wroteReport && checks.allSatisfy(\.passed) ? 0 : 1
+    }
+
+    private static func containsNoSymlinks(_ root: URL) throws -> Bool {
+        guard let children = FileManager.default.enumerator(
+            at: root, includingPropertiesForKeys: [.isSymbolicLinkKey]
+        ) else { return false }
+        for case let child as URL in children {
+            guard try child.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else { return false }
+        }
+        return true
     }
 
     @discardableResult
