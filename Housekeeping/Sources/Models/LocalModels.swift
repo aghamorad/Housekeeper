@@ -225,7 +225,7 @@ final class LocalModelInventory: ObservableObject {
         let apiKey: String?
         let modelDirs: [String]
 
-        var baseURL: URL? { URL(string: "http://\(host):\(port)") }
+        var baseURL: URL? { PrivateModelTransport.localServerURL(bindHost: host, port: port) }
     }
 
     private func readOMLXConnection() -> OMLXConnection {
@@ -394,6 +394,9 @@ final class LocalModelInventory: ObservableObject {
             group.hint = "oMLX.app is installed, with no model folders in ~/.omlx/models yet."
         }
 
+        if baseURL == nil {
+            group.hint = "Local model files are shown, but the oMLX listening address or port does not belong to this Mac. No management request was sent."
+        }
         return group
     }
 
@@ -1778,7 +1781,7 @@ final class LocalModelInventory: ObservableObject {
         if let bearerToken, !bearerToken.isEmpty {
             request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
         }
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
+        guard let (data, response) = try? await PrivateModelTransport.session.data(for: request),
               let http = response as? HTTPURLResponse, http.statusCode == 200,
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return nil
@@ -1797,7 +1800,7 @@ final class LocalModelInventory: ObservableObject {
         // A load can take a while on a large model; a refusal comes back at once.
         request.timeoutInterval = 120
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        guard let (_, response) = try? await URLSession.shared.data(for: request),
+        guard let (_, response) = try? await PrivateModelTransport.session.data(for: request),
               let http = response as? HTTPURLResponse else { return nil }
         return http.statusCode
     }

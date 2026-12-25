@@ -8,10 +8,11 @@
 //
 // Every scan is strictly read-only. Every edit requires an explicit preview
 // and user click, backs up the original file to ~/.Trash before writing,
-// validates syntax afterward, and rolls back automatically on failure.
+// validates staged syntax before replacing the agreed original.
 
 import Foundation
 import AppKit
+import CryptoKit
 
 // MARK: - Models
 
@@ -53,6 +54,7 @@ struct AIWiringFixProposal: Identifiable, Equatable, Sendable {
     let filePath: String
     let displayPath: String
     let summary: String
+    let reviewedDigest: Data
     let beforeSnippet: String
     let afterSnippet: String
 }
@@ -512,8 +514,18 @@ enum AIWorkstationAuditor {
             filePath: filePath,
             displayPath: displayPath,
             summary: patched.summary,
-            beforeSnippet: patched.before,
-            afterSnippet: patched.after
+            reviewedDigest: Data(SHA256.hash(data: Data(content.utf8))),
+            // Arguments and section bodies can contain arbitrary private values.
+            // Describe the approved operation without putting those values in UI.
+            beforeSnippet: {
+                switch kind {
+                case .removeMacOSMCP: return "macos-mcp section (values hidden)"
+                case .removeOpenSkydive: return "open-skydive section (values hidden)"
+                case .addLegacyMCPFlag: return "cua-driver: mcp"
+                default: return patched.before  // fixed app paths, never config content
+                }
+            }(),
+            afterSnippet: kind == .addLegacyMCPFlag ? "cua-driver: mcp --legacy-mcp" : patched.after
         )
     }
 
@@ -608,43 +620,49 @@ enum AIWorkstationAuditor {
         }
     }
 
-    nonisolated static func applyFix(_ proposal: AIWiringFixProposal) -> AIWiringApplyResult {
+    nonisolated static func applyFix(_ proposal: AIWiringFixProposal, backupDirectory: URL? = nil) -> AIWiringApplyResult {
         let fm = FileManager.default
         let url = URL(fileURLWithPath: proposal.filePath)
-        guard let original = try? String(contentsOf: url, encoding: .utf8) else {
-            return AIWiringApplyResult(succeeded: false, message: "Could not read \(proposal.displayPath).", backupPath: nil)
+        let stale = AIWiringApplyResult(succeeded: false, message: "The file changed or is linked. Refresh and review it again.", backupPath: nil)
+        func stillReviewed() -> Data? {
+            guard let attrs = try? fm.attributesOfItem(atPath: url.path),
+                  attrs[.type] as? FileAttributeType == .typeRegular,
+                  let bytes = try? Data(contentsOf: url),
+                  Data(SHA256.hash(data: bytes)) == proposal.reviewedDigest else { return nil }
+            return bytes
         }
-        guard let transformed = applyTransform(kind: proposal.kind, content: original) else {
-            return AIWiringApplyResult(succeeded: false, message: "File changed since the last scan. Refresh and try again.", backupPath: nil)
-        }
+        guard let bytes = stillReviewed(), let original = String(data: bytes, encoding: .utf8),
+              let transformed = applyTransform(kind: proposal.kind, content: original),
+              transformed.content != original else { return stale }
 
-        // Back up original to ~/.Trash/Housekeeper Wiring Backups/
-        let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
-        let backupDir = fm.homeDirectoryForCurrentUser.appendingPathComponent(".Trash/Housekeeper Wiring Backups", isDirectory: true)
-        try? fm.createDirectory(at: backupDir, withIntermediateDirectories: true)
-        let backupURL = backupDir.appendingPathComponent("\(stamp)-\(url.lastPathComponent)")
+        let staging = url.deletingLastPathComponent().appendingPathComponent(".housekeeper-wiring-" + UUID().uuidString)
+        let candidate = staging.appendingPathComponent(url.lastPathComponent)
+        let backupDir = backupDirectory ?? fm.homeDirectoryForCurrentUser.appendingPathComponent(".Trash/Housekeeper Wiring Backups", isDirectory: true)
+        let backup = backupDir.appendingPathComponent(UUID().uuidString + "-" + url.lastPathComponent)
+        var backedUp = false
         do {
-            try fm.copyItem(at: url, to: backupURL)
+            try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            defer { try? fm.removeItem(at: staging) } // only our own unique scratch directory
+            try Data(transformed.content.utf8).write(to: candidate, options: .withoutOverwriting)
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: candidate.path)
+            guard validateConfigSyntax(path: candidate.path) else {
+                return AIWiringApplyResult(succeeded: false, message: "Could not validate this change. The original file was not modified.", backupPath: nil)
+            }
+            guard stillReviewed() != nil else { return stale }
+            try fm.createDirectory(at: backupDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: backupDir.path)
+            try bytes.write(to: backup, options: .withoutOverwriting)
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)
+            backedUp = true
+            guard stillReviewed() != nil else {
+                return AIWiringApplyResult(succeeded: false, message: stale.message, backupPath: backup.path)
+            }
+            // Same volume, metadata inherited from the original, no interval with invalid config on disk.
+            _ = try fm.replaceItemAt(url, withItemAt: candidate)
         } catch {
-            return AIWiringApplyResult(succeeded: false, message: "Could not back up original file to Trash: \(error.localizedDescription)", backupPath: nil)
+            return AIWiringApplyResult(succeeded: false, message: "Could not safely finish the wiring change: \(error.localizedDescription)", backupPath: backedUp ? backup.path : nil)
         }
-
-        do {
-            try transformed.content.write(to: url, atomically: true, encoding: .utf8)
-        } catch {
-            return AIWiringApplyResult(succeeded: false, message: "Write failed: \(error.localizedDescription)", backupPath: backupURL.path)
-        }
-
-        if !validateConfigSyntax(path: url.path) {
-            try? original.write(to: url, atomically: true, encoding: .utf8)
-            return AIWiringApplyResult(succeeded: false, message: "Syntax validation failed — original file was restored automatically.", backupPath: backupURL.path)
-        }
-
-        return AIWiringApplyResult(
-            succeeded: true,
-            message: "Updated \(proposal.displayPath) (original saved to Trash). Restart that agent app to load the change.",
-            backupPath: backupURL.path
-        )
+        return AIWiringApplyResult(succeeded: true, message: "Updated \(proposal.displayPath) (original saved to Trash). Restart that agent app to load the change.", backupPath: backup.path)
     }
 
     nonisolated static func validateConfigSyntax(path: String) -> Bool {
@@ -654,18 +672,17 @@ enum AIWorkstationAuditor {
             return (try? JSONSerialization.jsonObject(with: data)) != nil
         }
         if ext == "yaml" || ext == "yml" {
-            return HousekeeperDiagnostics.runCommand("/usr/bin/ruby", arguments: ["-ryaml", "-e", "YAML.load_file(ARGV[0])", path]).status == 0
+            return HousekeeperDiagnostics.runCommand("/usr/bin/ruby", arguments: ["-rpsych", "-e", "Psych.parse_stream(File.read(ARGV[0]))", path]).status == 0
         }
         if ext == "toml" {
-            // Use python3.11+ tomllib if present; otherwise verify file is readable UTF-8 non-empty.
-            for py in ["/opt/homebrew/bin/python3", "/usr/bin/python3"] where FileManager.default.isExecutableFile(atPath: py) {
-                let res = HousekeeperDiagnostics.runCommand(py, arguments: ["-c", "import sys, pathlib\ntry:\n import tomllib\n tomllib.loads(pathlib.Path(sys.argv[1]).read_text())\nexcept ImportError:\n pass", path])
-                if res.status == 0 { return true }
-                return false
+            // No parser means no write. -I excludes project-local modules and environment overrides.
+            for py in ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"] where FileManager.default.isExecutableFile(atPath: py) {
+                let script = "import sys, pathlib\ntry:\n import tomllib\nexcept ImportError:\n sys.exit(86)\ntomllib.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))"
+                let status = HousekeeperDiagnostics.runCommand(py, arguments: ["-I", "-c", script, path]).status
+                if status != 86 { return status == 0 }
             }
-            return true
         }
-        return true
+        return false
     }
 
     // MARK: Log Retry Loops

@@ -70,20 +70,26 @@ struct RouteExporter {
             let status = r.verdict.title
             let outcome = r.outcome.rawValue
             let mode = r.verificationMode.rawValue
-            let route = r.target.routeLabel.replacingOccurrences(of: ",", with: " ")
-            let city = r.target.location.city.replacingOccurrences(of: ",", with: " ")
-            let country = r.target.location.country.replacingOccurrences(of: ",", with: " ")
-            let node = r.target.location.node.replacingOccurrences(of: ",", with: " ")
-            let proto = r.target.routeLabel
             let ping = r.pingMs.map { String(format: "%.1f", $0) } ?? ""
             let connect = r.connectSeconds.map { String(format: "%.2f", $0) } ?? ""
             let fetch = r.verificationMode == .directReachability ? "" : (r.fetchSeconds.map { String(format: "%.2f", $0) } ?? "")
             let loss = r.packetLoss.map { String(format: "%.1f", $0 * 100) } ?? ""
             let ip = r.exitIP ?? ""
-            let fail = (r.failureReason ?? "").replacingOccurrences(of: ",", with: " ").replacingOccurrences(of: "\n", with: " ")
-            csv += "\(status),\(outcome),\(mode),\(route),\(city),\(country),\(node),\(proto),\(ping),\(connect),\(fetch),\(loss),\(ip),\"\(fail)\"\n"
+            let loc = r.target.location
+            let row = [status, outcome, mode, r.target.routeLabel, loc.city, loc.country, loc.node,
+                       r.target.routeLabel, ping, connect, fetch, loss, ip, r.failureReason ?? ""]
+            csv += row.map(escape).joined(separator: ",") + "\n"
         }
         return csv
+    }
+
+    /// Keep provider-controlled labels literal when this CSV is opened in a spreadsheet.
+    /// Quote for CSV separately: quoting alone does not turn a formula into text.
+    private static func escape(_ field: String) -> String {
+        let first = field.trimmingCharacters(in: .whitespacesAndNewlines).first
+        let literal = first.map { "=+-@＝＋－＠".contains($0) } == true ? "'" + field : field
+        guard literal.rangeOfCharacter(from: CharacterSet(charactersIn: ",\"\r\n")) != nil else { return literal }
+        return "\"" + literal.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 
     static func generateText(results: [RouteResult], provider: ProviderKind) -> String {
