@@ -235,6 +235,8 @@ struct TrashSummary: Equatable, Sendable {
     var count: Int = 0
     var size: Int64 = 0
     var unreadable: Bool = false
+    var review: TrashReview? = nil
+    var failureReason: String? = nil
 
     var isEmpty: Bool { count == 0 }
 }

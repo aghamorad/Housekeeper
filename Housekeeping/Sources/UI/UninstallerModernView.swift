@@ -439,48 +439,11 @@ final class UninstallerModel: ObservableObject {
     private nonisolated static func moveAppsDirectlyToTrash(_ targets: [InstalledApp]) -> (movedIDs: Set<String>, errors: [String]) {
         var moved = Set<String>()
         var errors: [String] = []
-        let fm = FileManager.default
-
-        func trashOne(_ url: URL, id: String) {
-            guard fm.fileExists(atPath: url.path) else { return }
-            do {
-                try fm.trashItem(at: url, resultingItemURL: nil)
-                moved.insert(id)
-                return
-            } catch {
-                // Fallback to Finder AppleScript (prompts macOS admin password cleanly for /Applications owned by root).
-                let escaped = url.path
-                    .replacingOccurrences(of: "\\", with: "\\\\")
-                    .replacingOccurrences(of: "\"", with: "\\\"")
-                let script = "tell application \"Finder\" to delete (POSIX file \"\(escaped)\" as alias)"
-                let proc = Process()
-                proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-                proc.arguments = ["-e", script]
-                let errPipe = Pipe()
-                proc.standardError = errPipe
-                proc.standardOutput = FileHandle.nullDevice
-                try? proc.run()
-                proc.waitUntilExit()
-                if !fm.fileExists(atPath: url.path) {
-                    moved.insert(id)
-                } else {
-                    let rawErr = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-                    if rawErr.localizedCaseInsensitiveContains("user canceled") || rawErr.contains("(-128)") {
-                        errors.append("\(url.lastPathComponent) — administrator prompt was cancelled")
-                    } else {
-                        errors.append("\(url.lastPathComponent) — \(error.localizedDescription)")
-                    }
-                }
-            }
-        }
-
         for app in targets {
-            trashOne(app.url, id: app.id)
-            if moved.contains(app.id) {
-                for leftover in app.leftovers {
-                    trashOne(leftover.url, id: leftover.id)
-                }
-            }
+            let paths = [app.url.path] + app.leftovers.map { $0.url.path }
+            let outcome = CleanerModel.movePathsDirectlyToTrash(paths: paths, intent: .explicitRemoval, onProgress: { _ in })
+            moved.formUnion(outcome.moved)
+            errors.append(contentsOf: outcome.failed)
         }
         return (moved, errors)
     }

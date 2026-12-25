@@ -896,7 +896,7 @@ struct CleanerView: View {
                     Text(model.phase == .scanning
                          ? "Counting what is in it…"
                          : (model.trash.unreadable
-                            ? "macOS is keeping Housekeeper out of the Trash, so its size is unknown."
+                            ? model.trash.failureReason ?? "The Trash could not be verified."
                             : (model.trash.isEmpty
                                ? "The Trash is empty."
                                : "\(model.trash.count) item\(model.trash.count == 1 ? "" : "s"), \(model.trash.size.sizeDescription).")))
@@ -906,7 +906,7 @@ struct CleanerView: View {
                         // macOS guards the Trash with Full Disk Access. Saying so
                         // is the difference between a dead button and a reader
                         // knowing exactly what to change.
-                        Text("This is a privacy setting, not a fault. macOS only lets an app see the Trash once you allow it under Full Disk Access. Until then Housekeeper cannot count it or empty it — the Finder still can.")
+                        Text("You can review the Trash in Finder. If macOS is denying access, check Full Disk Access, then scan again.")
                             .font(style.smallFont)
                             .foregroundColor(style.caution)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1113,7 +1113,7 @@ struct CleanerView: View {
                     }
 
                     if action == .emptyTrash {
-                        Text("This permanently empties the Trash in your home folder, not Trash on other drives. It cannot be undone.")
+                        Text("This permanently removes the reviewed items from your home Trash. If the contents change before you confirm, you’ll need to review them again. Other drives are not affected.")
                             .font(style.smallFont)
                             .foregroundColor(style.caution)
                     }

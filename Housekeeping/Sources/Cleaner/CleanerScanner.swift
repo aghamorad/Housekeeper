@@ -151,7 +151,7 @@ struct CleanerScanner {
         // setting to change, not a passing condition, so say what it
         // actually is rather than guessing at a locked file.
         if trash.unreadable {
-            notes.append("The Trash could not be read. macOS only lets an app see the Trash once you allow it under Full Disk Access in System Settings.")
+            notes.append(trash.failureReason ?? "Housekeeper could not verify the home Trash. Review it in Finder.")
         }
 
         return CleanerSnapshot(

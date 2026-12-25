@@ -1714,29 +1714,93 @@ struct SafetyTests {
             trashSummary.count == 1 && trashSummary.size > 0,
             "The Trash reading must see the fixture's one item and its size."
         )
-        let emptied = trashService.empty()
-        try expect(emptied.removedCount == 1 && emptied.failures.isEmpty, "Emptying the Trash must remove its direct contents.")
+        let late = trashDir.appendingPathComponent("late")
+        try Data("added after review".utf8).write(to: late)
+        let stale = trashService.empty(reviewed: trashSummary)
+        try expect(stale.removedCount == 0 && !stale.failures.isEmpty && trashService.read().count == 2,
+                   "A changed Trash must retain both reviewed and newly arrived items pending fresh consent.")
+        try fileManager.removeItem(at: late)
+        let original = trashDir.appendingPathComponent("old.txt")
+        let archived = trashHome.appendingPathComponent("saved-original")
+        try fileManager.moveItem(at: original, to: archived)
+        try Data("discard me".utf8).write(to: original)
+        let replaced = trashService.empty(reviewed: trashSummary)
+        try expect(replaced.removedCount == 0 && !replaced.failures.isEmpty && fileManager.fileExists(atPath: original.path),
+                   "A same-name, same-size replacement must not inherit consent.")
+        let nested = trashDir.appendingPathComponent("folder")
+        try fileManager.createDirectory(at: nested, withIntermediateDirectories: false)
+        let reviewedFolder = trashService.read()
+        let newChild = nested.appendingPathComponent("arrival")
+        try Data("keep".utf8).write(to: newChild)
+        let changedFolder = trashService.empty(reviewed: reviewedFolder)
+        try expect(changedFolder.removedCount == 0 && !changedFolder.failures.isEmpty && fileManager.fileExists(atPath: newChild.path),
+                   "A nested addition invalidates the displayed confirmation.")
+        let beforeProgress = trashService.read()
+        let another = nested.appendingPathComponent("arrival-during-removal")
+        let during = trashService.empty(reviewed: beforeProgress) { completed, _ in
+            if completed == 0 { try? Data("keep also".utf8).write(to: another) }
+        }
+        try expect(!during.failures.isEmpty && fileManager.fileExists(atPath: another.path),
+                   "Never recursively erase an unreviewed item that arrives during emptying.")
+        try fileManager.createSymbolicLink(at: nested.appendingPathComponent("link"), withDestinationURL: archived)
+        let emptied = trashService.empty(reviewed: trashService.read())
+        try expect(emptied.removedCount == 2 && emptied.failures.isEmpty && fileManager.fileExists(atPath: archived.path),
+                   "A fresh confirmation removes reviewed directories and links, never link targets.")
         try expect(
             fileManager.fileExists(atPath: trashDir.path),
             "Emptying the Trash empties it — the folder itself stays, as it does in Finder."
         )
 
-        let emptyAgain = trashService.empty()
+        try fileManager.linkItem(at: archived, to: trashDir.appendingPathComponent("hard-A"))
+        try fileManager.linkItem(at: archived, to: trashDir.appendingPathComponent("hard-B"))
+        let hardResult = trashService.empty(reviewed: trashService.read())
+        try expect(hardResult.removedCount == 2 && hardResult.failures.isEmpty && fileManager.fileExists(atPath: archived.path),
+                   "Two reviewed hard links can both be removed without touching the outside name.")
+        let denied = trashDir.appendingPathComponent("denied")
+        try fileManager.createDirectory(at: denied, withIntermediateDirectories: false)
+        try fileManager.setAttributes([.posixPermissions: 0], ofItemAtPath: denied.path)
+        let deniedReview = trashService.read()
+        try fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: denied.path)
+        if getuid() != 0 {
+            try expect(deniedReview.unreadable && deniedReview.review == nil, "An unreadable nested directory invalidates the entire review.")
+        }
+        try fileManager.removeItem(at: denied)
+        let linkHome = testRoot.appendingPathComponent("LinkTrashHome")
+        try fileManager.createDirectory(at: linkHome, withIntermediateDirectories: false)
+        try fileManager.createSymbolicLink(at: linkHome.appendingPathComponent(".Trash"), withDestinationURL: trashDir)
+        let linkService = TrashService(home: linkHome)
+        try expect(linkService.read().unreadable && !linkService.empty(reviewed: trashService.read()).failures.isEmpty,
+                   "A symbolic home Trash must not be used by a preview or confirmation.")
+        let emptyAgain = trashService.empty(reviewed: trashService.read())
         try expect(emptyAgain.removedCount == 0 && emptyAgain.failures.isEmpty,
                    "An accessible but empty Trash must be distinct from a failed read.")
         let absentTrash = TrashService(home: testRoot.appendingPathComponent("NoTrashHome"))
         try expect(absentTrash.read().unreadable, "A missing Trash must be reported as unreadable.")
-        let absentResult = absentTrash.empty()
+        let absentResult = absentTrash.empty(reviewed: absentTrash.read())
         try expect(absentResult.removedCount == 0 && !absentResult.failures.isEmpty,
                    "A failed Trash read must never be reported as successful emptying.")
         let plainHome = testRoot.appendingPathComponent("PlainTrashHome")
         try fileManager.createDirectory(at: plainHome, withIntermediateDirectories: true)
         let plainFile = plainHome.appendingPathComponent(".Trash")
         try Data("keep".utf8).write(to: plainFile)
-        let plainResult = TrashService(home: plainHome).empty()
+        let plain = TrashService(home: plainHome)
+        let plainResult = plain.empty(reviewed: plain.read())
         try expect(!plainResult.failures.isEmpty && fileManager.fileExists(atPath: plainFile.path),
                    "A non-directory Trash is refused without changes.")
 
+        // A missing app is not a successful uninstall. In particular, do not
+        // move any related data after a failed or stale main target.
+        let missingApp = trashHome.appendingPathComponent("Missing.app").path
+        let fakeProtection = ProtectionList(homeDirectory: trashHome)
+        var offered: [String] = []
+        let directMissing = CleanerModel.movePathsDirectlyToTrash(paths: [missingApp, archived.path], intent: .explicitRemoval,
+            protection: fakeProtection, trashOne: { offered.append($0.path) }, onProgress: { _ in })
+        try expect(directMissing.moved.isEmpty && directMissing.failed.count == 2 && offered.isEmpty,
+                   "Missing direct-uninstall targets must not count as moved or permit moving related files.")
+        let directRefusal = CleanerModel.movePathsDirectlyToTrash(paths: [archived.path, missingApp], intent: .explicitRemoval,
+            protection: fakeProtection, trashOne: { offered.append($0.path); throw CocoaError(.fileWriteNoPermission) }, onProgress: { _ in })
+        try expect(directRefusal.moved.isEmpty && directRefusal.failed.count == 2 && offered == [archived.path],
+                   "A refused direct app move leaves all dependent paths untouched.")
         let unavailable = PurgeableSpaceSummary(purgeableBytes: 100_000_000)
         var requests: [Int64] = []
         let noReading = PurgeableSpaceService.reclaim(targetBytes: 200_000_000, measure: { unavailable }, thin: {
