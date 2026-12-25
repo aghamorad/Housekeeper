@@ -80,15 +80,7 @@ final class SelfUpdateChecker {
 
         // 2. Fallback: commit comparison when no binary release exists yet.
         guard hasSourceTree, let local = provenance.commit else {
-            return .upToDate(
-                SelfUpdateReport(
-                    localCommit: provenance.commit,
-                    remoteCommit: localVersion.isEmpty ? "" : "v\(localVersion)",
-                    behindBy: 0,
-                    commits: [],
-                    release: nil
-                )
-            )
+            return .unknown(reason: "No published Housekeeper release was available to compare with this copy.", latest: nil)
         }
         return await compare(local: local)
     }

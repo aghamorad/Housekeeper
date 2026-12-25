@@ -17,7 +17,7 @@ private final class Feed: URLProtocol, @unchecked Sendable {
         var payload = api ? try! JSONSerialization.data(withJSONObject: fields) : Data((digest + "  " + asset + "\n").utf8)
         if !api && Self.mode == "invalid sum" { payload = Data(("bogus  " + asset).utf8) }
         if !api && Self.mode == "conflicting sums" { payload.append(Data((String(repeating:"b",count:64) + "  " + asset).utf8)) }
-        var final = u, status = 200
+        var final = u, status = Self.mode == "not published" && api ? 404 : 200
         if Self.mode == "malformed" && api { payload = Data("{".utf8) }
         if ["down","fallback","wrong repo","invalid sum","conflicting sums"].contains(Self.mode) && api { status = 429 }
         if !api && request.httpMethod == "HEAD" {
@@ -36,7 +36,7 @@ private final class Feed: URLProtocol, @unchecked Sendable {
     conf.protocolClasses = [Feed.self]
     let session = URLSession(configuration: conf)
     var errors = 0
-    for (mode, tag, expect) in [("valid","v999.2.0","offered"), ("down","v999.2.0","unknown"), ("wrong os","v999.2.0","unknown"), ("malformed","v999.2.0","unknown"), ("invalid tag","v999.x.2","unknown"), ("fallback","v999.2.0","offered"), ("wrong repo","v999.2.0","unknown"), ("missing sum","v999.2.0","unknown"), ("invalid sum","v999.2.0","unknown"), ("conflicting sums","v999.2.0","unknown"), ("downgrade","v0.0.1","current")] {
+    for (mode, tag, expect) in [("valid","v999.2.0","offered"), ("down","v999.2.0","unknown"), ("wrong os","v999.2.0","unknown"), ("malformed","v999.2.0","unknown"), ("invalid tag","v999.x.2","unknown"), ("fallback","v999.2.0","offered"), ("wrong repo","v999.2.0","unknown"), ("not published","v999.2.0","unknown"), ("missing sum","v999.2.0","unknown"), ("invalid sum","v999.2.0","unknown"), ("conflicting sums","v999.2.0","unknown"), ("downgrade","v0.0.1","current")] {
         Feed.mode = mode; Feed.tag = tag
         let state = await SelfUpdateChecker(session:session).check(provenance:BuildProvenance(commit:nil,branch:nil,builtAt:nil,version:"1.0.0",build:"1"))
         let got: String
