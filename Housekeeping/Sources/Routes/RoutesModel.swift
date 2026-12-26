@@ -295,7 +295,7 @@ final class RoutesModel: ObservableObject {
         }
     }
 
-    func probeAllProviders() async {
+    private func probeAllProviders(generation: Int) async {
         let list = allProviders
         let probed: [(ProviderKind, ProviderStatus)] = await withTaskGroup(
             of: (ProviderKind, ProviderStatus).self
@@ -313,7 +313,7 @@ final class RoutesModel: ObservableObject {
             return pairs
         }
         let sysVPN: String? = skipSystemVPNProbe ? nil : await VPNClientLocator.activeSystemVPNServiceName()
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, refreshGeneration == generation else { return }
         var map = providerStatuses
         for (k, st) in probed {
             map[k] = st
@@ -332,7 +332,7 @@ final class RoutesModel: ObservableObject {
             }
         }
 
-        await probeAllProviders()
+        await probeAllProviders(generation: gen)
         guard !Task.isCancelled, refreshGeneration == gen else { return }
 
         if !hasAutoSelectedProvider {
@@ -368,9 +368,23 @@ final class RoutesModel: ObservableObject {
         catalogMetadata = catalog.metadata
         protocols = protoList
 
+        if catalog.metadata.state.isFailure {
+            locations = catalog.locations
+            banner = catalog.metadata.state.failureReason
+                ?? catalog.metadata.note
+                ?? "Failed to load server list for \(active.displayName)."
+            return
+        }
+
         let testableIDs = Set(protocols.filter {
             active.managesSystemTunnel ? $0.availability == .liveTunnel : $0.availability == .directReachable
         }.map(\.id))
+        if testableIDs.isEmpty {
+            // A transient CLI failure is not an edit to the saved user selection.
+            locations = catalog.locations
+            banner = "No protocols are confirmed by the client. Your route choices are saved; refresh to try again."
+            return
+        }
         selectedProtocols.formIntersection(testableIDs)
         if selectedProtocols.isEmpty, let first = protocols.first(where: { testableIDs.contains($0.id) }) {
             selectedProtocols = [first.id]
@@ -380,30 +394,23 @@ final class RoutesModel: ObservableObject {
             selectedPorts = availablePorts.contains(443) ? [443] : [availablePorts[0]]
         }
 
-        if catalog.metadata.state.isFailure {
-            locations = catalog.locations
-            banner = catalog.metadata.state.failureReason
-                ?? catalog.metadata.note
-                ?? "Failed to load server list for \(active.displayName)."
+        locations = catalog.locations
+        pruneSelectionKeys()
+
+        if activeStatus.cliState == .incompatible || activeStatus.cliState == .untrustedPathRejected {
+            banner = activeStatus.advisory ?? activeStatus.detail
+        } else if locations.isEmpty, status.installed {
+            banner = catalogMetadata.note ?? "No server list came back from \(active.displayName)."
+        } else if !status.installed {
+            banner = status.detail
         } else {
-            locations = catalog.locations
-            pruneSelectionKeys()
-
-            if activeStatus.cliState == .incompatible || activeStatus.cliState == .untrustedPathRejected {
-                banner = activeStatus.advisory ?? activeStatus.detail
-            } else if locations.isEmpty, status.installed {
-                banner = catalogMetadata.note ?? "No server list came back from \(active.displayName)."
-            } else if !status.installed {
-                banner = status.detail
-            } else {
-                banner = nil
-            }
-
-            if uiMode == .simple {
-                prepareSimpleMode()
-            }
-            savePersistedSelection()
+            banner = nil
         }
+
+        if uiMode == .simple {
+            prepareSimpleMode()
+        }
+        savePersistedSelection()
     }
 
     private func pruneSelectionKeys() {
@@ -573,7 +580,9 @@ final class RoutesModel: ObservableObject {
     }
 
     private func resetForProviderChange() {
+        refreshGeneration += 1
         refreshTask?.cancel()
+        pendingConsentAction = nil
         savedAdvancedSelection = nil
         simpleSelectionDirty = false
         suppressSelectionPersistence = true
@@ -731,16 +740,18 @@ final class RoutesModel: ObservableObject {
     var routeCountBreakdownText: String {
         let plan = planSummary
         let total = plan.targets.count
-        if total == 0 { return "0 routes" }
+        let warning = plan.ambiguousLocationCount > 0
+            ? " · skipped " + String(plan.ambiguousLocationCount) + (plan.ambiguousLocationCount == 1 ? " location" : " locations") + " with a shared CLI name" : ""
+        if total == 0 { return "0 routes" + warning }
         let locWord = granularity == .city ? "city" : "server"
         let locPlural = granularity == .city ? "cities" : "servers"
         let locPart = "\(plan.locationCount) \(plan.locationCount == 1 ? locWord : locPlural)"
         let protoPart = "\(plan.testableProtocolCount) proto"
         if plan.activePortCount > 0 {
             let portPart = "\(plan.activePortCount) \(plan.activePortCount == 1 ? "port" : "ports")"
-            return "\(total) \(total == 1 ? "route" : "routes") (\(locPart) · \(protoPart) · \(portPart))"
+            return "\(total) \(total == 1 ? "route" : "routes") (\(locPart) · \(protoPart) · \(portPart))" + warning
         }
-        return "\(total) \(total == 1 ? "route" : "routes") (\(locPart) × \(protoPart))"
+        return "\(total) \(total == 1 ? "route" : "routes") (\(locPart) × \(protoPart))" + warning
     }
 
     var estimatedSeconds: Double {
@@ -935,6 +946,7 @@ final class RoutesModel: ObservableObject {
                 let count = try await WindscribeProvider.refreshLocations()
                 guard !Task.isCancelled, self.refreshGeneration == gen, self.providerKind == .windscribe else { return }
                 let catalog = await WindscribeProvider().loadCatalog()
+                guard !Task.isCancelled, self.refreshGeneration == gen, self.providerKind == .windscribe else { return }
                 self.locations = catalog.locations
                 self.catalogMetadata = catalog.metadata
                 self.pruneSelectionKeys()
@@ -962,6 +974,7 @@ final class RoutesModel: ObservableObject {
                 let count = try await SurfsharkProvider.refreshLocations()
                 guard !Task.isCancelled, self.refreshGeneration == gen, self.providerKind == .surfshark else { return }
                 let catalog = await SurfsharkProvider().loadCatalog()
+                guard !Task.isCancelled, self.refreshGeneration == gen, self.providerKind == .surfshark else { return }
                 self.locations = catalog.locations
                 self.catalogMetadata = catalog.metadata
                 self.pruneSelectionKeys()
@@ -972,6 +985,7 @@ final class RoutesModel: ObservableObject {
             } catch {
                 guard self.refreshGeneration == gen, self.providerKind == .surfshark else { return }
                 let catalog = await SurfsharkProvider().loadCatalog()
+                guard !Task.isCancelled, self.refreshGeneration == gen, self.providerKind == .surfshark else { return }
                 self.locations = catalog.locations
                 self.catalogMetadata = catalog.metadata
                 self.pruneSelectionKeys()

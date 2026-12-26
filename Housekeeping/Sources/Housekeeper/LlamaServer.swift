@@ -13,6 +13,60 @@ import Foundation
 import Combine
 import Darwin
 
+/// Chat messages, model-management commands and local API keys are not web
+/// browsing traffic. No redirects, persisted credentials, cookies or HTTP cache.
+final class PrivateModelTransport: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.urlCache = nil
+        c.urlCredentialStorage = nil
+        c.httpCookieStorage = nil
+        c.httpShouldSetCookies = false
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        c.connectionProxyDictionary = ["HTTPEnable": false, "HTTPSEnable": false, "SOCKSEnable": false,
+                                       "ProxyAutoConfigEnable": false, "ProxyAutoDiscoveryEnable": false]
+        return URLSession(configuration: c, delegate: PrivateModelTransport(), delegateQueue: nil)
+    }()
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+
+    /// The oMLX configuration specifies what its server *listens on*. A
+    /// wildcard is not a request destination; a foreign address is not local.
+    static func localServerURL(bindHost: String, port: Int, interfaceAddresses: () -> Set<String> = ownAddresses) -> URL? {
+        guard (1...65535).contains(port) else { return nil }
+        let host: String
+        switch bindHost.lowercased() {
+        case "127.0.0.1", "localhost", "0.0.0.0": host = "127.0.0.1"
+        case "::", "::1", "[::]", "[::1]": host = "[::1]"
+        default:
+            guard interfaceAddresses().contains(bindHost) else { return nil }
+            host = bindHost.contains(":") ? "[" + bindHost.replacingOccurrences(of: "%", with: "%25") + "]" : bindHost
+        }
+        return URL(string: "http://\(host):\(port)")
+    }
+
+    private static func ownAddresses() -> Set<String> {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0, let first = list else { return [] }
+        defer { freeifaddrs(first) }
+        var result = Set<String>()
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let current = cursor {
+            defer { cursor = current.pointee.ifa_next }
+            guard let address = current.pointee.ifa_addr,
+                  Int32(address.pointee.sa_family) == AF_INET || Int32(address.pointee.sa_family) == AF_INET6 else { continue }
+            var buf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            if getnameinfo(address, socklen_t(address.pointee.sa_len), &buf, socklen_t(buf.count), nil, 0, NI_NUMERICHOST) == 0 {
+                result.insert(String(cString: buf))
+            }
+        }
+        return result
+    }
+}
+
 @MainActor
 final class LlamaServer: ObservableObject {
 
@@ -43,6 +97,12 @@ final class LlamaServer: ObservableObject {
 
     @Published private(set) var state: State = .idle
 
+    private let runtimeOverride: URL?
+    private let logOverride: URL?
+    init(runtimeOverride: URL? = nil, logOverride: URL? = nil) {
+        self.runtimeOverride = runtimeOverride
+        self.logOverride = logOverride
+    }
     private var process: Process?
     private var logHandle: FileHandle?
     private var launching: Task<Void, Never>?
@@ -68,6 +128,7 @@ final class LlamaServer: ObservableObject {
     /// between a fixable bug and a mystery. It is small and it is overwritten on
     /// every start, so it never accumulates.
     var logURL: URL {
+        if let logOverride { return logOverride }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return base.appendingPathComponent("Housekeeping/llama-server.log")
     }
@@ -80,12 +141,13 @@ final class LlamaServer: ObservableObject {
             if case .ready = state { return }
             if case .starting = state { return }
         }
+        launching?.cancel()
         if process != nil { stopAndWait() }
         process = nil
         isStopping = false
         modelPath = model.path
 
-        guard let executable = Self.executable else {
+        guard let executable = runtimeOverride ?? Self.executable else {
             state = .failed("This copy of Housekeeping has no model runtime inside it, so the housekeeper cannot wake up. A fresh download of the app will have one.")
             return
         }
@@ -158,7 +220,7 @@ final class LlamaServer: ObservableObject {
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
         request.timeoutInterval = 120
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await PrivateModelTransport.session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw Failure.unreadableAnswer }
         let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         guard http.statusCode == 200 else {
@@ -200,7 +262,7 @@ final class LlamaServer: ObservableObject {
                     request.httpBody = try JSONSerialization.data(withJSONObject: payload)
                     request.timeoutInterval = 120
 
-                    let (bytes, response) = try await URLSession.shared.bytes(for: request)
+                    let (bytes, response) = try await PrivateModelTransport.session.bytes(for: request)
                     let status = (response as? HTTPURLResponse)?.statusCode ?? -1
                     guard status == 200 else {
                         throw Failure.rejected("Local model stream failed (HTTP \(status)).")
@@ -299,9 +361,10 @@ final class LlamaServer: ObservableObject {
 
         let becameReady = await waitUntilAnswering(port: port)
         guard self.process === process, !Task.isCancelled else { return }
-        if becameReady {
+        if becameReady && process.isRunning {
             state = .ready(port: port)
         } else if case .starting = state {
+            if process.isRunning { process.terminate() }
             state = .failed("The housekeeper's runtime started but never became ready. Its log is at \(logURL.path).")
         }
     }
@@ -319,11 +382,11 @@ final class LlamaServer: ObservableObject {
 
         while Date() < deadline {
             if Task.isCancelled { return false }
-            if let (_, response) = try? await URLSession.shared.data(for: request),
+            if let (_, response) = try? await PrivateModelTransport.session.data(for: request),
                let http = response as? HTTPURLResponse, http.statusCode == 200 {
                 return true
             }
-            if process?.isRunning == false { return false }
+            if process?.isRunning != true { return false }
             try? await Task.sleep(for: .milliseconds(250))
         }
         return false
@@ -335,6 +398,8 @@ final class LlamaServer: ObservableObject {
         if isStopping {
             isStopping = false
             state = .idle
+        } else if case .starting = state {
+            state = .failed("The local runtime quit before the model finished loading. Check its runtime log and try again.")
         } else if case .ready = state {
             state = .failed("The housekeeper's runtime stopped. Closing and reopening the housekeeper will start it again.")
         }

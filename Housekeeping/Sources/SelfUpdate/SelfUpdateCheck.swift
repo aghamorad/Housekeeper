@@ -18,7 +18,8 @@ final class SelfUpdateChecker {
 
     private let session: URLSession
 
-    init() {
+    init(session injected: URLSession? = nil) {
+        if let injected { session = injected; return }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 12
         configuration.timeoutIntervalForResource = 24
@@ -28,6 +29,7 @@ final class SelfUpdateChecker {
 
     func check(provenance: BuildProvenance, hasSourceTree: Bool = false) async -> SelfUpdateState {
         let localVersion = Self.normalizeVersion(provenance.version)
+        guard Self.stableParts(localVersion) != nil else { return .unknown(reason: "Could not read the installed version.", latest: nil) }
 
         // 1. Primary path (everyone): check published GitHub Release binaries.
         if let releaseAnswer = await fetchLatestRelease() {
@@ -78,15 +80,7 @@ final class SelfUpdateChecker {
 
         // 2. Fallback: commit comparison when no binary release exists yet.
         guard hasSourceTree, let local = provenance.commit else {
-            return .upToDate(
-                SelfUpdateReport(
-                    localCommit: provenance.commit,
-                    remoteCommit: localVersion.isEmpty ? "" : "v\(localVersion)",
-                    behindBy: 0,
-                    commits: [],
-                    release: nil
-                )
-            )
+            return .unknown(reason: "No published Housekeeper release was available to compare with this copy.", latest: nil)
         }
         return await compare(local: local)
     }
@@ -113,10 +107,10 @@ final class SelfUpdateChecker {
             return .failure(reason)
         case .success(let data):
             guard let payload = try? JSONDecoder().decode(ReleasePayload.self, from: data) else {
-                return .noReleaseYet
+                return .failure("Could not read the release information from GitHub.")
             }
             let version = Self.normalizeVersion(payload.tag_name)
-            guard !version.isEmpty else { return .noReleaseYet }
+            guard Self.stableParts(version) != nil else { return .failure("GitHub did not return a stable release version.") }
 
             let assets = (payload.assets ?? []).compactMap { a -> (name: String, url: URL)? in
                 guard let url = URL(string: a.browser_download_url) else { return nil }
@@ -127,7 +121,7 @@ final class SelfUpdateChecker {
             #else
             let isArm64 = false
             #endif
-            guard let selected = Self.selectMacOSAsset(from: assets, isArm64: isArm64) else {
+            guard let selected = Self.selectMacOSAsset(from: assets, isArm64: isArm64), selected.checksumsURL != nil else {
                 return .tagWithoutAsset(version)
             }
             let htmlURL = payload.html_url.flatMap(URL.init(string:)) ?? Self.repositoryURL
@@ -189,13 +183,11 @@ final class SelfUpdateChecker {
 
     static func parseRedirectTagVersion(from redirectURL: URL) -> String? {
         let comps = redirectURL.pathComponents
-        guard let tagIndex = comps.firstIndex(of: "tag"),
-              tagIndex + 1 < comps.count else {
-            return nil
-        }
-        let rawTag = comps[tagIndex + 1]
-        let version = normalizeVersion(rawTag)
-        return version.isEmpty ? nil : version
+        guard redirectURL.scheme == "https", redirectURL.host?.lowercased() == "github.com",
+              comps.count == 6, comps[1].lowercased() == "aghamorad",
+              comps[2].lowercased() == "housekeeper", comps[3] == "releases", comps[4] == "tag",
+              stableParts(comps[5]) != nil else { return nil }
+        return normalizeVersion(comps[5])
     }
 
     // MARK: - Pure Testable Helpers
@@ -232,16 +224,19 @@ final class SelfUpdateChecker {
         return trimmed
     }
 
+    // Only numeric production tags; a malformed/prerelease tag is not evidence of currency.
+    static func stableParts(_ version: String) -> [Int]? {
+        let text = version.trimmingCharacters(in: .whitespacesAndNewlines)
+        let clean = text.first == "v" || text.first == "V" ? String(text.dropFirst()) : text
+        let fields = clean.split(separator: ".", omittingEmptySubsequences: false)
+        guard (1...3).contains(fields.count),
+              fields.allSatisfy({ !$0.isEmpty && $0.utf8.allSatisfy({ (48...57).contains($0) }) && Int($0) != nil }) else { return nil }
+        return fields.compactMap { Int($0) } + Array(repeating: 0, count: 3 - fields.count)
+    }
+
     static func isNewerVersion(_ candidate: String, than current: String) -> Bool {
-        let a = normalizeVersion(candidate).split(separator: ".").map { Int($0.prefix(while: \.isNumber)) ?? 0 }
-        let b = normalizeVersion(current).split(separator: ".").map { Int($0.prefix(while: \.isNumber)) ?? 0 }
-        let count = max(a.count, b.count)
-        for i in 0..<count {
-            let av = i < a.count ? a[i] : 0
-            let bv = i < b.count ? b[i] : 0
-            if av != bv { return av > bv }
-        }
-        return false
+        guard let a = stableParts(candidate), let b = stableParts(current) else { return false }
+        return b.lexicographicallyPrecedes(a)
     }
 
     struct SelectedAsset: Equatable {
@@ -261,7 +256,7 @@ final class SelfUpdateChecker {
             let lower = asset.name.lowercased()
             if lower == "sha256sums.txt" || lower == "checksums.txt" {
                 checksumsURL = asset.url
-            } else if lower.hasSuffix(".zip") && !lower.contains("windows") && !lower.contains("source") {
+            } else if ["housekeeper-macos-universal.zip", "housekeeper-macos-arm64.zip", "housekeeper-macos-x86_64.zip", "housekeeper-macos.zip"].contains(lower) {
                 if lower.contains("universal") {
                     universal = (asset.name, asset.url)
                 } else if lower.contains("arm64") || lower.contains("silicon") {
@@ -282,19 +277,19 @@ final class SelfUpdateChecker {
     }
 
     static func parseExpectedSHA256(_ checksumsText: String, assetName: String) -> String? {
-        for rawLine in checksumsText.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n") {
-            let parts = rawLine.split(whereSeparator: { $0 == " " || $0 == "\t" })
-            guard parts.count >= 2 else { continue }
-            let hash = String(parts[0]).trimmingCharacters(in: .whitespaces).lowercased()
-            let file = String(parts.last!).trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "*"))
-            let base = URL(fileURLWithPath: file).lastPathComponent
-            if (file.caseInsensitiveCompare(assetName) == .orderedSame || base.caseInsensitiveCompare(assetName) == .orderedSame),
-               hash.count == 64,
-               hash.allSatisfy({ $0.isHexDigit }) {
-                return hash
-            }
+        var found: String?
+        for line in checksumsText.split(whereSeparator: { $0.isNewline }) {
+            let parts = line.split(whereSeparator: { $0.isWhitespace })
+            guard let last = parts.last else { continue }
+            let name = last.first == "*" ? String(last.dropFirst()) : String(last)
+            guard name == assetName else { continue }
+            let hash = String(parts[0]).lowercased()
+            guard parts.count == 2, hash.utf8.count == 64,
+                  hash.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+                  found == nil || found == hash else { return nil }
+            found = hash
         }
-        return nil
+        return found
     }
 
     // MARK: - Commit Comparison (Developer Source Tree Fallback)

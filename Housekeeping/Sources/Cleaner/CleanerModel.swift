@@ -499,8 +499,11 @@ final class CleanerModel: ObservableObject {
         confirmationHint = nil
     }
 
+    private var pendingTrashReview: TrashSummary?
+
     func requestEmptyTrash() {
-        guard !trash.isEmpty else { return }
+        guard phase == .ready, !trash.isEmpty, trash.review != nil else { return }
+        pendingTrashReview = trash
         pendingAction = .emptyTrash
         pendingTitle = "Permanently empty your home Trash?"
         pendingDetail = "\(trash.count) item\(trash.count == 1 ? "" : "s"), \(trash.size.sizeDescription) currently in your Trash."
@@ -512,6 +515,7 @@ final class CleanerModel: ObservableObject {
     }
 
     func cancelPending() {
+        pendingTrashReview = nil
         pendingAction = nil
         confirmationText = ""
         confirmationHint = nil
@@ -536,7 +540,9 @@ final class CleanerModel: ObservableObject {
             // game — that is the one path where they are.
             perform(paths: pendingPaths, title: pendingAppName.map { "Uninstalled \($0)" } ?? "Uninstalled", noun: "item", intent: .explicitRemoval)
         case .emptyTrash:
-            emptyTrash()
+            let reviewed = pendingTrashReview ?? TrashSummary(unreadable: true)
+            pendingTrashReview = nil
+            emptyTrash(reviewed: reviewed)
         }
     }
 
@@ -559,10 +565,10 @@ final class CleanerModel: ObservableObject {
                         self?.receiveCleanupProgress(progress)
                     }
                 }
-                let outcome = await Task.detached(priority: .userInitiated) {
-                    Self.movePathsDirectlyToTrash(paths: paths, intent: intent, onProgress: reportProgress)
+                let (outcome, refreshed) = await Task.detached(priority: .userInitiated) {
+                    (Self.movePathsDirectlyToTrash(paths: paths, intent: intent, onProgress: reportProgress), TrashService().read())
                 }.value
-                self?.absorbDirectTrash(moved: outcome.moved, failed: outcome.failed, title: title, noun: noun)
+                self?.absorbDirectTrash(moved: outcome.moved, failed: outcome.failed, refreshed: refreshed, title: title, noun: noun)
                 return
             }
 
@@ -593,67 +599,71 @@ final class CleanerModel: ObservableObject {
         }
     }
 
-    private nonisolated static func movePathsDirectlyToTrash(
-        paths: [String],
-        intent: CleanupIntent,
+    /// The caller orders named apps before the related files the owner
+    /// selected. Keep those files if moving the application itself fails.
+    nonisolated static func movePathsDirectlyToTrash(
+        paths: [String], intent: CleanupIntent,
+        protection: ProtectionList = ProtectionList(),
+        trashOne: (URL) throws -> Void = trashDirectly,
         onProgress: @escaping @Sendable (UninstallProgress) -> Void
     ) -> (moved: Set<String>, failed: [String]) {
-        let fm = FileManager.default
-        let protection = ProtectionList()
-        var moved = Set<String>()
-        var failed: [String] = []
-        let total = paths.count
-
-        for (idx, path) in paths.enumerated() {
+        var moved = Set<String>(), failed: [String] = []
+        let prerequisite = intent == .explicitRemoval ? paths.first : nil
+        for (index, path) in paths.enumerated() {
             let url = URL(fileURLWithPath: path)
-            onProgress(UninstallProgress(phase: .moving, path: path, completed: idx, total: total))
-
+            onProgress(.init(phase: .moving, path: path, completed: index, total: paths.count))
+            if let prerequisite, path != prerequisite, !moved.contains(prerequisite) {
+                failed.append("\(url.lastPathComponent) — kept because the app was not moved")
+                continue
+            }
             if protection.isProtected(url) {
                 failed.append("\(url.lastPathComponent) — on your Leave Alone list")
                 continue
             }
-            if case .refused(let refusal) = ProtectedDataPolicy.verdict(for: url, intent: intent) {
-                failed.append("\(url.lastPathComponent) — \(refusal)")
+            if case .refused(let why) = ProtectedDataPolicy.verdict(for: url, intent: intent) {
+                failed.append("\(url.lastPathComponent) — \(why)")
                 continue
             }
-            guard fm.fileExists(atPath: path) else {
-                moved.insert(path)
+            var info = stat()
+            guard lstat(path, &info) == 0 else {
+                failed.append("\(url.lastPathComponent) — no longer available; nothing was moved")
                 continue
             }
-
             do {
-                try fm.trashItem(at: url, resultingItemURL: nil)
+                try trashOne(url)
                 moved.insert(path)
             } catch {
-                // Finder fallback prompts macOS password cleanly for root-owned /Applications items.
-                let escaped = path
-                    .replacingOccurrences(of: "\\", with: "\\\\")
-                    .replacingOccurrences(of: "\"", with: "\\\"")
-                let proc = Process()
-                proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-                proc.arguments = ["-e", "tell application \"Finder\" to delete (POSIX file \"\(escaped)\" as alias)"]
-                let errPipe = Pipe()
-                proc.standardError = errPipe
-                proc.standardOutput = FileHandle.nullDevice
-                try? proc.run()
-                proc.waitUntilExit()
-                if !fm.fileExists(atPath: path) {
-                    moved.insert(path)
-                } else {
-                    let rawErr = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-                    if rawErr.localizedCaseInsensitiveContains("user canceled") || rawErr.contains("(-128)") {
-                        failed.append("\(url.lastPathComponent) — administrator prompt was cancelled")
-                    } else {
-                        failed.append("\(url.lastPathComponent) — \(error.localizedDescription)")
-                    }
-                }
+                failed.append("\(url.lastPathComponent) — \(error.localizedDescription)")
             }
         }
-        onProgress(UninstallProgress(phase: .finished, path: nil, completed: total, total: total))
+        onProgress(.init(phase: .finished, path: nil, completed: paths.count, total: paths.count))
         return (moved, failed)
     }
 
-    private func absorbDirectTrash(moved: Set<String>, failed: [String], title: String, noun: String) {
+    private nonisolated static func trashDirectly(_ url: URL) throws {
+        let fm = FileManager.default
+        do {
+            try fm.trashItem(at: url, resultingItemURL: nil)
+        } catch {
+            // Finder aliases follow symbolic links; only the link itself was
+            // selected. Never use Finder as the fallback for a link.
+            var before = stat()
+            guard lstat(url.path, &before) == 0, before.st_mode & S_IFMT != S_IFLNK else { throw error }
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            proc.arguments = ["-e", "on run argv", "-e", "set itemPath to item 1 of argv",
+                              "-e", "tell application \"Finder\" to delete (POSIX file itemPath as alias)",
+                              "-e", "end run", "--", url.path]
+            proc.standardOutput = FileHandle.nullDevice
+            proc.standardError = FileHandle.nullDevice
+            try proc.run()
+            proc.waitUntilExit()
+            guard proc.terminationReason == .exit, proc.terminationStatus == 0,
+                  lstat(url.path, &before) != 0, errno == ENOENT else { throw error }
+        }
+    }
+
+    private func absorbDirectTrash(moved: Set<String>, failed: [String], refreshed: TrashSummary, title: String, noun: String) {
         var sizes: [String: Int64] = [:]
         for candidate in candidates { sizes[candidate.id] = candidate.size }
         for app in apps {
@@ -670,7 +680,7 @@ final class CleanerModel: ObservableObject {
             copy.isSelected = false
             return copy
         }
-        trash = TrashService().read()
+        trash = refreshed
         failures = failed
 
         var sentence = "\(title): \(moved.count) \(noun)\(moved.count == 1 ? "" : "s") (\(movedBytes.sizeDescription)) moved to Trash."
@@ -732,19 +742,19 @@ final class CleanerModel: ObservableObject {
         phase = .ready
     }
 
-    private func emptyTrash() {
+    private func emptyTrash(reviewed: TrashSummary) {
         let service = TrashService()
         Task { @MainActor [weak self] in
-            let result = await Task.detached(priority: .userInitiated) {
-                service.empty()
+            let (result, refreshed) = await Task.detached(priority: .userInitiated) {
+                (service.empty(reviewed: reviewed), service.read())
             }.value
-            self?.trash = TrashService().read()
+            self?.trash = refreshed
             self?.failures = result.failures
             if result.removedCount == 0 {
-                self?.outcome = result.failures.isEmpty ? "The home Trash was already empty." : "No files were removed. See the details below."
+                self?.outcome = result.failures.isEmpty ? "The home Trash was already empty." : "Removal stopped. Review the refreshed Trash and the details below."
             } else {
                 let count = "\(result.removedCount) item\(result.removedCount == 1 ? "" : "s")"
-                let detail = result.failures.isEmpty ? "This cannot be undone." : "\(result.failures.count) could not be removed."
+                let detail = result.failures.isEmpty ? "This cannot be undone." : "Removal stopped before finishing. Review the remaining items."
                 self?.outcome = "Permanently removed \(count) from the home Trash. \(detail)"
             }
             self?.workProgress = nil

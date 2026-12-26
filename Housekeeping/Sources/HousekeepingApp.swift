@@ -595,6 +595,17 @@ enum HousekeeperAcceptanceRunner {
             ?? FileManager.default.temporaryDirectory.appendingPathComponent("hk-acc-\(ProcessInfo.processInfo.processIdentifier)").path
         let shotsDirPath = argValue("--screenshots-dir", in: arguments)
 
+        // Acceptance is a disposable test harness, not a way to delete or
+        // overwrite arbitrary directories, preferences or previous reports.
+        let outputURL = URL(fileURLWithPath: outPath)
+        let fm = FileManager.default
+        guard (phase == "primary" || phase == "relaunch"),
+              (suiteName.hasPrefix("com.housekeeper.acceptance.") || suiteName.hasPrefix("com.dot.adversarial.")),
+              !fm.fileExists(atPath: outputURL.path),
+              (try? outputURL.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true else {
+            fputs("Refusing non-isolated acceptance preferences, phase or existing report.\n", stderr)
+            return 2
+        }
         guard let defaults = UserDefaults(suiteName: suiteName) else {
             fputs("Could not create isolated UserDefaults suite\n", stderr)
             return 2
@@ -630,7 +641,33 @@ enum HousekeeperAcceptanceRunner {
             "clusters=\(ssLocs.count)/\(expectedClusters), std=\(ssMeta.standardServers)/\(expectedStd), static=\(ssMeta.staticServers)/\(expectedStatic), cities=\(ssMeta.cityCount)/\(expectedCities)"
         )
 
-        let workURL = URL(fileURLWithPath: workDirPath, isDirectory: true)
+        let workURL = URL(fileURLWithPath: workDirPath, isDirectory: true).standardizedFileURL.resolvingSymlinksInPath()
+        let temporaryRoots = [
+            fm.temporaryDirectory.standardizedFileURL.resolvingSymlinksInPath().path,
+            URL(fileURLWithPath: "/private/tmp", isDirectory: true).standardizedFileURL.resolvingSymlinksInPath().path
+        ]
+        let marker = workURL.appendingPathComponent(".dot-acceptance-owner")
+        do {
+            guard temporaryRoots.contains(where: { workURL.path.hasPrefix($0 + "/") }) else {
+                throw CocoaError(.fileWriteNoPermission)
+            }
+            if phase == "primary" {
+                try fm.createDirectory(at: workURL, withIntermediateDirectories: true)
+                guard try fm.contentsOfDirectory(atPath: workURL.path).isEmpty else {
+                    throw CocoaError(.fileWriteFileExists)
+                }
+                try Data(suiteName.utf8).write(to: marker, options: .withoutOverwriting)
+            } else {
+                guard try Data(contentsOf: marker) == Data(suiteName.utf8),
+                      try containsNoSymlinks(workURL) else {
+                    throw CocoaError(.fileReadNoPermission)
+                }
+            }
+        } catch {
+            record("isolated_work_dir", false, "Refusing a nonempty, non-temporary or unowned test directory; nothing was cleared.")
+            writeReport(outPath: outPath, phase: phase, fixturePath: fixturePath, suiteName: suiteName, checks: checks, screenshots: screenshots)
+            return 2
+        }
         let appsA = workURL.appendingPathComponent("AppsA", isDirectory: true)
         let appsB = workURL.appendingPathComponent("AppsB", isDirectory: true)
         let untrustedDir = workURL.appendingPathComponent("Untrusted", isDirectory: true)
@@ -697,13 +734,12 @@ enum HousekeeperAcceptanceRunner {
                 "persisted=\(persistedOK), uninstallPruned=\(uninstallPrunedOK), cleared=\(clearedOK), clearedPersisted=\(clearedPersistedOK)"
             )
 
-            writeReport(outPath: outPath, phase: phase, fixturePath: fixturePath, suiteName: suiteName, checks: checks, screenshots: screenshots)
-            return checks.allSatisfy(\.passed) ? 0 : 1
+            let wroteReport = writeReport(outPath: outPath, phase: phase, fixturePath: fixturePath, suiteName: suiteName, checks: checks, screenshots: screenshots)
+            return wroteReport && checks.allSatisfy(\.passed) ? 0 : 1
         }
 
         // Primary phase
         do {
-            try? FileManager.default.removeItem(at: workURL)
             try FileManager.default.createDirectory(at: appsA, withIntermediateDirectories: true)
             try FileManager.default.createDirectory(at: appsB, withIntermediateDirectories: true)
             try FileManager.default.createDirectory(at: untrustedDir, withIntermediateDirectories: true)
@@ -1058,14 +1094,47 @@ enum HousekeeperAcceptanceRunner {
             "notConn=\(notConnState.rawValue), evErr=\(evErrLocs.count), evValid=\(evValidLocs.count), wsErr=\(wsErrLocs.count), badPorts=\(badPorts.count), goodPorts=\(goodPorts.count), bogusOutcome=\(String(describing: bogusRes?.outcome))"
         )
 
+        // A real TrashService call in a synthetic home in this runner's
+        // private work directory. Never touch the logged-in user's Trash.
+        do {
+            let fixtureHome = workURL.appendingPathComponent("SyntheticTrashHome")
+            let service = TrashService(home: fixtureHome)
+            try fm.createDirectory(at: service.trashURL, withIntermediateDirectories: true)
+            let first = service.trashURL.appendingPathComponent("reviewed.txt")
+            let late = service.trashURL.appendingPathComponent("late.txt")
+            try Data("reviewed".utf8).write(to: first, options: .withoutOverwriting)
+            let snapshot = service.read()
+            try Data("late".utf8).write(to: late, options: .withoutOverwriting)
+            let refusal = service.empty(reviewed: snapshot)
+            let preserved = refusal.removedCount == 0 && !refusal.failures.isEmpty &&
+                fm.fileExists(atPath: first.path) && fm.fileExists(atPath: late.path)
+            let fresh = service.empty(reviewed: service.read())
+            record("A7_reviewed_trash_identity", snapshot.count == 1 && preserved &&
+                fresh.removedCount == 2 && fresh.failures.isEmpty && service.read().count == 0,
+                "Late entry preserved on stale review: \(preserved); fresh review removed \(fresh.removedCount) fixture entries.")
+        } catch {
+            record("A7_reviewed_trash_identity", false, "Synthetic Trash fixture failed: \(error)")
+        }
+
         routesWin.orderOut(nil)
         routesWin.contentView = nil
         routesWin.close()
         defaults.synchronize()
-        writeReport(outPath: outPath, phase: phase, fixturePath: fixturePath, suiteName: suiteName, checks: checks, screenshots: screenshots)
-        return checks.allSatisfy(\.passed) ? 0 : 1
+        let wroteReport = writeReport(outPath: outPath, phase: phase, fixturePath: fixturePath, suiteName: suiteName, checks: checks, screenshots: screenshots)
+        return wroteReport && checks.allSatisfy(\.passed) ? 0 : 1
     }
 
+    private static func containsNoSymlinks(_ root: URL) throws -> Bool {
+        guard let children = FileManager.default.enumerator(
+            at: root, includingPropertiesForKeys: [.isSymbolicLinkKey]
+        ) else { return false }
+        for case let child as URL in children {
+            guard try child.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else { return false }
+        }
+        return true
+    }
+
+    @discardableResult
     private static func writeReport(
         outPath: String,
         phase: String,
@@ -1073,7 +1142,7 @@ enum HousekeeperAcceptanceRunner {
         suiteName: String,
         checks: [CheckRecord],
         screenshots: [String]
-    ) {
+    ) -> Bool {
         let report = AcceptanceReport(
             app: "Housekeeper",
             phase: phase,
@@ -1085,8 +1154,13 @@ enum HousekeeperAcceptanceRunner {
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? encoder.encode(report) {
-            try? data.write(to: URL(fileURLWithPath: outPath))
+        do {
+            let data = try encoder.encode(report)
+            try data.write(to: URL(fileURLWithPath: outPath), options: .withoutOverwriting)
+            return true
+        } catch {
+            fputs("Could not write a new acceptance report.\n", stderr)
+            return false
         }
     }
 }

@@ -1,17 +1,56 @@
 // Housekeeping — Clean Up: the Trash, read and (only on request) emptied
 
 import Foundation
+import Darwin
 
-/// The one place in the app where something can be lost. It is kept in a file
-/// of its own, with a single guard at the bottom, so that the rule is easy to
-/// see: this can only ever touch the direct contents of the home folder's Trash.
+/// A confirmation approves specific entries in one Trash, not a path that
+/// might contain different files by the time the dialog is answered.
+struct TrashReview: Equatable, Sendable {
+    struct Identity: Hashable, Sendable {
+        let device: dev_t
+        let inode: ino_t
+        let type: mode_t
+        let birthSeconds: Int
+        let birthNanos: Int
+        init(_ value: stat) {
+            device = value.st_dev; inode = value.st_ino; type = value.st_mode & S_IFMT
+            birthSeconds = value.st_birthtimespec.tv_sec; birthNanos = value.st_birthtimespec.tv_nsec
+        }
+    }
+    struct Entry: Equatable, Sendable {
+        let name: String
+        let identity: Identity
+        let seconds: Int
+        let nanos: Int
+        let linkCount: nlink_t
+        let modifiedSeconds: Int
+        let modifiedNanos: Int
+        let children: [Entry]
+        let bytes: Int64
+        init(_ name: String, _ info: stat, children: [Entry]) {
+            self.name = name; identity = Identity(info)
+            seconds = info.st_ctimespec.tv_sec; nanos = info.st_ctimespec.tv_nsec
+            linkCount = info.st_nlink; modifiedSeconds = info.st_mtimespec.tv_sec; modifiedNanos = info.st_mtimespec.tv_nsec
+            self.children = children
+            bytes = identity.type == S_IFREG ? info.st_blocks * 512 : children.reduce(0) { $0 + $1.bytes }
+        }
+        func matches(_ info: stat, linksRemoved: Int = 0) -> Bool {
+            guard identity == Identity(info) else { return false }
+            if seconds == info.st_ctimespec.tv_sec && nanos == info.st_ctimespec.tv_nsec { return true }
+            // Unlinking another reviewed name for this same inode changes its
+            // ctime, but not its contents or modification time.
+            return linksRemoved > 0 && identity.type == S_IFREG &&
+                Int(info.st_nlink) + linksRemoved == Int(linkCount) &&
+                info.st_mtimespec.tv_sec == modifiedSeconds && info.st_mtimespec.tv_nsec == modifiedNanos
+        }
+    }
+    let root: Identity
+    let items: [Entry]
+}
+
 struct TrashService {
     let home: URL
-
-    init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
-        self.home = home.standardizedFileURL
-    }
-
+    init(home: URL = FileManager.default.homeDirectoryForCurrentUser) { self.home = home.standardizedFileURL }
     var trashURL: URL { home.appendingPathComponent(".Trash", isDirectory: true) }
 
     struct EmptyResult: Sendable {
@@ -20,69 +59,122 @@ struct TrashService {
         var failures: [String] = []
     }
 
-    static func summary() -> TrashSummary {
-        let service = TrashService()
-        return service.read()
-    }
+    static func summary() -> TrashSummary { TrashService().read() }
 
     func read() -> TrashSummary {
-        var summary = TrashSummary()
-        let contents: [URL]
         do {
-            contents = try checkedContents()
-        } catch {
-            summary.unreadable = true
-            return summary
-        }
-
-        for item in contents where item.lastPathComponent != ".DS_Store" {
-            summary.count += 1
-            summary.size += CleanerScanner.size(of: item)
-        }
-        return summary
+            return try withTrash { fd in
+                let review = try snapshot(fd)
+                return TrashSummary(count: review.items.count, size: review.items.reduce(0) { $0 + $1.bytes }, review: review)
+            }
+        } catch { return TrashSummary(unreadable: true, failureReason: error.localizedDescription) }
     }
 
-    /// Removes what is in the Trash. This is the one irreversible action in the
-    /// app: there is no Quarantine copy afterwards. The caller is responsible
-    /// for having asked first, in words.
-    func empty(progress: @Sendable (Int, Int) -> Void = { _, _ in }) -> EmptyResult {
-        let contents: [URL]
-        do {
-            contents = try checkedContents()
-        } catch {
-            return EmptyResult(failures: ["Could not read the home Trash. Nothing was removed. \(error.localizedDescription)"])
-        }
+    func empty(reviewed: TrashSummary, progress: @Sendable (Int, Int) -> Void = { _, _ in }) -> EmptyResult {
         var result = EmptyResult()
-
-        for (offset, item) in contents.enumerated() {
-            progress(offset, contents.count)
-            guard item.lastPathComponent != ".DS_Store" else { continue }
-            let size = CleanerScanner.size(of: item)
-            do {
-                try FileManager.default.removeItem(at: item)
-                result.removedCount += 1
-                result.removedBytes += size
-            } catch {
-                result.failures.append("\(item.lastPathComponent) — \(error.localizedDescription)")
+        do {
+            guard !reviewed.unreadable, let review = reviewed.review else { throw Refusal.unreadable }
+            try withTrash { fd in
+                guard try snapshot(fd) == review else { throw Refusal.changed }
+                var linksRemoved: [TrashReview.Identity: Int] = [:]
+                for (offset, item) in review.items.enumerated() {
+                    progress(offset, review.items.count)
+                    try Task.checkCancellation()
+                    try remove(item, from: fd, linksRemoved: &linksRemoved)
+                    result.removedCount += 1
+                    result.removedBytes += item.bytes
+                }
+                progress(review.items.count, review.items.count)
             }
-        }
-        progress(contents.count, contents.count)
+        } catch { result.failures.append(error.localizedDescription) }
         return result
     }
 
-    /// Check the actual directory, not just the path we built. A folder that
-    /// is missing, is not a directory, or is a link must never be used here.
-    private func checkedContents() throws -> [URL] {
-        let url = trashURL
-        let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-        guard values.isDirectory == true, values.isSymbolicLink == false else {
-            throw CocoaError(.fileReadUnsupportedScheme)
+    private enum Refusal: LocalizedError {
+        case changed, unreadable, tooLarge
+        var errorDescription: String? {
+            switch self {
+            case .changed: return "The Trash changed. Removal stopped. Review its current contents before trying again."
+            case .unreadable: return "Could not safely read everything in the home Trash. Use Finder to review it."
+            case .tooLarge: return "This Trash is too large to verify safely here. Review and empty it in Finder."
+            }
         }
-        return try FileManager.default.contentsOfDirectory(
-            at: url, includingPropertiesForKeys: nil, options: []
-        )
     }
 
+    private var directoryFlags: Int32 { O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC }
+
+    private func withTrash<T>(_ body: (Int32) throws -> T) throws -> T {
+        let fd = open(trashURL.path, directoryFlags)
+        guard fd >= 0 else { throw Refusal.unreadable }
+        defer { close(fd) }
+        return try body(fd)
+    }
+
+    private func snapshot(_ fd: Int32) throws -> TrashReview {
+        var root = stat(), budget = 100_000
+        guard fstat(fd, &root) == 0 else { throw Refusal.unreadable }
+        return try TrashReview(root: .init(root), items: list(fd, device: root.st_dev, depth: 0, budget: &budget))
+    }
+
+    private func list(_ parent: Int32, device: dev_t, depth: Int, budget: inout Int) throws -> [TrashReview.Entry] {
+        try Task.checkCancellation()
+        guard depth < 128 else { throw Refusal.tooLarge }
+        let copy = openat(parent, ".", directoryFlags)
+        guard copy >= 0 else { throw Refusal.unreadable }
+        guard let dir = fdopendir(copy) else { close(copy); throw Refusal.unreadable }
+        defer { closedir(dir) }
+        var entries: [TrashReview.Entry] = []
+        while true {
+            try Task.checkCancellation()
+            errno = 0
+            guard let raw = readdir(dir) else {
+                if errno != 0 { throw Refusal.unreadable }; break
+            }
+            let name = withUnsafeBytes(of: &raw.pointee.d_name) {
+                String(validatingCString: $0.baseAddress!.assumingMemoryBound(to: CChar.self))
+            }
+            guard let name else { throw Refusal.unreadable }
+            if name == "." || name == ".." || (depth == 0 && name == ".DS_Store") { continue }
+            guard budget > 0 else { throw Refusal.tooLarge }
+            budget -= 1
+            var info = stat()
+            guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_dev == device else { throw Refusal.unreadable }
+            var children: [TrashReview.Entry] = []
+            if info.st_mode & S_IFMT == S_IFDIR {
+                let child = openat(parent, name, directoryFlags)
+                guard child >= 0 else { throw Refusal.unreadable }
+                defer { close(child) }
+                var opened = stat()
+                guard fstat(child, &opened) == 0, TrashReview.Identity(opened) == TrashReview.Identity(info) else { throw Refusal.changed }
+                children = try list(child, device: device, depth: depth + 1, budget: &budget)
+            }
+            entries.append(.init(name, info, children: children))
+        }
+        return entries.sorted { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
+    }
+
+    /// Never remove a directory recursively by path. Unlink only reviewed
+    /// leaves, then remove the now-empty directory. An unexpected new child
+    /// therefore survives even if it arrives after preflight.
+    private func remove(_ item: TrashReview.Entry, from parent: Int32, linksRemoved: inout [TrashReview.Identity: Int]) throws {
+        try Task.checkCancellation()
+        var info = stat()
+        guard fstatat(parent, item.name, &info, AT_SYMLINK_NOFOLLOW) == 0, item.matches(info, linksRemoved: linksRemoved[item.identity] ?? 0) else { throw Refusal.changed }
+        let isDirectory = item.identity.type == S_IFDIR
+        if isDirectory {
+            let child = openat(parent, item.name, directoryFlags)
+            guard child >= 0 else { throw Refusal.unreadable }
+            defer { close(child) }
+            guard fstat(child, &info) == 0, item.matches(info) else { throw Refusal.changed }
+            for entry in item.children { try remove(entry, from: child, linksRemoved: &linksRemoved) }
+            guard fstatat(parent, item.name, &info, AT_SYMLINK_NOFOLLOW) == 0, TrashReview.Identity(info) == item.identity else { throw Refusal.changed }
+        }
+        guard unlinkat(parent, item.name, isDirectory ? AT_REMOVEDIR : 0) == 0 else {
+            if errno == ENOTEMPTY { throw Refusal.changed }
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        if item.identity.type == S_IFREG && item.linkCount > 1 { linksRemoved[item.identity, default: 0] += 1 }
+    }
 }
 
 // MARK: - APFS Purgeable Space & Local Snapshots

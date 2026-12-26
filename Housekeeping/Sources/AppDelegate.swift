@@ -14,6 +14,23 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    @MainActor
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let owner = RouteEngine.tunnelOwner else { return .terminateNow }
+        owner.stop()
+        Task { @MainActor in
+            await owner.waitForIdle()
+            // If cleanup failed, keep the warning visible. A second explicit
+            // quit can leave the connection under the VPN client's control.
+            if case .disconnectFailed = owner.stopReason {
+                sender.reply(toApplicationShouldTerminate: false)
+            } else {
+                sender.reply(toApplicationShouldTerminate: true)
+            }
+        }
+        return .terminateLater
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // One window, and only one. Left on, macOS adds window tabbing, which
         // puts "Show Tab Bar" and "Show All Tabs" in the View menu as disabled
@@ -89,10 +106,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         SpeedTestEngine.shared.cancel()
 
-        // A route test owns the machine's only tunnel while it runs. Quitting the
-        // app in the middle of one must not leave that tunnel holding the default
-        // route — that is how a Mac loses the internet until it is restarted.
-        RouteEngine.rescueAtQuitIfNeeded()
         // The housekeeper's runtime is a child process holding most of a gigabyte
         // while it is up, and it is nobody else's to shut down. Left alone it outlives
         // the app that started it, still resident and still listening, with nothing

@@ -43,6 +43,9 @@ jobs:
       - name: Run safety and local fake-MCP tests
         run: |
           bash script/test_safety.sh
+          bash script/test_local_runtime_privacy.sh
+          bash script/test_wiring_consent.sh
+          python3 script/test_export_literals.py
           python3 script/test_background_mcp.py
       - name: Compile and package the complete universal app
         run: bash script/package_release.sh "$RUNNER_TEMP/dist"

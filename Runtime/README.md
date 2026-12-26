@@ -28,8 +28,10 @@ FFmpeg build options and linked codecs are available from the bundled executable
 `-version` output. FFmpeg source is at `https://ffmpeg.org/releases/`; vendor build
 instructions and external-library sources are linked on the vendor pages above.
 Python's license is retained in the bundle's `bin/licenses` folder; Mutagen is GPL-2.0-or-later;
-the GPL-enabled FFmpeg builds retain their upstream licensing. Source and build
-details remain available alongside this distribution.
+the GPL-enabled FFmpeg builds retain their upstream licensing. The current manifest pins project inputs, not every linked library and vendor patch.
+A complete corresponding-source handoff for both architectures remains a release gate.
+Packaging runs both slices of FFmpeg and FFprobe to capture their actual notices;
+Intel 9.0-tessus reports GPL v3-or-later, whereas the ARM 9.0 build reports GPL v2-or-later.
 
 `python3 script/verify_universal_bundle.py <bundle-or-runtime-folder>` scans every
 native file and rejects missing slices or absolute references to non-system

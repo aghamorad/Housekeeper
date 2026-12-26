@@ -154,13 +154,14 @@ struct RoutesView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .frame(maxWidth: 280)
+            .accessibilityLabel("Route Sweep panel")
 
             Spacer(minLength: 6)
 
             if model.engine.isRunning { runningChip }
 
             if compactPane == .setup, !model.engine.results.isEmpty {
-                Text("\(model.engine.results.count) tested")
+                Text("\(model.engine.testedCount) tested")
                     .font(style.smallFont)
                     .foregroundColor(style.secondaryText)
             }
@@ -320,6 +321,7 @@ struct RoutesView: View {
             .labelsHidden()
             .frame(width: compact ? 148 : 168)
             .disabled(busy)
+            .accessibilityLabel("Sweep mode")
             .help("Simple picks the settings and explains the result. Advanced exposes every control.")
 
             ThemeButton(
@@ -347,7 +349,7 @@ struct RoutesView: View {
             ThemeButton(
                 title: "Clear",
                 systemImage: "trash",
-                isEnabled: !model.engine.results.isEmpty && !busy,
+                isEnabled: model.engine.accounting.scheduled > 0 && !busy,
                 help: "Throw the measured results away. They can be taken again at any time.",
                 iconOnly: compact
             ) {
@@ -1422,7 +1424,7 @@ struct RoutesView: View {
     // MARK: - The results column
 
     @ViewBuilder
-    private var resultsColumn: some View {
+    var resultsColumn: some View {
         if model.uiMode == .simple {
             simpleResults
         } else {
@@ -1435,6 +1437,8 @@ struct RoutesView: View {
             VStack(alignment: .leading, spacing: 14) {
                 if model.engine.isRunning {
                     inProgressCard
+                } else if hasUntestedRun {
+                    untestedRunCard
                 } else if model.engine.results.isEmpty {
                     nothingYetCard
                 } else if let best = bestResult {
@@ -1451,10 +1455,12 @@ struct RoutesView: View {
     private var inProgressCard: some View {
         ThemePanel(padding: 14) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Trying route \(model.engine.completedCount + 1) of \(model.engine.totalCount)")
+                Text(model.engine.isStopping ? "Stopping…" : (model.engine.totalCount == 0 ? "Measuring this connection" : "\(model.engine.testedCount) of \(model.engine.totalCount) tested"))
                     .font(style.labelFont)
                     .foregroundColor(style.text)
-                Text("Leave the app open and let the connection come and go — that is the test working, not a fault.")
+                Text(model.providerManagesSystemTunnel
+                     ? "Leave the app open while it switches and tests tunnels."
+                     : "Checking endpoints directly. Your active VPN stays connected.")
                     .font(style.smallFont)
                     .foregroundColor(style.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1464,6 +1470,28 @@ struct RoutesView: View {
                     .foregroundColor(style.secondaryText)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var hasUntestedRun: Bool {
+        !model.engine.isRunning && !model.engine.isStopping && model.engine.totalCount > 0 && model.engine.testedCount == 0
+    }
+
+    private var untestedRunCard: some View {
+        let counts = model.engine.accounting
+        return ThemePanel(padding: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(model.engine.stopReason?.title ?? "No routes tested", systemImage: "info.circle")
+                    .font(style.labelFont)
+                Text("No routes were tested.")
+                Text("\(counts.scheduled) scheduled · \(counts.skipped) skipped · \(counts.canceled) canceled")
+                    .foregroundColor(style.secondaryText)
+                if let reason = model.engine.stopReason, reason != .completed {
+                    Text(reason.detail).font(style.smallFont)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
         }
     }
 
@@ -1695,7 +1723,11 @@ struct RoutesView: View {
 
     @ViewBuilder
     private var advancedResults: some View {
-        if model.engine.results.isEmpty && !model.engine.isRunning {
+        if hasUntestedRun {
+            untestedRunCard
+                .padding(16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } else if model.engine.results.isEmpty && !model.engine.isRunning {
             VStack {
                 Spacer()
                 quickStartStageCard
@@ -1722,17 +1754,25 @@ struct RoutesView: View {
     }
 
     private var summaryStrip: some View {
-        HStack(alignment: .top, spacing: 18) {
-            StatTile(label: model.engine.skippedCount > 0 ? "Processed" : "Tested", value: "\(model.engine.completedCount)/\(model.engine.totalCount)")
-            StatTile(
-                label: "Reachable",
-                value: "\(model.reachableCount)",
-                caption: model.engine.testedCount > 0
-                    ? "\(Int((reachableFraction * 100).rounded()))% of tested"
-                    : nil
-            )
-            StatTile(label: "Best route", value: bestResult.map(routeHeadline) ?? "—")
-            StatTile(label: "Best ping", value: fastestPing.map { "\(Int($0.rounded())) ms" } ?? "—", caption: baselineCaption)
+        let headline = bestResult.map(routeHeadline) ?? "—"
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 14) {
+                StatTile(label: "Tested", value: "\(model.engine.testedCount)/\(model.engine.totalCount)")
+                StatTile(label: "Reachable", value: "\(model.reachableCount)", caption: model.engine.testedCount > 0
+                    ? "\(Int((reachableFraction * 100).rounded()))% of tested" : nil)
+                StatTile(label: "Best ping", value: fastestPing.map { "\(Int($0.rounded())) ms" } ?? "—", caption: baselineCaption)
+            }
+            // A datacenter name or hostname needs more than one fourth of a narrow pane.
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Best route").font(style.smallFont).foregroundColor(style.secondaryText)
+                Text(headline).font(style.bodyFont).foregroundColor(style.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            if model.engine.accounting.canceled + model.engine.accounting.skipped > 0 {
+                Text("\(model.engine.accounting.skipped) skipped · \(model.engine.accounting.canceled) canceled")
+                    .font(style.smallFont).foregroundColor(style.secondaryText)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -1771,6 +1811,10 @@ struct RoutesView: View {
                 .font(style.smallFont)
                 .foregroundColor(style.secondaryText)
             Spacer()
+            Image(systemName: "arrow.left.and.right")
+                .foregroundColor(style.secondaryText)
+                .help("Scroll sideways in the table for more columns.")
+                .accessibilityLabel("Scroll sideways for more columns")
             Text("Order")
                 .font(style.smallFont)
                 .foregroundColor(style.secondaryText)
@@ -1781,6 +1825,7 @@ struct RoutesView: View {
             }
             .pickerStyle(.menu)
             .labelsHidden()
+            .accessibilityLabel("Result order")
             .frame(width: 150)
         }
         .padding(.horizontal, 16)

@@ -213,6 +213,9 @@ stage() {
   local bookbind_dst="$app/Contents/Resources/Bookbind"
   ditto "$BOOKBIND_SRC" "$bookbind_dst"
   ditto "$BOOKBIND_BIN" "$bookbind_dst/bin"
+  bash "$ROOT_DIR/script/capture_media_notices.sh" "$bookbind_dst/bin" "$bookbind_dst/bin/licenses"
+  cp "$ROOT_DIR/LICENSE" "$app/Contents/Resources/Housekeeper-MIT.txt"
+  cp "$ROOT_DIR/LICENSING.md" "$app/Contents/Resources/Licensing.md"
 
   sign --deep "$app"
   codesign --verify --deep --strict "$app"
