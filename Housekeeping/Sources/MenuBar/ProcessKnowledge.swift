@@ -257,6 +257,48 @@ public struct AIMemoryBloatTracker: Sendable {
     }
 }
 
+/// Rate-limits active macOS notifications for GPU/MLX memory bloat so the user
+/// receives one calm alert per offending worker PID rather than repeated nags.
+public struct GPUBloatNotificationGate: Sendable {
+    public static let cooldownSeconds: TimeInterval = 1800 // 30 minutes per PID
+
+    private var lastNotifiedByPID: [pid_t: Date] = [:]
+
+    public init() {}
+
+    public mutating func prune(keeping activePIDs: Set<pid_t>) {
+        lastNotifiedByPID = lastNotifiedByPID.filter { activePIDs.contains($0.key) }
+    }
+
+    public mutating func shouldNotify(
+        alert: GPUMemoryBloatAlert,
+        panelIsOpen: Bool,
+        at now: Date = Date()
+    ) -> Bool {
+        guard !panelIsOpen else { return false }
+        if let last = lastNotifiedByPID[alert.pid], now.timeIntervalSince(last) < Self.cooldownSeconds {
+            return false
+        }
+        lastNotifiedByPID[alert.pid] = now
+        return true
+    }
+
+    public static func notificationCopy(for alert: GPUMemoryBloatAlert) -> (title: String, body: String) {
+        let currentGB = String(format: "%.1f GB", Double(alert.currentBytes) / 1_073_741_824.0)
+        let swapPart: String
+        if alert.swapUsedBytes >= 512 * 1_048_576 {
+            let swapGB = String(format: "%.1f GB", Double(alert.swapUsedBytes) / 1_073_741_824.0)
+            swapPart = " (swap \(swapGB))"
+        } else {
+            swapPart = ""
+        }
+        return (
+            title: "High AI memory detected",
+            body: "\(alert.processName) is using \(currentGB)\(swapPart). Open Housekeeper to inspect or copy the diagnostic."
+        )
+    }
+}
+
 // MARK: - Real RAM Cleanup Planner (Zero Placebo Purge)
 
 public struct RAMCleanupItem: Identifiable, Equatable, Sendable {

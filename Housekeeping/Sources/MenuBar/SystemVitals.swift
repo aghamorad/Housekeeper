@@ -16,6 +16,7 @@ import AppKit
 import Darwin
 import IOKit
 import IOKit.ps
+import UserNotifications
 
 struct ProcessLoad: Identifiable, Equatable {
     let id: pid_t
@@ -74,12 +75,15 @@ enum SystemHealthAlert: Equatable {
     case sustainedCPU
     case seriousThermal
     case criticalThermal
+    case gpuMemoryBloat(processName: String, memoryGB: Double)
 
     var title: String {
         switch self {
         case .sustainedCPU: return "Sustained high CPU load"
         case .seriousThermal: return "Mac under serious thermal pressure"
         case .criticalThermal: return "Mac under critical thermal pressure"
+        case .gpuMemoryBloat(let name, let gb):
+            return String(format: "AI memory bloat: %@ (%.1f GB)", name, gb)
         }
     }
 
@@ -91,11 +95,20 @@ enum SystemHealthAlert: Equatable {
             return "macOS reports serious thermal pressure. Check ventilation and running work."
         case .criticalThermal:
             return "macOS reports critical thermal pressure. Reduce heavy work and check cooling."
+        case .gpuMemoryBloat(let name, let gb):
+            return String(
+                format: "%@ is holding %.1f GB of physical + GPU memory. Open Housekeeper to inspect or copy diagnostic.",
+                name, gb
+            )
         }
     }
 
     var isCritical: Bool {
-        self == .criticalThermal
+        switch self {
+        case .criticalThermal: return true
+        case .gpuMemoryBloat(_, let gb): return gb >= 20.0
+        default: return false
+        }
     }
 }
 
@@ -197,6 +210,10 @@ final class SystemVitals: NSObject, ObservableObject {
     private var sleepBlockerCheckInFlight = false
     private var quickProcessSample = false
     private var bloatTracker = AIMemoryBloatTracker()
+    private var backgroundBloatTracker = AIMemoryBloatTracker()
+    private var bloatNotificationGate = GPUBloatNotificationGate()
+    private var backgroundBloatTick = 0
+    private var activeBackgroundBloatAlert: GPUMemoryBloatAlert? = nil
     private var voiceStudioBusyCheckAt = Date.distantPast
     private var voiceStudioHasActiveBatchJob = false
     private var voiceStudioBusyCheckInFlight = false
@@ -249,14 +266,35 @@ final class SystemVitals: NSObject, ObservableObject {
             highCPUSamples = 0
         }
 
+        // Targeted background AI/MLX bloat watch (once per minute, pure C syscalls,
+        // zero subprocesses, and only classifies workers holding >= 3 GiB).
+        backgroundBloatTick += 1
+        if manual || backgroundBloatTick == 1 || backgroundBloatTick % 4 == 0 {
+            scanBackgroundAIBloat()
+        }
+
         let proposed: SystemHealthAlert?
         switch ProcessInfo.processInfo.thermalState {
         case .critical: proposed = .criticalThermal
         case .serious: proposed = .seriousThermal
         case .nominal, .fair:
-            proposed = highCPUSamples >= 3 ? .sustainedCPU : nil
+            if let bloat = activeBackgroundBloatAlert {
+                proposed = .gpuMemoryBloat(
+                    processName: bloat.processName,
+                    memoryGB: Double(bloat.currentBytes) / 1_073_741_824.0
+                )
+            } else {
+                proposed = highCPUSamples >= 3 ? .sustainedCPU : nil
+            }
         @unknown default:
-            proposed = highCPUSamples >= 3 ? .sustainedCPU : nil
+            if let bloat = activeBackgroundBloatAlert {
+                proposed = .gpuMemoryBloat(
+                    processName: bloat.processName,
+                    memoryGB: Double(bloat.currentBytes) / 1_073_741_824.0
+                )
+            } else {
+                proposed = highCPUSamples >= 3 ? .sustainedCPU : nil
+            }
         }
         if let proposed {
             recoverySamples = 0
@@ -271,6 +309,126 @@ final class SystemVitals: NSObject, ObservableObject {
                 recoverySamples = 0
             }
         }
+    }
+
+    /// Ultra-lightweight background check (runs once per minute inside `healthSample`).
+    /// Filters to known AI/Python process names in C before reading `proc_pid_rusage`,
+    /// preserving Housekeeper's 0.0% idle CPU invariant while actively alerting on GPU bloat.
+    private func scanBackgroundAIBloat() {
+        let now = Date()
+        let byteCount = proc_listpids(UInt32(PROC_ALL_PIDS), 0, nil, 0)
+        guard byteCount > 0 else { return }
+
+        var pids = [pid_t](repeating: 0, count: Int(byteCount) / MemoryLayout<pid_t>.size + 32)
+        let filled = pids.withUnsafeMutableBytes { buffer in
+            proc_listpids(UInt32(PROC_ALL_PIDS), 0, buffer.baseAddress, Int32(buffer.count))
+        }
+        guard filled > 0 else { return }
+
+        let count = Int(filled) / MemoryLayout<pid_t>.size
+        var candidatePIDs: Set<pid_t> = []
+        var heavyCandidates: [(pid: pid_t, name: String, footprint: UInt64)] = []
+        let selfPID = getpid()
+
+        for index in 0..<count {
+            let pid = pids[index]
+            guard pid > 0, pid != selfPID else { continue }
+
+            var nameBuffer = [CChar](repeating: 0, count: 64)
+            let named = proc_name(pid, &nameBuffer, UInt32(nameBuffer.count))
+            guard named > 0 else { continue }
+            let rawName = String(cString: nameBuffer)
+            let lower = rawName.lowercased()
+            let isPossibleAI = lower.hasPrefix("python")
+                || lower.contains("uvicorn")
+                || lower.contains("omlx")
+                || lower.contains("ollama")
+                || lower.contains("llama-server")
+            guard isPossibleAI else { continue }
+            candidatePIDs.insert(pid)
+
+            var usage = rusage_info_v4()
+            let read = withUnsafeMutablePointer(to: &usage) { pointer in
+                pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { rebound in
+                    proc_pid_rusage(pid, RUSAGE_INFO_V4, rebound)
+                }
+            }
+            guard read == 0, usage.ri_phys_footprint >= AIMemoryBloatTracker.bloatFloorBytes else { continue }
+            heavyCandidates.append((pid: pid, name: rawName, footprint: usage.ri_phys_footprint))
+        }
+
+        backgroundBloatTracker.prune(keeping: candidatePIDs)
+        bloatNotificationGate.prune(keeping: candidatePIDs)
+
+        guard !heavyCandidates.isEmpty else {
+            activeBackgroundBloatAlert = nil
+            if timer == nil && !snapshot.gpuBloatAlerts.isEmpty {
+                snapshot.gpuBloatAlerts = []
+            }
+            return
+        }
+
+        let swapUsed = MemoryBreakdown.readLive().swapUsedBytes
+        let swapRising = backgroundBloatTracker.recordSwap(bytes: swapUsed, at: now)
+        var detected: [GPUMemoryBloatAlert] = []
+
+        for candidate in heavyCandidates {
+            let execPath = ProcessKnowledge.path(for: candidate.pid)
+            let args = ProcessKnowledge.commandLineArgs(for: candidate.pid)
+            guard let worker = ProcessKnowledge.classifyWorker(
+                name: candidate.name,
+                execPath: execPath,
+                args: args,
+                memoryBytes: candidate.footprint,
+                cpuShare: 0
+            ) else { continue }
+
+            let scriptHint = ProcessKnowledge.extractScriptOrModuleLabel(args: args)
+            if let alert = backgroundBloatTracker.evaluate(
+                pid: candidate.pid,
+                processName: worker.displayName,
+                scriptHint: scriptHint,
+                workerKind: worker.workerKind,
+                physFootprintBytes: candidate.footprint,
+                expectedWeightsBytes: worker.expectedWeightsBytes,
+                swapUsedBytes: swapUsed,
+                swapRising: swapRising,
+                at: now
+            ) {
+                detected.append(alert)
+            }
+        }
+
+        activeBackgroundBloatAlert = detected.max(by: { $0.currentBytes < $1.currentBytes })
+        if timer == nil {
+            snapshot.gpuBloatAlerts = detected
+        }
+
+        if let topAlert = activeBackgroundBloatAlert,
+           bloatNotificationGate.shouldNotify(alert: topAlert, panelIsOpen: timer != nil, at: now) {
+            let copy = GPUBloatNotificationGate.notificationCopy(for: topAlert)
+            Task {
+                await Self.postGPUBloatNotification(id: topAlert.id, title: copy.title, body: copy.body)
+            }
+        }
+    }
+
+    private static func postGPUBloatNotification(id: String, title: String, body: String) async {
+        let center = UNUserNotificationCenter.current()
+        let granted = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+        guard granted else { return }
+
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+
+        let request = UNNotificationRequest(
+            identifier: "housekeeping.gpu-bloat.\(id)",
+            content: content,
+            trigger: nil
+        )
+        try? await center.add(request)
     }
 
     func start() {

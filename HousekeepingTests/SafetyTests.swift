@@ -425,6 +425,22 @@ struct SafetyTests {
         )
         try expect(steadyLLM == nil, "Steady 22 GB oMLX LLM must not false-alarm as GPU bloat.")
 
+        // Active GPU bloat notification cooldown & dedup gate
+        if let alert = steepAlert {
+            var gate = GPUBloatNotificationGate()
+            try expect(!gate.shouldNotify(alert: alert, panelIsOpen: true, at: t0),
+                       "Active bloat notification must stay quiet when the Housekeeper panel is already open.")
+            try expect(gate.shouldNotify(alert: alert, panelIsOpen: false, at: t0),
+                       "First background GPU bloat detection must fire one calm notification.")
+            try expect(!gate.shouldNotify(alert: alert, panelIsOpen: false, at: t0.addingTimeInterval(300)),
+                       "Repeated bloat readings for the same PID within 30 min must not spam notifications.")
+            try expect(gate.shouldNotify(alert: alert, panelIsOpen: false, at: t0.addingTimeInterval(1801)),
+                       "After the 30-min cooldown expires, persistent bloat may re-notify once.")
+            let copy = GPUBloatNotificationGate.notificationCopy(for: alert)
+            try expect(copy.title == "High AI memory detected" && copy.body.contains("VoiceStudio · MOSS-MLX") && copy.body.contains("7.0 GB"),
+                       "Active bloat notification copy must clearly name the offending worker and memory held.")
+        }
+
         try expect(AIWorkstationAuditor.parseHostPort("http://127.0.0.1:8080/v1")?.port == 8080,
                    "Host:port parser must normalize URLs.")
         try expect(AIWorkstationAuditor.parseHostPort("bad-input") == nil,

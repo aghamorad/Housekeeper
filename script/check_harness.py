@@ -412,17 +412,20 @@ if (
     "/usr/sbin/purge" not in sv_src
     and "scanCleanableRAM(" in sv_src
     and "executeRAMCleanup(" in sv_src
+    and "scanBackgroundAIBloat(" in sv_src
+    and "case gpuMemoryBloat(" in sv_src
     and "classifyWorker(" in pk_src
     and "parseLSAppInfoWebKitOwner(" in pk_src
     and "enum AIWorkerActivityState" in pk_src
     and "struct AIMemoryBloatTracker" in pk_src
+    and "struct GPUBloatNotificationGate" in pk_src
     and "struct AIMCPWasteFlag" in aia_src
     and "parseLaunchAgentDiagnostics(" in aia_src
     and "ramCleanupPage" in mbp_src
 ):
-    ok("AI worker naming, WebKit owner lookup, real Clean Up RAM (no placebo purge), GPU bloat, MCP waste & LaunchAgent fast-loop guards verified")
+    ok("AI worker naming, WebKit owner lookup, real Clean Up RAM (no placebo purge), active GPU bloat alerting, MCP waste & LaunchAgent fast-loop guards verified")
 else:
-    fail("Missing failure-026 guards (no /usr/sbin/purge, classifyWorker, parseLSAppInfoWebKitOwner, AIWorkerActivityState, AIMemoryBloatTracker, AIMCPWasteFlag, parseLaunchAgentDiagnostics, or ramCleanupPage)")
+    fail("Missing failure-026 / active GPU bloat alerting guards in SystemVitals, ProcessKnowledge, AIWorkstationAuditor, or MenuBarPanel")
 
 for c in CHECKS: print(c)
 for e in ERRORS: print(e, file=sys.stderr)

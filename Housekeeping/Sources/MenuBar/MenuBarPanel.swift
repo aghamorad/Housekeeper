@@ -386,6 +386,7 @@ struct MenuBarPanel: View {
             case .sustainedCPU: return "Sustained High CPU"
             case .seriousThermal: return "High Thermal Pressure"
             case .criticalThermal: return "Critical Thermal Pressure"
+            case .gpuMemoryBloat: return "AI Memory Bloat"
             }
         }
         switch snapshot.healthScore {
@@ -401,6 +402,8 @@ struct MenuBarPanel: View {
             case .sustainedCPU: return "CPU above 90% repeatedly. Check processes."
             case .seriousThermal: return "macOS reports serious thermal pressure."
             case .criticalThermal: return "Reduce heavy work and check cooling."
+            case .gpuMemoryBloat(let name, let gb):
+                return String(format: "%@ is holding %.1f GB.", name, gb)
             }
         }
         switch snapshot.healthScore {
