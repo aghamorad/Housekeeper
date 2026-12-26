@@ -95,6 +95,8 @@ struct LocalModel: Identifiable {
     var facts: [String] = []
     var bytes: Int64?
     var loaded: Bool = false
+    /// True when the runtime explicitly reports this model is loading or computing right now.
+    var isLoading: Bool = false
     /// How much memory the runtime says the loaded model is holding, when it says.
     var residentBytes: Int64?
     var path: String?
@@ -287,11 +289,16 @@ final class LocalModelInventory: ObservableObject {
         group.lanURL = Self.lanEndpoint(bindHost: host, port: port)
 
         var liveLoadedIDs = Set<String>()
+        var liveLoadingIDs = Set<String>()
         var liveResidentBytes: [String: Int64] = [:]
         if let items = adminResp?["models"] as? [[String: Any]] {
             for item in items {
                 guard let id = item["id"] as? String else { continue }
                 let loadedFlag = (item["loaded"] as? Bool) ?? false
+                let loadingFlag = (item["is_loading"] as? Bool) ?? false
+                if loadingFlag {
+                    liveLoadingIDs.insert(id)
+                }
                 if loadedFlag {
                     liveLoadedIDs.insert(id)
                     if let actual = (item["actual_size"] as? NSNumber)?.int64Value, actual > 0 {
@@ -334,6 +341,7 @@ final class LocalModelInventory: ObservableObject {
                 let cfg = perModelSettings[name]
                 let isDefault = (cfg?["is_default"] as? Bool) == true
                 let isLoaded = isServerRunning && (liveLoadedIDs.contains(name) || liveLoadedIDs.contains(resolved.path))
+                let isLoadingNow = isServerRunning && (liveLoadingIDs.contains(name) || liveLoadingIDs.contains(resolved.path))
                 let resident = isLoaded ? (liveResidentBytes[name] ?? liveResidentBytes[resolved.path]) : nil
 
                 var facts: [String] = ["oMLX", "Apple Silicon MLX"]
@@ -361,6 +369,7 @@ final class LocalModelInventory: ObservableObject {
                     facts: facts,
                     bytes: bytes,
                     loaded: isLoaded,
+                    isLoading: isLoadingNow,
                     residentBytes: resident,
                     path: resolved.path,
                     control: isServerRunning ? .loadAndUnload : .none,

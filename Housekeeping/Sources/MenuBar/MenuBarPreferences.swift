@@ -31,7 +31,7 @@ enum MenuBarBox: String, CaseIterable, Identifiable, Codable {
         case .topConsumers: return "Apps and processes using the most memory or CPU."
         case .localModels: return "Loaded models across oMLX, Ollama, LM Studio, MLX, and Hermes with quick Unload."
         case .chat: return "Quick question bar and a button to pop out the floating Chat window."
-        case .quickActions: return "Open App, Free RAM, Route Sweep, and Speed Test buttons."
+        case .quickActions: return "Open App, Clean RAM, Route Sweep, and Speed Test buttons."
         }
     }
 
@@ -85,7 +85,7 @@ final class MenuBarPreferences: ObservableObject {
     @Published private(set) var visibleBoxes: Set<MenuBarBox>
     @Published var cardOpacity: Double {
         didSet {
-            let clamped = min(max(cardOpacity, 0.50), 0.96)
+            let clamped = min(max(cardOpacity, 0.78), 0.96)
             if clamped != cardOpacity {
                 cardOpacity = clamped
                 return
@@ -97,10 +97,10 @@ final class MenuBarPreferences: ObservableObject {
     private init() {
         self.visibleBoxes = Self.loadVisibleBoxes(from: .standard)
         if UserDefaults.standard.object(forKey: Self.cardOpacityKey) == nil {
-            self.cardOpacity = 0.80
+            self.cardOpacity = 0.90
         } else {
             let saved = UserDefaults.standard.double(forKey: Self.cardOpacityKey)
-            self.cardOpacity = min(max(saved, 0.50), 0.96)
+            self.cardOpacity = min(max(saved, 0.78), 0.96)
         }
     }
 

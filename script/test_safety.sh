@@ -58,6 +58,7 @@ mkdir -p "$BUILD_DIR/ModuleCache"
   "$ROOT_DIR/Housekeeping/Sources/Core/RowSelection.swift" \
   "$ROOT_DIR/Housekeeping/Sources/Housekeeper/HousekeeperPlaybooks.swift" \
   "$ROOT_DIR/Housekeeping/Sources/Housekeeper/HousekeeperDiagnostics.swift" \
+  "$ROOT_DIR/Housekeeping/Sources/MenuBar/ProcessKnowledge.swift" \
   "$ROOT_DIR/Housekeeping/Sources/AIWorkstation/AIWorkstationAuditor.swift" \
   "$ROOT_DIR/Housekeeping/Sources/Housekeeper/HousekeeperConversation.swift" \
   "$ROOT_DIR/Housekeeping/Sources/Housekeeper/HousekeeperModel.swift" \

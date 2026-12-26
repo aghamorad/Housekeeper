@@ -65,6 +65,23 @@ struct AIWiringApplyResult: Equatable, Sendable {
     let backupPath: String?
 }
 
+struct AIMCPWasteFlag: Identifiable, Equatable, Sendable {
+    enum Kind: String, Equatable, Sendable {
+        case targetAppClosed
+        case duplicateSpawn
+    }
+
+    let id: String
+    let kind: Kind
+    let serverLabel: String
+    let targetAppName: String?
+    let pids: [pid_t]
+    let memoryBytes: UInt64
+    let summary: String
+    let whyThisHappens: String
+    let registeredInConfigs: [String]
+}
+
 struct AIRunningServiceGroup: Identifiable, Equatable, Sendable {
     let id: String
     let ownerName: String
@@ -72,6 +89,24 @@ struct AIRunningServiceGroup: Identifiable, Equatable, Sendable {
     let processCount: Int
     let totalMemoryBytes: UInt64
     let serverNames: [String]
+    var serverCounts: [String: Int] = [:]
+    var wasteFlags: [AIMCPWasteFlag] = []
+}
+
+enum AILaunchAgentIssueKind: String, Equatable, Sendable {
+    case nonZeroExit
+    case fastRetryLoop
+    case failingFastLoop
+}
+
+struct AILaunchAgentPlistInfo: Equatable, Sendable {
+    let label: String
+    let displayPath: String
+    let throttleInterval: Int?
+    let keepAlive: Bool
+    let startInterval: Int?
+    let standardErrorPath: String?
+    let lastStderrLine: String?
 }
 
 struct AIStuckLaunchAgent: Identifiable, Equatable, Sendable {
@@ -80,6 +115,12 @@ struct AIStuckLaunchAgent: Identifiable, Equatable, Sendable {
     let pid: String
     let exitCode: Int
     let explanation: String
+    var issueKind: AILaunchAgentIssueKind = .nonZeroExit
+    var throttleInterval: Int? = nil
+    var lastStderrLine: String? = nil
+    var plistDisplayPath: String? = nil
+    var isHarmless: Bool = false
+    var costVerdict: String = "Check log for details"
 }
 
 struct AIPermissionEntry: Identifiable, Equatable, Sendable {
@@ -464,9 +505,9 @@ enum AIWorkstationAuditor {
         // 2. MCP stderr retry loops
         snap.logWarnings = scanMCPLogWarnings(home: homeDirectory)
 
-        // 3. Running MCP services + stuck LaunchAgents + Hermes gateway state
-        snap.serviceGroups = scanRunningMCPServices()
-        snap.stuckAgents = scanStuckLaunchAgents()
+        // 3. Running MCP services + stuck/fast-looping LaunchAgents + Hermes gateway state
+        snap.serviceGroups = scanRunningMCPServices(homeDirectory: homeDirectory)
+        snap.stuckAgents = scanStuckLaunchAgents(homeDirectory: homeDirectory)
         let gwState = readHermesGatewayState(home: homeDirectory)
         snap.hermesGatewayPID = gwState.pid
         snap.hermesActiveAgents = gwState.activeAgents
@@ -853,27 +894,100 @@ enum AIWorkstationAuditor {
         return warnings
     }
 
-    // MARK: Running MCP Services & Stuck LaunchAgents
+    // MARK: Running MCP Services & Stuck / Fast-Looping LaunchAgents
 
-    nonisolated static func scanRunningMCPServices() -> [AIRunningServiceGroup] {
-        let psOut = HousekeeperDiagnostics.runCommand("/bin/ps", arguments: ["-axo", "pid=,ppid=,rss=,command="]).output
-        return parseRunningMCPServices(psOutput: psOut)
+    nonisolated private static func livePhysFootprint(for pid: pid_t) -> UInt64? {
+        guard pid > 0 else { return nil }
+        var usage = rusage_info_v4()
+        let rc = withUnsafeMutablePointer(to: &usage) { ptr in
+            ptr.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { rebound in
+                proc_pid_rusage(pid, RUSAGE_INFO_V4, rebound)
+            }
+        }
+        return rc == 0 ? usage.ri_phys_footprint : nil
     }
 
-    nonisolated static func parseRunningMCPServices(psOutput: String) -> [AIRunningServiceGroup] {
-        let markers: [(needle: String, label: String)] = [
-            ("opencomputeruse mcp", "Open Computer Use"),
-            ("open-computer-use mcp", "Open Computer Use (wrapper)"),
-            ("cua-driver mcp", "Cua Driver"),
-            ("obscura mcp", "Obscura"),
-            ("housekeeper mcp", "Housekeeper"),
-            ("adobe-mcp", "Adobe MCP"),
-            ("playwright/mcp", "Playwright"),
-            ("davinci-resolve-mcp", "DaVinci Resolve"),
-            ("macos-mcp", "macos-mcp (legacy)")
+    /// Maps normalized MCP server keys to the config files that registered them (read-only).
+    nonisolated static func mapMCPServerConfigRegistrations(home: String) -> [String: [String]] {
+        let fm = FileManager.default
+        let configPaths = discoverConfigPaths(home: home)
+        let searchKeys: [(label: String, needles: [String])] = [
+            ("DaVinci Resolve", ["davinci-resolve-mcp", "davinci-resolve"]),
+            ("Adobe MCP", ["adobe-mcp", "adobe_mcp"]),
+            ("Playwright", ["playwright/mcp", "@playwright/mcp", "chrome-mcp", "playwright"]),
+            ("Obscura", ["obscura"]),
+            ("Cua Driver", ["cua-driver"]),
+            ("Open Computer Use", ["opencomputeruse", "open-computer-use"]),
+            ("Housekeeper", ["housekeeper", "housekeeping"]),
+            ("macos-mcp (legacy)", ["macos-mcp"]),
         ]
+        var mapping: [String: [String]] = [:]
+        for path in configPaths {
+            guard fm.fileExists(atPath: path),
+                  let content = try? String(contentsOfFile: path, encoding: .utf8) else { continue }
+            let activeLower = content.components(separatedBy: .newlines)
+                .filter {
+                    let t = $0.trimmingCharacters(in: .whitespaces)
+                    return !t.isEmpty && !t.hasPrefix("#") && !t.hasPrefix("//")
+                }
+                .joined(separator: "\n")
+                .lowercased()
+            let display = abbreviate(path, home: home)
+            for item in searchKeys {
+                if item.needles.contains(where: { activeLower.contains($0) }) {
+                    mapping[item.label, default: []].append(display)
+                }
+            }
+        }
+        return mapping
+    }
+
+    nonisolated static func scanRunningMCPServices(
+        homeDirectory: String = FileManager.default.homeDirectoryForCurrentUser.path
+    ) -> [AIRunningServiceGroup] {
+        let psOut = HousekeeperDiagnostics.runCommand("/bin/ps", arguments: ["-axo", "pid=,ppid=,rss=,command="]).output
+        let configMap = mapMCPServerConfigRegistrations(home: homeDirectory)
+        return parseRunningMCPServices(
+            psOutput: psOut,
+            configRegistrations: configMap,
+            memoryLookup: { pid in livePhysFootprint(for: pid) }
+        )
+    }
+
+    nonisolated static func parseRunningMCPServices(
+        psOutput: String,
+        configRegistrations: [String: [String]] = [:],
+        memoryLookup: ((pid_t) -> UInt64?)? = nil
+    ) -> [AIRunningServiceGroup] {
+        struct MCPMarker {
+            let needle: String
+            let label: String
+            let requiredAppName: String?
+            let requiredAppNeedles: [String]
+        }
+        let markers: [MCPMarker] = [
+            MCPMarker(needle: "opencomputeruse mcp", label: "Open Computer Use", requiredAppName: nil, requiredAppNeedles: []),
+            MCPMarker(needle: "open-computer-use mcp", label: "Open Computer Use", requiredAppName: nil, requiredAppNeedles: []),
+            MCPMarker(needle: "cua-driver mcp", label: "Cua Driver", requiredAppName: nil, requiredAppNeedles: []),
+            MCPMarker(needle: "obscura mcp", label: "Obscura", requiredAppName: nil, requiredAppNeedles: []),
+            MCPMarker(needle: "housekeeper mcp", label: "Housekeeper", requiredAppName: nil, requiredAppNeedles: []),
+            MCPMarker(needle: "adobe-mcp", label: "Adobe MCP", requiredAppName: "Adobe Photoshop / InDesign", requiredAppNeedles: ["adobe photoshop", "adobe indesign", "photoshop.app", "indesign.app"]),
+            MCPMarker(needle: "playwright/mcp", label: "Playwright", requiredAppName: nil, requiredAppNeedles: []),
+            MCPMarker(needle: "chrome-mcp", label: "Playwright", requiredAppName: nil, requiredAppNeedles: []),
+            MCPMarker(needle: "davinci-resolve-mcp", label: "DaVinci Resolve", requiredAppName: "DaVinci Resolve", requiredAppNeedles: ["davinci resolve.app/contents/macos/resolve", "/macos/resolve"]),
+            MCPMarker(needle: "macos-mcp", label: "macos-mcp (legacy)", requiredAppName: nil, requiredAppNeedles: []),
+        ]
+
+        struct Row {
+            let pid: Int32
+            let ppid: Int32
+            let rssBytes: UInt64
+            let command: String
+            let lowerCommand: String
+        }
+
+        var rows: [Row] = []
         var commByPID: [Int32: String] = [:]
-        var grouped: [Int32: (count: Int, mem: UInt64, names: Set<String>)] = [:]
 
         for raw in psOutput.components(separatedBy: .newlines) {
             let trimmed = raw.trimmingCharacters(in: .whitespaces)
@@ -885,26 +999,108 @@ enum AIWorkstationAuditor {
                   let rssKB = UInt64(parts[2]) else { continue }
             let cmd = String(parts[3])
             commByPID[pid] = cmd
-            let lower = cmd.lowercased()
-            if lower.contains("grep") { continue }
-            if let hit = markers.first(where: { lower.contains($0.needle) }) {
-                var entry = grouped[ppid] ?? (0, 0, [])
-                entry.count += 1
-                entry.mem &+= rssKB &* 1024
-                entry.names.insert(hit.label)
-                grouped[ppid] = entry
+            rows.append(Row(pid: pid, ppid: ppid, rssBytes: rssKB &* 1024, command: cmd, lowerCommand: cmd.lowercased()))
+        }
+
+        // Check whether target GUI apps (like DaVinci Resolve or Photoshop/InDesign) are running.
+        func isTargetAppRunning(_ needles: [String]) -> Bool {
+            guard !needles.isEmpty else { return true }
+            return rows.contains { row in
+                !row.lowerCommand.contains("-mcp") && needles.contains { row.lowerCommand.contains($0) }
             }
         }
 
-        return grouped.map { ppid, info in
+        struct HitInstance {
+            let pid: Int32
+            let label: String
+            let memBytes: UInt64
+            let requiredAppName: String?
+            let targetRunning: Bool
+        }
+
+        var groupedHits: [Int32: [HitInstance]] = [:]
+        for row in rows {
+            if row.lowerCommand.contains("grep") { continue }
+            if let hit = markers.first(where: { row.lowerCommand.contains($0.needle) }) {
+                let realBytes = memoryLookup?(row.pid) ?? row.rssBytes
+                let running = isTargetAppRunning(hit.requiredAppNeedles)
+                groupedHits[row.ppid, default: []].append(
+                    HitInstance(
+                        pid: row.pid,
+                        label: hit.label,
+                        memBytes: realBytes,
+                        requiredAppName: hit.requiredAppName,
+                        targetRunning: running
+                    )
+                )
+            }
+        }
+
+        let whyEagerStdio = "Standard stdio MCP servers start eagerly as soon as the AI app opens, even before you use those tools."
+
+        return groupedHits.map { ppid, hits in
             let ownerCmd = commByPID[ppid] ?? "Background Host"
+            let ownerName = friendlyOwnerName(ownerCmd)
+            let totalMem = hits.reduce(UInt64(0)) { $0 &+ $1.memBytes }
+            var countsByServer: [String: Int] = [:]
+            var pidsByServer: [String: [pid_t]] = [:]
+            var memByServer: [String: UInt64] = [:]
+            var closedTargetByServer: [String: String] = [:]
+
+            for h in hits {
+                countsByServer[h.label, default: 0] += 1
+                pidsByServer[h.label, default: []].append(h.pid)
+                memByServer[h.label, default: 0] &+= h.memBytes
+                if !h.targetRunning, let target = h.requiredAppName {
+                    closedTargetByServer[h.label] = target
+                }
+            }
+
+            var wasteFlags: [AIMCPWasteFlag] = []
+            for label in countsByServer.keys.sorted() {
+                let count = countsByServer[label] ?? 0
+                let pids = pidsByServer[label] ?? []
+                let mem = memByServer[label] ?? 0
+                let memStr = ByteCountFormatter.string(fromByteCount: Int64(mem), countStyle: .memory)
+                let configs = configRegistrations[label] ?? []
+
+                if let targetApp = closedTargetByServer[label] {
+                    wasteFlags.append(AIMCPWasteFlag(
+                        id: "closed:\(ppid):\(label)",
+                        kind: .targetAppClosed,
+                        serverLabel: label,
+                        targetAppName: targetApp,
+                        pids: pids,
+                        memoryBytes: mem,
+                        summary: "\(label) MCP is holding \(memStr) (\(count) \(count == 1 ? "copy" : "copies")) while \(targetApp) isn't running.",
+                        whyThisHappens: whyEagerStdio,
+                        registeredInConfigs: configs
+                    ))
+                }
+                if count >= 2 {
+                    wasteFlags.append(AIMCPWasteFlag(
+                        id: "dup:\(ppid):\(label)",
+                        kind: .duplicateSpawn,
+                        serverLabel: label,
+                        targetAppName: nil,
+                        pids: pids,
+                        memoryBytes: mem,
+                        summary: "Duplicate spawn: \(ownerName) launched \(label) MCP \(count) times (\(memStr) combined) — often caused by multiple active profiles registering the same server.",
+                        whyThisHappens: whyEagerStdio,
+                        registeredInConfigs: configs
+                    ))
+                }
+            }
+
             return AIRunningServiceGroup(
                 id: "ppid:\(ppid)",
-                ownerName: friendlyOwnerName(ownerCmd),
+                ownerName: ownerName,
                 ownerPID: ppid,
-                processCount: info.count,
-                totalMemoryBytes: info.mem,
-                serverNames: info.names.sorted()
+                processCount: hits.count,
+                totalMemoryBytes: totalMem,
+                serverNames: countsByServer.keys.sorted(),
+                serverCounts: countsByServer,
+                wasteFlags: wasteFlags
             )
         }.sorted { $0.totalMemoryBytes > $1.totalMemoryBytes }
     }
@@ -921,13 +1117,75 @@ enum AIWorkstationAuditor {
         return URL(fileURLWithPath: first).lastPathComponent
     }
 
-    nonisolated static func scanStuckLaunchAgents() -> [AIStuckLaunchAgent] {
+    nonisolated static func readUserLaunchAgentPlists(home: String) -> [String: AILaunchAgentPlistInfo] {
+        let fm = FileManager.default
+        let dir = "\(home)/Library/LaunchAgents"
+        guard let entries = try? fm.contentsOfDirectory(atPath: dir) else { return [:] }
+        var map: [String: AILaunchAgentPlistInfo] = [:]
+        for file in entries where file.hasSuffix(".plist") {
+            let full = "\(dir)/\(file)"
+            guard let data = fm.contents(atPath: full),
+                  let dict = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any],
+                  let label = dict["Label"] as? String,
+                  !label.hasPrefix("com.apple.") else { continue }
+            let throttle = (dict["ThrottleInterval"] as? NSNumber)?.intValue
+            let startInterval = (dict["StartInterval"] as? NSNumber)?.intValue
+            let keepAlive: Bool = {
+                if let b = dict["KeepAlive"] as? Bool { return b }
+                if let d = dict["KeepAlive"] as? [String: Any], !d.isEmpty { return true }
+                return false
+            }()
+            let errPath = dict["StandardErrorPath"] as? String
+            let lastLine = errPath.flatMap { readLastNonEmptyLine(atPath: $0) }
+            map[label] = AILaunchAgentPlistInfo(
+                label: label,
+                displayPath: abbreviate(full, home: home),
+                throttleInterval: throttle,
+                keepAlive: keepAlive,
+                startInterval: startInterval,
+                standardErrorPath: errPath,
+                lastStderrLine: lastLine
+            )
+        }
+        return map
+    }
+
+    nonisolated private static func readLastNonEmptyLine(atPath path: String) -> String? {
+        guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
+        defer { try? handle.close() }
+        let size = (try? handle.seekToEnd()) ?? 0
+        guard size > 0 else { return nil }
+        let readLen: UInt64 = min(size, 8192)
+        try? handle.seek(toOffset: size - readLen)
+        guard let data = try? handle.readToEnd(), let text = String(data: data, encoding: .utf8) else { return nil }
+        for line in text.components(separatedBy: .newlines).reversed() {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                return trimmed.count > 180 ? String(trimmed.prefix(177)) + "…" : trimmed
+            }
+        }
+        return nil
+    }
+
+    nonisolated static func scanStuckLaunchAgents(
+        homeDirectory: String = FileManager.default.homeDirectoryForCurrentUser.path
+    ) -> [AIStuckLaunchAgent] {
         let out = HousekeeperDiagnostics.runCommand("/bin/launchctl", arguments: ["list"]).output
-        return parseStuckLaunchAgents(launchctlOutput: out)
+        let plists = readUserLaunchAgentPlists(home: homeDirectory)
+        return parseLaunchAgentDiagnostics(launchctlOutput: out, plists: plists)
     }
 
     nonisolated static func parseStuckLaunchAgents(launchctlOutput: String) -> [AIStuckLaunchAgent] {
+        parseLaunchAgentDiagnostics(launchctlOutput: launchctlOutput, plists: [:])
+    }
+
+    nonisolated static func parseLaunchAgentDiagnostics(
+        launchctlOutput: String,
+        plists: [String: AILaunchAgentPlistInfo]
+    ) -> [AIStuckLaunchAgent] {
         var results: [AIStuckLaunchAgent] = []
+        var seenLabels = Set<String>()
+
         for raw in launchctlOutput.components(separatedBy: .newlines) {
             let trimmed = raw.trimmingCharacters(in: .whitespaces)
             guard !trimmed.isEmpty, !trimmed.hasPrefix("PID") else { continue }
@@ -936,24 +1194,113 @@ enum AIWorkstationAuditor {
             let pid = String(parts[0])
             let label = String(parts[2])
             guard !label.hasPrefix("com.apple."),
-                  let code = Int(parts[1]),
-                  code != 0 else { continue }
-            // Ignore SIGTERM (-15) on an agent that is actively running now (normal after kickstart -k).
-            if pid != "-" && code == -15 { continue }
+                  let code = Int(parts[1]) else { continue }
+
+            let plist = plists[label]
+            let isRunning = pid != "-"
+            let effectiveThrottle = plist?.throttleInterval ?? (plist?.keepAlive == true ? 10 : nil)
+            let isNonZero = code != 0 && !(isRunning && code == -15)
+            let isFastRetry = (plist?.keepAlive == true) && (effectiveThrottle ?? 60) < 60 && (isNonZero || !isRunning || (plist?.throttleInterval ?? 60) < 30)
+
+            guard isNonZero || isFastRetry else { continue }
+            seenLabels.insert(label)
+
+            let stderrLower = (plist?.lastStderrLine ?? "").lowercased()
+            let issueKind: AILaunchAgentIssueKind = (isNonZero && isFastRetry)
+                ? .failingFastLoop
+                : (isFastRetry ? .fastRetryLoop : .nonZeroExit)
+
             let explanation: String
-            switch code {
-            case 255: explanation = "Exit 255 — remote host or SSH tunnel unreachable (target device may be asleep or offline)."
-            case 127: explanation = "Exit 127 — command or executable path not found."
-            case 126: explanation = "Exit 126 — file exists but is not executable."
-            case 78: explanation = "Exit 78 — configuration error in LaunchAgent plist."
-            default:
-                explanation = pid != "-"
-                    ? "Running (PID \(pid)); previous run exited with status \(code)."
-                    : "Exited with status \(code)."
+            let isHarmless: Bool
+            let costVerdict: String
+
+            if stderrLower.contains("permissionerror") || stderrLower.contains("operation not permitted") {
+                explanation = "Exit \(code) — macOS blocked background folder/removable-volume access (PermissionError). Grant Files & Folders / Removable Volumes access or run manually."
+                isHarmless = !isFastRetry
+                costVerdict = isFastRetry ? "Costing CPU/log churn — fast retry loop" : "Harmless (runs infrequently; no steady RAM/CPU cost)"
+            } else if code == 255 || stderrLower.contains("connection refused") || stderrLower.contains("no route to host") || stderrLower.contains("operation timed out") {
+                if let t = effectiveThrottle, t < 60 {
+                    explanation = "Exit \(code) — remote host or SSH tunnel is unreachable (device asleep/offline), and ThrottleInterval=\(t)s retries faster than every 60s. Recommend 300s+."
+                    isHarmless = false
+                    costVerdict = "Costing CPU wakeups & log writes — raise ThrottleInterval to 300s+"
+                } else {
+                    explanation = "Exit 255 — remote host or SSH tunnel unreachable (target device may be asleep or offline)."
+                    isHarmless = true
+                    costVerdict = "Harmless while peer is asleep (throttled safely)"
+                }
+            } else if !isNonZero && isFastRetry, let t = effectiveThrottle {
+                explanation = "KeepAlive agent uses ThrottleInterval=\(t)s (< 60s). If the target host or service goes offline, launchd will retry rapidly — recommend 300s+ for network/SSH agents."
+                isHarmless = false
+                costVerdict = "Fast retry config (ThrottleInterval=\(t)s) — recommend 300s+"
+            } else {
+                switch code {
+                case 127:
+                    explanation = "Exit 127 — command or executable path not found."
+                    isHarmless = !isFastRetry
+                    costVerdict = isFastRetry ? "Costing repeated launchd respawns" : "Harmless (not holding RAM)"
+                case 126:
+                    explanation = "Exit 126 — file exists but is not executable."
+                    isHarmless = !isFastRetry
+                    costVerdict = isFastRetry ? "Costing repeated launchd respawns" : "Harmless (not holding RAM)"
+                case 78:
+                    explanation = "Exit 78 — configuration error in LaunchAgent plist."
+                    isHarmless = true
+                    costVerdict = "Harmless (launchd stopped retrying)"
+                default:
+                    if let t = effectiveThrottle, t < 60, plist?.keepAlive == true {
+                        explanation = isRunning
+                            ? "Running (PID \(pid)); previous run exited with status \(code) and ThrottleInterval=\(t)s (< 60s). Recommend 300s+ if it depends on an offline peer."
+                            : "Exited with status \(code) and ThrottleInterval=\(t)s (< 60s). Recommend raising ThrottleInterval to 300s+."
+                        isHarmless = false
+                        costVerdict = "Fast retry risk (ThrottleInterval=\(t)s) — check stderr"
+                    } else {
+                        explanation = isRunning
+                            ? "Running (PID \(pid)); previous run exited with status \(code)."
+                            : "Exited with status \(code)."
+                        isHarmless = (plist?.startInterval ?? 600) >= 300
+                        costVerdict = isHarmless ? "Harmless (periodic task; low overhead)" : "Check stderr for recurring failure"
+                    }
+                }
             }
-            results.append(AIStuckLaunchAgent(id: label, label: label, pid: pid, exitCode: code, explanation: explanation))
+
+            results.append(AIStuckLaunchAgent(
+                id: label,
+                label: label,
+                pid: pid,
+                exitCode: code,
+                explanation: explanation,
+                issueKind: issueKind,
+                throttleInterval: effectiveThrottle,
+                lastStderrLine: plist?.lastStderrLine,
+                plistDisplayPath: plist?.displayPath,
+                isHarmless: isHarmless,
+                costVerdict: costVerdict
+            ))
         }
-        return results.sorted { $0.label < $1.label }
+
+        // Also catch unloaded/unlisted plists with KeepAlive + ThrottleInterval < 60 if not already seen.
+        for (label, plist) in plists where !seenLabels.contains(label) {
+            if plist.keepAlive, let t = plist.throttleInterval, t < 60 {
+                results.append(AIStuckLaunchAgent(
+                    id: label,
+                    label: label,
+                    pid: "-",
+                    exitCode: 0,
+                    explanation: "KeepAlive LaunchAgent sets ThrottleInterval=\(t)s (< 60s). If its target goes offline, it will retry rapidly — recommend 300s+.",
+                    issueKind: .fastRetryLoop,
+                    throttleInterval: t,
+                    lastStderrLine: plist.lastStderrLine,
+                    plistDisplayPath: plist.displayPath,
+                    isHarmless: false,
+                    costVerdict: "Fast retry config (ThrottleInterval=\(t)s) — recommend 300s+"
+                ))
+            }
+        }
+
+        return results.sorted { lhs, rhs in
+            if lhs.isHarmless != rhs.isHarmless { return !lhs.isHarmless }
+            return lhs.label < rhs.label
+        }
     }
 
     nonisolated static func readHermesGatewayState(home: String) -> (pid: Int32?, activeAgents: Int) {

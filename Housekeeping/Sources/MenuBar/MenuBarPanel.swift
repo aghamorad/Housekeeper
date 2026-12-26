@@ -158,6 +158,8 @@ struct MenuBarPanel: View {
 
     @State private var openRoom: Room?
     @State private var openProcess: ProcessLoad?
+    @State private var showRAMCleaner: Bool = false
+    @State private var copiedBloatPID: pid_t? = nil
     @State private var pendingStop: StopKind?
     @State private var stopNote: String?
     @State private var stopNoteIsProblem = false
@@ -173,6 +175,12 @@ struct MenuBarPanel: View {
     @State private var quickChatDraft = ""
 
     private var snapshot: VitalsSnapshot { vitals.snapshot }
+
+    /// Crisp frosted surface opacity so desktop windows behind the popover never
+    /// bleed into TOP MEMORY rows or fight with card text.
+    private var panelSurfaceOpacity: Double {
+        max(menuBarPrefs.cardOpacity, 0.88)
+    }
 
     /// The header's octopus, drawn the same way whether it is moving or still.
     private func panelMark(at time: Double) -> some View {
@@ -194,7 +202,7 @@ struct MenuBarPanel: View {
                 }
                 .background(
                     RoundedRectangle(cornerRadius: 26, style: .continuous)
-                        .fill(HousekeepingInk.surface.opacity(menuBarPrefs.cardOpacity))
+                        .fill(HousekeepingInk.surface.opacity(panelSurfaceOpacity))
                 )
                 .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
                 .liquidGlassChrome(
@@ -220,12 +228,24 @@ struct MenuBarPanel: View {
                             blockedAppBanner(blocked)
                         }
 
-                        if let process = openProcess {
+                        if showRAMCleaner {
+                            ramCleanupPage
+                                .padding(.vertical, 8)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                        .fill(HousekeepingInk.surface.opacity(panelSurfaceOpacity))
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                                .liquidGlassChrome(
+                                    in: RoundedRectangle(cornerRadius: 24, style: .continuous),
+                                    tint: HousekeepingInk.red.opacity(0.42)
+                                )
+                        } else if let process = openProcess {
                             processDetail(process)
                                 .padding(.vertical, 8)
                                 .background(
                                     RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                        .fill(HousekeepingInk.surface.opacity(menuBarPrefs.cardOpacity))
+                                        .fill(HousekeepingInk.surface.opacity(panelSurfaceOpacity))
                                 )
                                 .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                                 .liquidGlassChrome(
@@ -237,7 +257,7 @@ struct MenuBarPanel: View {
                                 .padding(.vertical, 8)
                                 .background(
                                     RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                        .fill(HousekeepingInk.surface.opacity(menuBarPrefs.cardOpacity))
+                                        .fill(HousekeepingInk.surface.opacity(panelSurfaceOpacity))
                                 )
                                 .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                                 .liquidGlassChrome(
@@ -248,8 +268,10 @@ struct MenuBarPanel: View {
                             if menuBarPrefs.isVisible(.vitals) || menuBarPrefs.isVisible(.networkGraphics) {
                                 rooms
                             }
-                            if let blocker = snapshot.sleepBlocker {
-                                sleepBlockerBanner(blocker)
+                            if !snapshot.gpuBloatAlerts.isEmpty {
+                                ForEach(snapshot.gpuBloatAlerts) { alert in
+                                    gpuBloatBanner(alert)
+                                }
                             }
                             if menuBarPrefs.isVisible(.topConsumers) {
                                 topResourceConsumers
@@ -259,6 +281,9 @@ struct MenuBarPanel: View {
                             }
                             if menuBarPrefs.isVisible(.chat) {
                                 quickChatBox
+                            }
+                            if let blocker = snapshot.sleepBlocker {
+                                sleepBlockerBanner(blocker)
                             }
                         }
                     }
@@ -296,6 +321,7 @@ struct MenuBarPanel: View {
             stopNote = nil
             openProcess = nil
             openRoom = nil
+            showRAMCleaner = false
         }
     }
 
@@ -619,9 +645,9 @@ struct MenuBarPanel: View {
             minHeight: menuBarSize.minCardHeight,
             headerTrailing: AnyView(
                 Button {
-                    _ = vitals.freeRAM()
+                    openRAMCleaner()
                 } label: {
-                    Text("Free")
+                    Text("Clean")
                         .zoomSystemFont(size: 9.5, weight: .bold, design: .monospaced)
                         .foregroundStyle(HousekeepingInk.positive)
                         .padding(.horizontal, 6)
@@ -629,7 +655,7 @@ struct MenuBarPanel: View {
                         .background(HousekeepingInk.positive.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
                 }
                 .buttonStyle(.plain)
-                .help("Free RAM by flushing memory caches and compacting pages")
+                .help("Review idle AI models and workers you can safely unload to free RAM")
             )
         ) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -860,7 +886,7 @@ struct MenuBarPanel: View {
         .padding(14)
         .background(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(HousekeepingInk.surface.opacity(menuBarPrefs.cardOpacity))
+                .fill(HousekeepingInk.surface.opacity(panelSurfaceOpacity))
         )
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .liquidGlassChrome(
@@ -882,7 +908,7 @@ struct MenuBarPanel: View {
 
     private var localModelsBox: some View {
         let loaded = localModels.groups.flatMap { group in
-            group.models.filter(\.loaded).map { (group.runtime.title, $0) }
+            group.models.filter(\.loaded).map { (group.runtime, group.runtime.title, $0) }
         }
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
@@ -920,17 +946,28 @@ struct MenuBarPanel: View {
             }
 
             if loaded.isEmpty {
-                Text(localModels.hasRead ? "No local models loaded in memory." : "Checking local model runtimes…")
-                    .zoomSystemFont(size: 11, design: .rounded)
-                    .foregroundStyle(HousekeepingInk.secondaryText)
+                let anyServerWaiting = localModels.groups.contains { $0.isServerLive }
+                HStack(spacing: 6) {
+                    Text(localModels.hasRead ? (anyServerWaiting ? "Local AI server running — no model loaded." : "No local models loaded in memory.") : "Checking local model runtimes…")
+                        .zoomSystemFont(size: 11, design: .rounded)
+                        .foregroundStyle(HousekeepingInk.secondaryText)
+                    if localModels.hasRead && anyServerWaiting {
+                        Spacer(minLength: 4)
+                        workerStateBadge(.waitingUnloaded)
+                    }
+                }
             } else {
-                ForEach(loaded.prefix(3), id: \.1.id) { runtimeTitle, model in
+                ForEach(loaded.prefix(3), id: \.2.id) { runtime, runtimeTitle, model in
+                    let liveState = localModelActivityState(runtime: runtime, model: model)
                     HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(model.name)
-                                .zoomSystemFont(size: 11.5, weight: .semibold, design: .rounded)
-                                .foregroundStyle(HousekeepingInk.text)
-                                .lineLimit(1)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 5) {
+                                Text(model.name)
+                                    .zoomSystemFont(size: 11.5, weight: .semibold, design: .rounded)
+                                    .foregroundStyle(HousekeepingInk.text)
+                                    .lineLimit(1)
+                                workerStateBadge(liveState)
+                            }
                             let memText = model.residentBytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .memory) } ?? "loaded"
                             Text("\(runtimeTitle) · \(memText)")
                                 .zoomSystemFont(size: 10, design: .rounded)
@@ -949,8 +986,9 @@ struct MenuBarPanel: View {
                                 .foregroundStyle(HousekeepingInk.redLifted)
                         }
                         .buttonStyle(.plain)
-                        .disabled(localModels.busy != nil)
+                        .disabled(localModels.busy != nil || liveState == .active)
                         .focusable(false)
+                        .help(liveState == .active ? "Active inference in progress — wait until idle before unloading" : "Unload \(model.name) to free RAM")
                     }
                 }
                 if loaded.count > 3 {
@@ -963,7 +1001,7 @@ struct MenuBarPanel: View {
         .padding(14)
         .background(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(HousekeepingInk.surface.opacity(menuBarPrefs.cardOpacity))
+                .fill(HousekeepingInk.surface.opacity(panelSurfaceOpacity))
         )
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .liquidGlassChrome(
@@ -1037,7 +1075,7 @@ struct MenuBarPanel: View {
         .padding(14)
         .background(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(HousekeepingInk.surface.opacity(menuBarPrefs.cardOpacity))
+                .fill(HousekeepingInk.surface.opacity(panelSurfaceOpacity))
         )
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .liquidGlassChrome(
@@ -1053,6 +1091,287 @@ struct MenuBarPanel: View {
                         endPoint: .bottomTrailing
                     ),
                     lineWidth: 0.75
+                )
+        )
+    }
+
+    private func localModelActivityState(runtime: ModelRuntime, model: LocalModel) -> AIWorkerActivityState {
+        if model.isLoading { return .active }
+        if !model.loaded { return .waitingUnloaded }
+        let matchingKind: AIWorkerKind? = {
+            switch runtime {
+            case .omlx: return .omlx
+            case .museInference: return .museInference
+            case .ollama: return .ollama
+            case .mlx, .hermes: return .mlxLocalAI
+            case .housekeeper: return .llamaServer
+            default: return nil
+            }
+        }()
+        if let kind = matchingKind,
+           snapshot.memoryHogs.contains(where: { $0.workerKind == kind && $0.workerState == .active }) {
+            return .active
+        }
+        return .idleModelInRAM
+    }
+
+    private func workerStateBadge(_ state: AIWorkerActivityState) -> some View {
+        let color: Color = {
+            switch state {
+            case .active: return HousekeepingInk.positive
+            case .idleModelInRAM: return HousekeepingInk.caution
+            case .waitingUnloaded: return HousekeepingInk.secondaryText
+            }
+        }()
+        return HStack(spacing: 3) {
+            Circle()
+                .fill(color)
+                .frame(width: 5, height: 5)
+            Text(state.badgeText)
+                .zoomSystemFont(size: 8.5, weight: .semibold, design: .rounded)
+                .lineLimit(1)
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 1.5)
+        .background(color.opacity(0.14), in: Capsule())
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func gpuBloatBanner(_ alert: GPUMemoryBloatAlert) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 7) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .zoomSystemFont(size: 12)
+                    .foregroundStyle(HousekeepingInk.negative)
+                    .padding(.top, 1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(alert.title)
+                        .zoomSystemFont(size: 11, weight: .bold, design: .rounded)
+                        .foregroundStyle(HousekeepingInk.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(alert.detail)
+                        .zoomSystemFont(size: 10, design: .rounded)
+                        .foregroundStyle(HousekeepingInk.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            HStack(spacing: 8) {
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(alert.diagnosticCopyText, forType: .string)
+                    copiedBloatPID = alert.pid
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: copiedBloatPID == alert.pid ? "checkmark" : "doc.on.doc")
+                            .zoomSystemFont(size: 9.5, weight: .semibold)
+                        Text(copiedBloatPID == alert.pid ? "Copied Diagnostic" : "Copy Diagnostic")
+                            .zoomSystemFont(size: 10, weight: .semibold, design: .rounded)
+                    }
+                    .foregroundStyle(HousekeepingInk.text)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(HousekeepingInk.surfaceRaised, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                Spacer()
+                Text("Not auto-killed")
+                    .zoomSystemFont(size: 9.5, design: .rounded)
+                    .foregroundStyle(HousekeepingInk.secondaryText)
+            }
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(HousekeepingInk.surface.opacity(panelSurfaceOpacity))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(HousekeepingInk.negative.opacity(0.45), lineWidth: 0.9)
+        )
+    }
+
+    private func openRAMCleaner() {
+        stopNote = nil
+        pendingStop = nil
+        openProcess = nil
+        openRoom = nil
+        showRAMCleaner = true
+        Task { await vitals.scanCleanableRAM() }
+    }
+
+    private var ramCleanupPage: some View {
+        let selectedBytes = RAMCleanupPlanner.selectedBytes(in: vitals.ramCleanupItems)
+        let hasSelected = vitals.ramCleanupItems.contains { $0.isSelected && !$0.isProtectedActive }
+
+        return VStack(alignment: .leading, spacing: 10) {
+            detailHeader("Clean Up RAM")
+
+            Text("Only genuinely idle models and helpers are listed below. Active renders and live inference are protected so nothing is interrupted by accident.")
+                .zoomSystemFont(size: 11)
+                .foregroundStyle(HousekeepingInk.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 16)
+
+            if let summary = vitals.ramCleanupSummary {
+                HStack(spacing: 7) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .zoomSystemFont(size: 12)
+                        .foregroundStyle(HousekeepingInk.positive)
+                    Text(summary)
+                        .zoomSystemFont(size: 11, weight: .semibold, design: .rounded)
+                        .foregroundStyle(HousekeepingInk.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(HousekeepingInk.positive.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.horizontal, 16)
+            }
+
+            if vitals.isScanningRAMCleanup {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Checking idle AI models and background workers…")
+                        .zoomSystemFont(size: 11, design: .rounded)
+                        .foregroundStyle(HousekeepingInk.secondaryText)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+            } else if vitals.ramCleanupItems.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.shield.fill")
+                            .zoomSystemFont(size: 13)
+                            .foregroundStyle(HousekeepingInk.positive)
+                        Text("Nothing idle to unload right now")
+                            .zoomSystemFont(size: 12, weight: .semibold, design: .rounded)
+                            .foregroundStyle(HousekeepingInk.text)
+                    }
+                    Text("No idle local AI models or speech workers are holding extra RAM. macOS manages its own disk caches automatically without placebo purge tools.")
+                        .zoomSystemFont(size: 10.5)
+                        .foregroundStyle(HousekeepingInk.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(HousekeepingInk.surfaceRaised.opacity(0.85), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .padding(.horizontal, 16)
+            } else {
+                ScrollView(.vertical, showsIndicators: true) {
+                    VStack(spacing: 7) {
+                        ForEach(Array(vitals.ramCleanupItems.enumerated()), id: \.element.id) { idx, item in
+                            ramCleanupRow(index: idx, item: item)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 2)
+                }
+                .frame(maxHeight: 260)
+
+                HStack(spacing: 6) {
+                    Text(hasSelected
+                         ? "Selected: frees ~\(VitalsFormat.megabytes(selectedBytes))"
+                         : "Nothing selected")
+                        .zoomSystemFont(size: 11.5, weight: .semibold, design: .rounded)
+                        .foregroundStyle(hasSelected ? HousekeepingInk.positive : HousekeepingInk.secondaryText)
+                        .monospacedDigit()
+                    Spacer()
+                    Button {
+                        Task { await vitals.scanCleanableRAM() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .zoomSystemFont(size: 10.5, weight: .semibold)
+                            .foregroundStyle(HousekeepingInk.secondaryText)
+                    }
+                    .buttonStyle(.plain)
+                    .focusable(false)
+                    .help("Re-scan idle memory holders")
+                }
+                .padding(.horizontal, 16)
+            }
+
+            HStack(spacing: 8) {
+                detailButton("Cancel", icon: "xmark") {
+                    leaveDetail()
+                }
+                if !vitals.ramCleanupItems.isEmpty {
+                    detailButton(
+                        vitals.isCleaningRAM ? "Unloading…" : "Free Selected Memory",
+                        icon: "memorychip",
+                        primary: true
+                    ) {
+                        let snapshotItems = vitals.ramCleanupItems
+                        Task { _ = await vitals.executeRAMCleanup(items: snapshotItems) }
+                    }
+                    .disabled(!hasSelected || vitals.isCleaningRAM)
+                    .opacity((!hasSelected || vitals.isCleaningRAM) ? 0.45 : 1.0)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 10)
+        }
+    }
+
+    private func ramCleanupRow(index: Int, item: RAMCleanupItem) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Button {
+                guard !item.isProtectedActive, index < vitals.ramCleanupItems.count else { return }
+                vitals.ramCleanupItems[index].isSelected.toggle()
+            } label: {
+                Image(systemName: item.isProtectedActive
+                      ? "lock.shield.fill"
+                      : (item.isSelected ? "checkmark.square.fill" : "square"))
+                    .zoomSystemFont(size: 15, weight: .semibold)
+                    .foregroundStyle(item.isProtectedActive
+                                     ? HousekeepingInk.caution
+                                     : (item.isSelected ? HousekeepingInk.positive : HousekeepingInk.secondaryText))
+                    .frame(width: 22, height: 22)
+            }
+            .buttonStyle(.plain)
+            .disabled(item.isProtectedActive)
+            .focusable(false)
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(item.title)
+                        .zoomSystemFont(size: 12, weight: .semibold, design: .rounded)
+                        .foregroundStyle(HousekeepingInk.text)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text(VitalsFormat.megabytes(item.bytesHeld))
+                        .zoomSystemFont(size: 11.5, weight: .bold, design: .rounded)
+                        .foregroundStyle(HousekeepingInk.text)
+                        .monospacedDigit()
+                }
+
+                HStack(spacing: 6) {
+                    Text(item.owner)
+                        .zoomSystemFont(size: 10, design: .rounded)
+                        .foregroundStyle(HousekeepingInk.secondaryText)
+                        .lineLimit(1)
+                    workerStateBadge(item.state)
+                }
+
+                Text(item.plainEffect)
+                    .zoomSystemFont(size: 10)
+                    .foregroundStyle(item.isProtectedActive ? HousekeepingInk.caution : HousekeepingInk.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(HousekeepingInk.surfaceRaised.opacity(0.90))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(
+                    item.isProtectedActive ? HousekeepingInk.caution.opacity(0.45) : HousekeepingInk.hairline.opacity(0.7),
+                    lineWidth: 0.7
                 )
         )
     }
@@ -1074,22 +1393,34 @@ struct MenuBarPanel: View {
                 show(process)
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(knowledge.displayName)
-                        .zoomSystemFont(size: 12.5, weight: .semibold)
-                        .foregroundStyle(HousekeepingInk.text)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                    HStack(spacing: 5) {
+                        Text(knowledge.displayName)
+                            .zoomSystemFont(size: 12.5, weight: .semibold)
+                            .foregroundStyle(HousekeepingInk.text)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        if process.bloatAlert != nil {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .zoomSystemFont(size: 10)
+                                .foregroundStyle(HousekeepingInk.negative)
+                        }
+                    }
 
-                    Text(process.memberCount > 1 ? "\(knowledge.category) · \(process.memberCount) processes" : knowledge.category)
-                        .zoomSystemFont(size: 10)
-                        .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.85))
-                        .lineLimit(1)
+                    HStack(spacing: 5) {
+                        Text(process.memberCount > 1 ? "\(knowledge.category) · \(process.memberCount) processes" : knowledge.category)
+                            .zoomSystemFont(size: 10)
+                            .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.85))
+                            .lineLimit(1)
+                        if let state = process.workerState {
+                            workerStateBadge(state)
+                        }
+                    }
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .focusable(false)
-            .help("View details for \(knowledge.displayName)")
+            .help(process.workerState?.plainExplanation(memoryBytes: process.memory) ?? "View details for \(knowledge.displayName)")
 
             Spacer(minLength: 4)
 
@@ -1169,6 +1500,7 @@ struct MenuBarPanel: View {
         stopNote = nil
         pendingStop = nil
         openProcess = nil
+        showRAMCleaner = false
         openRoom = room
     }
 
@@ -1176,6 +1508,7 @@ struct MenuBarPanel: View {
         stopNote = nil
         pendingStop = nil
         openRoom = nil
+        showRAMCleaner = false
         openProcess = process
     }
 
@@ -1184,6 +1517,7 @@ struct MenuBarPanel: View {
         stopNote = nil
         openProcess = nil
         openRoom = nil
+        showRAMCleaner = false
         isMemoryExpanded = false
         isProcessorExpanded = false
     }
@@ -1331,24 +1665,21 @@ struct MenuBarPanel: View {
     }
 
     private func sleepBlockerBanner(_ blocker: SleepBlocker) -> some View {
-        HStack(spacing: 7) {
-            Image(systemName: "moon.zzz.fill")
-                .zoomSystemFont(size: 11)
-                .foregroundStyle(HousekeepingInk.caution)
+        HStack(spacing: 6) {
+            Image(systemName: "moon.zzz")
+                .zoomSystemFont(size: 10)
+                .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.85))
             Text("Keeping Mac awake: \(blocker.processName)")
-                .zoomSystemFont(size: 11, weight: .medium, design: .rounded)
-                .foregroundStyle(HousekeepingInk.text)
+                .zoomSystemFont(size: 10.5, weight: .medium, design: .rounded)
+                .foregroundStyle(HousekeepingInk.secondaryText)
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 4)
-            Text("Active")
-                .zoomSystemFont(size: 9.5, weight: .semibold, design: .rounded)
-                .foregroundStyle(HousekeepingInk.caution)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(HousekeepingInk.surface.opacity(0.42), in: Capsule())
-        .overlay(Capsule().strokeBorder(HousekeepingInk.caution.opacity(0.32), lineWidth: 0.7))
+        .padding(.vertical, 6)
+        .background(HousekeepingInk.surface.opacity(panelSurfaceOpacity), in: Capsule())
+        .overlay(Capsule().strokeBorder(HousekeepingInk.hairline.opacity(0.65), lineWidth: 0.6))
         .help(blocker.reason)
     }
 
@@ -1464,8 +1795,8 @@ struct MenuBarPanel: View {
 
         case .memory:
             VStack(alignment: .leading, spacing: 10) {
-                detailButton("Free RAM Now", icon: "memorychip", primary: true) {
-                    _ = vitals.freeRAM()
+                detailButton("Clean Up RAM…", icon: "memorychip", primary: true) {
+                    openRAMCleaner()
                 }
 
                 if snapshot.memoryTotal > 0 {
@@ -1676,10 +2007,15 @@ struct MenuBarPanel: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
 
-                    Text(process.memberCount > 1 ? "\(knowledge.category) · \(process.memberCount) processes" : knowledge.category)
-                        .zoomSystemFont(size: 9.5)
-                        .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.85))
-                        .lineLimit(1)
+                    HStack(spacing: 5) {
+                        Text(process.memberCount > 1 ? "\(knowledge.category) · \(process.memberCount) processes" : knowledge.category)
+                            .zoomSystemFont(size: 9.5)
+                            .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.85))
+                            .lineLimit(1)
+                        if let state = process.workerState {
+                            workerStateBadge(state)
+                        }
+                    }
                 }
                 .contentShape(Rectangle())
             }
@@ -1842,6 +2178,20 @@ struct MenuBarPanel: View {
                                 .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.8))
                         }
                     }
+                }
+
+                if let state = process.workerState {
+                    HStack(spacing: 6) {
+                        workerStateBadge(state)
+                        Text(state.plainExplanation(memoryBytes: process.memory))
+                            .zoomSystemFont(size: 9.5)
+                            .foregroundStyle(HousekeepingInk.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                if let bloat = process.bloatAlert {
+                    gpuBloatBanner(bloat)
                 }
 
                 if let work = knowledge.workingOn {
@@ -2158,7 +2508,7 @@ struct MenuBarPanel: View {
                 LiquidGlassGroup(spacing: 6) {
                     HStack(spacing: 6) {
                         DoorButton(title: "Open App", icon: "macwindow", action: leaving(onOpen))
-                        DoorButton(title: "Free RAM", icon: "memorychip", action: { _ = vitals.freeRAM() })
+                        DoorButton(title: "Clean RAM", icon: "memorychip", action: { openRAMCleaner() })
                         if let onRouteSweep {
                             DoorButton(title: "Route Sweep", icon: "network", action: leaving(onRouteSweep))
                         }
@@ -2245,7 +2595,7 @@ struct MenuBarPanel: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
-            .background(HousekeepingInk.surface.opacity(menuBarPrefs.cardOpacity), in: Capsule())
+            .background(HousekeepingInk.surface.opacity(panelSurfaceOpacity), in: Capsule())
             .liquidGlassChrome(in: Capsule(), tint: HousekeepingInk.red.opacity(0.40))
             .overlay(
                 Capsule()
@@ -2378,7 +2728,7 @@ struct VitalsCard<Content: View>: View {
         .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
         .background(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(HousekeepingInk.surface.opacity(menuBarPrefs.cardOpacity))
+                .fill(HousekeepingInk.surface.opacity(max(menuBarPrefs.cardOpacity, 0.88)))
         )
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .liquidGlassChrome(
@@ -2432,7 +2782,7 @@ struct DoorButton: View {
             .padding(.vertical, 7)
             .background(
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(isHovered ? HousekeepingInk.red.opacity(0.62) : HousekeepingInk.surface.opacity(menuBarPrefs.cardOpacity))
+                    .fill(isHovered ? HousekeepingInk.red.opacity(0.62) : HousekeepingInk.surface.opacity(max(menuBarPrefs.cardOpacity, 0.88)))
             )
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .liquidGlassChrome(
@@ -2563,23 +2913,31 @@ public final class ProcessIconProvider {
             return cached
         }
 
-        // 0. Explicit special cases for system components
-        if name.contains("Safari") || name.contains("WebKit") {
-            let icon = NSWorkspace.shared.icon(forFile: "/Applications/Safari.app")
-            cache.setObject(icon, forKey: key)
-            return icon
+        // 0. Resolve owning app via ProcessKnowledge first (so Gemini Web Content gets
+        // Gemini's icon, Google Drive Web Content gets Google Drive's icon, VoiceStudio
+        // sidecars get VoiceStudio's icon, and Safari Web Content gets Safari's icon).
+        let knowledge = ProcessKnowledge.resolve(pid: pid, name: name)
+        if let owner = knowledge.parentApp, !owner.isEmpty {
+            if let icon = appIcon(named: owner) {
+                cache.setObject(icon, forKey: key)
+                return icon
+            }
         }
         if name == "Finder" {
             let icon = NSWorkspace.shared.icon(forFile: "/System/Library/CoreServices/Finder.app")
             cache.setObject(icon, forKey: key)
             return icon
         }
-        if name.contains("WebKit") || name.contains("Safari") {
+        if name.hasPrefix("Safari") {
             if let safariURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari") {
                 let icon = NSWorkspace.shared.icon(forFile: safariURL.path)
                 cache.setObject(icon, forKey: key)
                 return icon
             }
+        }
+        // Do not return Safari's icon for unattributed WebKit helpers when Safari isn't the owner.
+        if name.contains("WebKit") || name.contains("WebContent") {
+            return nil
         }
 
         // 1. NSRunningApplication lookup by PID
@@ -2642,6 +3000,23 @@ public final class ProcessIconProvider {
             return icon
         }
 
+        return nil
+    }
+
+    private func appIcon(named appName: String) -> NSImage? {
+        let runningApps = NSWorkspace.shared.runningApplications
+        if let app = runningApps.first(where: {
+            guard let loc = $0.localizedName else { return false }
+            return loc.localizedCaseInsensitiveCompare(appName) == .orderedSame
+        }), let icon = app.icon {
+            return icon
+        }
+        for baseDir in ["/Applications", "/System/Applications", "/System/Applications/Utilities", "/Applications/Utilities", "/System/Library/CoreServices"] {
+            let candidate = "\(baseDir)/\(appName).app"
+            if FileManager.default.fileExists(atPath: candidate) {
+                return NSWorkspace.shared.icon(forFile: candidate)
+            }
+        }
         return nil
     }
 }

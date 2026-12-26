@@ -209,6 +209,27 @@ struct SafetyTests {
         try expect(psGroups.count == 1 && psGroups[0].ownerName == "Hermes Agent" && psGroups[0].processCount == 2,
                    "Service parser must group MCP children under their owning host app.")
 
+        // MCP waste flags: target app closed (DaVinci Resolve) & duplicate spawns under one parent
+        let wasteGroups = AIWorkstationAuditor.parseRunningMCPServices(
+            psOutput: """
+              300 1 102400 /Applications/Hermes.app/Contents/MacOS/Hermes
+              301 300 163840 /opt/homebrew/bin/python3 /opt/tools/davinci-resolve-mcp/src/server.py
+              302 300  24576 /opt/homebrew/bin/obscura mcp --allow-private-network
+              303 300  24576 /opt/homebrew/bin/obscura mcp --allow-private-network
+            """,
+            configRegistrations: [
+                "DaVinci Resolve": ["~/.hermes/config.yaml"],
+                "Obscura": ["~/.hermes/config.yaml", "~/.hermes/profiles/extra/config.yaml"]
+            ]
+        )
+        try expect(wasteGroups.count == 1, "Waste test should group under Hermes Agent.")
+        let closedFlag = wasteGroups[0].wasteFlags.first { $0.kind == .targetAppClosed }
+        let dupFlag = wasteGroups[0].wasteFlags.first { $0.kind == .duplicateSpawn }
+        try expect(closedFlag != nil && closedFlag?.serverLabel == "DaVinci Resolve" && closedFlag?.registeredInConfigs.contains("~/.hermes/config.yaml") == true,
+                   "MCP auditor must flag davinci-resolve-mcp when DaVinci Resolve is closed and show registering config.")
+        try expect(dupFlag != nil && dupFlag?.serverLabel == "Obscura" && dupFlag?.whyThisHappens.contains("stdio") == true,
+                   "MCP auditor must flag duplicate MCP spawns under one parent with plain-English explanation.")
+
         let stuck = AIWorkstationAuditor.parseStuckLaunchAgents(launchctlOutput: """
         PID\tStatus\tLabel
         -\t255\tcom.example.remote-tunnel
@@ -218,6 +239,191 @@ struct SafetyTests {
         """)
         try expect(stuck.count == 2 && stuck.first(where: { $0.label == "com.example.remote-tunnel" })?.explanation.contains("255") == true,
                    "LaunchAgent parser must ignore com.apple.* and restarted-SIGTERM agents, and explain non-zero exit codes.")
+
+        // Fast-looping (<60s) & stderr-enriched LaunchAgent diagnostics
+        let diagAgents = AIWorkstationAuditor.parseLaunchAgentDiagnostics(
+            launchctlOutput: """
+            PID\tStatus\tLabel
+            -\t255\tcom.example.ssh-bridge
+            -\t1\tcom.example.volume-sync
+            """,
+            plists: [
+                "com.example.ssh-bridge": AILaunchAgentPlistInfo(
+                    label: "com.example.ssh-bridge",
+                    displayPath: "~/Library/LaunchAgents/com.example.ssh-bridge.plist",
+                    throttleInterval: 20,
+                    keepAlive: true,
+                    startInterval: nil,
+                    standardErrorPath: "/tmp/ssh-bridge.err",
+                    lastStderrLine: "ssh: connect to host peer.local port 22: Operation timed out"
+                ),
+                "com.example.volume-sync": AILaunchAgentPlistInfo(
+                    label: "com.example.volume-sync",
+                    displayPath: "~/Library/LaunchAgents/com.example.volume-sync.plist",
+                    throttleInterval: nil,
+                    keepAlive: false,
+                    startInterval: 600,
+                    standardErrorPath: "/tmp/volume-sync.err",
+                    lastStderrLine: "PermissionError: [Errno 1] Operation not permitted"
+                )
+            ]
+        )
+        let fastLoop = diagAgents.first { $0.label == "com.example.ssh-bridge" }
+        let permErr = diagAgents.first { $0.label == "com.example.volume-sync" }
+        try expect(fastLoop?.issueKind == .failingFastLoop && fastLoop?.isHarmless == false && fastLoop?.explanation.contains("300s+") == true && fastLoop?.lastStderrLine?.contains("timed out") == true,
+                   "LaunchAgent diagnostics must flag fast-looping (<60s) offline SSH agents, surface last stderr, and recommend 300s+.")
+        try expect(permErr?.isHarmless == true && permErr?.explanation.contains("PermissionError") == true,
+                   "LaunchAgent diagnostics must translate periodic PermissionError failures plainly and mark low-frequency runs harmless.")
+
+        // Readable Python / VoiceStudio / AI worker classification (Fix 1)
+        let mossWorker = ProcessKnowledge.classifyWorker(
+            name: "python3.11",
+            execPath: "/opt/venv/bin/python",
+            args: ["python", "/Library/Application Support/VoiceStudio/engines/fish-clone/moss_clone_sidecar.py"],
+            memoryBytes: 4_500_000_000,
+            cpuShare: 0.0
+        )
+        try expect(mossWorker?.displayName == "VoiceStudio · MOSS-MLX" && mossWorker?.workerKind == .voiceStudioSidecar,
+                   "moss_clone_sidecar.py must classify as VoiceStudio · MOSS-MLX, never python3.11.")
+
+        let omniWorker = ProcessKnowledge.classifyWorker(
+            name: "python3.11",
+            execPath: "/opt/venv/bin/python",
+            args: ["python", "/Library/Application Support/VoiceStudio/engines/omnivoice/sidecar.py"],
+            memoryBytes: 2_000_000_000
+        )
+        try expect(omniWorker?.displayName == "VoiceStudio · OmniVoice",
+                   "OmniVoice sidecar must classify as VoiceStudio · OmniVoice.")
+
+        let whisperWorker = ProcessKnowledge.classifyWorker(
+            name: "python3.11",
+            execPath: "/opt/venv/bin/python",
+            args: ["python", "/Library/Application Support/VoiceStudio/engines/mlx-whisper/worker.py"],
+            memoryBytes: 1_200_000_000
+        )
+        try expect(whisperWorker?.displayName == "VoiceStudio · Whisper",
+                   "VoiceStudio mlx-whisper worker must classify as VoiceStudio · Whisper.")
+
+        let vsBackend = ProcessKnowledge.classifyWorker(
+            name: "uvicorn",
+            execPath: "/Library/Application Support/VoiceStudio/runtime/project/.venv/bin/python",
+            args: ["python", "-m", "uvicorn", "main:app", "--app-dir", "backend", "--host", "127.0.0.1", "--port", "3900"],
+            memoryBytes: 1_800_000_000
+        )
+        try expect(vsBackend?.displayName == "VoiceStudio Backend" && vsBackend?.workerKind == .voiceStudioBackend,
+                   "VoiceStudio uvicorn main:app on port 3900 must classify as VoiceStudio Backend.")
+
+        let genericPy = ProcessKnowledge.classifyWorker(
+            name: "python3.11",
+            execPath: "/usr/bin/python3",
+            args: ["python3", "-u", "/tmp/scripts/render_audiobook.py", "--chapters", "1"],
+            memoryBytes: 96 * 1_048_576
+        )
+        try expect(genericPy?.displayName == "Python · render_audiobook.py",
+                   "Generic heavy Python workers (>=64 MB) must show their script filename, never bare python3.11.")
+
+        // WebKit true owner resolution via lsappinfo parser (Fix 2)
+        let geminiWK = ProcessKnowledge.parseLSAppInfoWebKitOwner(
+            lsappinfoOutput: "\"Gemini Web Content\" ASN:0x0-0x1586585:\n    bundleID=\"com.apple.WebKit.WebContent\"",
+            processName: "com.apple.WebKit.WebContent"
+        )
+        try expect(geminiWK?.ownerApp == "Gemini" && geminiWK?.displayName == "Gemini · Web View",
+                   "Gemini Web Content must resolve to Gemini · Web View, never Safari Web Pages.")
+
+        let driveGPU = ProcessKnowledge.parseLSAppInfoWebKitOwner(
+            lsappinfoOutput: "\"Google Drive Graphics and Media\" ASN:0x0-0x3b03b:\n    bundleID=\"com.apple.WebKit.GPU\"",
+            processName: "com.apple.WebKit.GPU"
+        )
+        try expect(driveGPU?.ownerApp == "Google Drive" && driveGPU?.displayName == "Google Drive · Web Graphics",
+                   "Google Drive WebKit GPU must resolve to Google Drive · Web Graphics.")
+
+        let safariWK = ProcessKnowledge.parseLSAppInfoWebKitOwner(
+            lsappinfoOutput: "\"Safari Web Content\" ASN:0x0-0x100:\n    bundleID=\"com.apple.WebKit.WebContent\"",
+            processName: "com.apple.WebKit.WebContent"
+        )
+        try expect(safariWK?.ownerApp == "Safari" && safariWK?.displayName == "Safari · Web Pages",
+                   "Safari Web Content must resolve cleanly to Safari · Web Pages.")
+
+        // Live AI worker states (Fix 3)
+        try expect(AIWorkerStateClassifier.classify(kind: .voiceStudioSidecar, memoryBytes: 4_500_000_000, cpuShare: 0.82) == .active,
+                   "High-CPU speech worker must report Active.")
+        try expect(AIWorkerStateClassifier.classify(kind: .voiceStudioSidecar, memoryBytes: 4_500_000_000, cpuShare: 0.0) == .idleModelInRAM,
+                   "Zero-CPU speech worker holding 4.5 GB must report Idle · model in RAM.")
+        try expect(AIWorkerStateClassifier.classify(kind: .omlx, memoryBytes: 180_000_000, cpuShare: 0.0, hasLoadedModel: false) == .waitingUnloaded,
+                   "oMLX with no loaded model and minimal RAM must report Waiting · unloaded.")
+
+        // Real Clean Up RAM planner & no placebo purge (Fix 4)
+        let activeItem = RAMCleanupItem(
+            id: "active-render",
+            title: "VoiceStudio · MOSS-MLX",
+            owner: "VoiceStudio",
+            bytesHeld: 4_500_000_000,
+            state: .active,
+            plainEffect: "Active render protected.",
+            action: .stopIdleSidecar(pid: 99999)
+        )
+        let idleModelItem = RAMCleanupItem(
+            id: "idle-omlx",
+            title: "Qwen4-35B",
+            owner: "oMLX",
+            bytesHeld: 22_000_000_000,
+            state: .idleModelInRAM,
+            plainEffect: "Frees ~22 GB now.",
+            action: .unloadLocalModel(modelID: "omlx:qwen4", runtimeTitle: "oMLX")
+        )
+        try expect(activeItem.isProtectedActive && !activeItem.isSelected,
+                   "Active jobs in Clean Up RAM must default unchecked and protected.")
+        try expect(!idleModelItem.isProtectedActive && idleModelItem.isSelected,
+                   "Idle models in RAM must be selectable by default.")
+        try expect(RAMCleanupPlanner.selectedBytes(in: [activeItem, idleModelItem]) == 22_000_000_000,
+                   "Running total must include only selected non-protected idle items.")
+        let beforeAfterText = RAMCleanupPlanner.formatBeforeAfter(beforeUsed: 32 * 1_073_741_824, afterUsed: 24 * 1_073_741_824, releasedCount: 1)
+        try expect(beforeAfterText.contains("Before:") && beforeAfterText.contains("After:") && beforeAfterText.contains("8.0 GB"),
+                   "Before -> After formatter must honestly report reclaimed GB.")
+
+        // GPU / MLX memory bloat detector (Fix 6)
+        var bloatTracker = AIMemoryBloatTracker()
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        _ = bloatTracker.recordSwap(bytes: 512 * 1_048_576, at: t0)
+        let swapUp = bloatTracker.recordSwap(bytes: 1_536 * 1_048_576, at: t0.addingTimeInterval(60))
+        try expect(swapUp, "Swap growth > 256 MB must flag swapRising.")
+        let noAlertInitial = bloatTracker.evaluate(
+            pid: 5001,
+            processName: "VoiceStudio · MOSS-MLX",
+            scriptHint: "moss_clone_sidecar.py",
+            workerKind: .voiceStudioSidecar,
+            physFootprintBytes: 4 * 1_073_741_824,
+            expectedWeightsBytes: 4_500_000_000,
+            swapUsedBytes: 512 * 1_048_576,
+            swapRising: false,
+            at: t0
+        )
+        try expect(noAlertInitial == nil, "Healthy 4 GB speech worker must not trigger GPU bloat alert.")
+        let steepAlert = bloatTracker.evaluate(
+            pid: 5001,
+            processName: "VoiceStudio · MOSS-MLX",
+            scriptHint: "moss_clone_sidecar.py",
+            workerKind: .voiceStudioSidecar,
+            physFootprintBytes: 7 * 1_073_741_824,
+            expectedWeightsBytes: 4_500_000_000,
+            swapUsedBytes: 1_536 * 1_048_576,
+            swapRising: true,
+            at: t0.addingTimeInterval(90)
+        )
+        try expect(steepAlert != nil && steepAlert?.title.contains("mx.clear_cache()") == true && steepAlert?.detail.contains("test_mlx_cache_guard.py") == true && steepAlert?.swapRising == true,
+                   "Steep +3 GB growth in 90s must trigger GPU bloat alert with mx.clear_cache() and test_mlx_cache_guard.py hint.")
+        let steadyLLM = bloatTracker.evaluate(
+            pid: 5002,
+            processName: "oMLX Server",
+            scriptHint: "omlx-server",
+            workerKind: .omlx,
+            physFootprintBytes: 22 * 1_073_741_824,
+            expectedWeightsBytes: nil,
+            swapUsedBytes: 0,
+            swapRising: false,
+            at: t0
+        )
+        try expect(steadyLLM == nil, "Steady 22 GB oMLX LLM must not false-alarm as GPU bloat.")
 
         try expect(AIWorkstationAuditor.parseHostPort("http://127.0.0.1:8080/v1")?.port == 8080,
                    "Host:port parser must normalize URLs.")

@@ -33,6 +33,12 @@ struct ProcessLoad: Identifiable, Equatable {
     var memberCount: Int = 1
     /// All PIDs belonging to this grouped app row (empty or single-item when ungrouped).
     var memberPIDs: [pid_t] = []
+    /// Live activity state for local AI / speech workers (`Active`, `Idle · model in RAM`, `Waiting · unloaded`).
+    var workerState: AIWorkerActivityState? = nil
+    /// Recognized local AI worker kind when applicable.
+    var workerKind: AIWorkerKind? = nil
+    /// Non-nil when real `phys_footprint` reveals steep GPU/MLX memory bloat.
+    var bloatAlert: GPUMemoryBloatAlert? = nil
 }
 
 struct ExternalVolume: Identifiable, Equatable {
@@ -137,6 +143,8 @@ struct VitalsSnapshot: Equatable {
     var sleepBlocker: SleepBlocker?
     /// Runaway zombie tasks trapped in infinite loops or consuming high CPU over time.
     var zombieCandidates: [ProcessLoad] = []
+    /// Active GPU / MLX memory bloat alerts (real `phys_footprint`, never `ps` RSS).
+    var gpuBloatAlerts: [GPUMemoryBloatAlert] = []
 
     var memoryFraction: Double {
         memoryTotal > 0 ? Double(memoryUsed) / Double(memoryTotal) : 0
@@ -188,6 +196,15 @@ final class SystemVitals: NSObject, ObservableObject {
     private var cachedSleepBlocker: SleepBlocker?
     private var sleepBlockerCheckInFlight = false
     private var quickProcessSample = false
+    private var bloatTracker = AIMemoryBloatTracker()
+    private var voiceStudioBusyCheckAt = Date.distantPast
+    private var voiceStudioHasActiveBatchJob = false
+    private var voiceStudioBusyCheckInFlight = false
+
+    @Published var ramCleanupItems: [RAMCleanupItem] = []
+    @Published var isScanningRAMCleanup = false
+    @Published var isCleaningRAM = false
+    @Published var ramCleanupSummary: String?
 
     private var cpuHistory: [Double] = []
     private var memoryHistory: [Double] = []
@@ -284,6 +301,7 @@ final class SystemVitals: NSObject, ObservableObject {
     func stop() {
         timer?.invalidate()
         timer = nil
+        bloatTracker.reset()
     }
 
     /// Re-reads now rather than up to 2.5 seconds from now. Used after the panel
@@ -393,48 +411,324 @@ final class SystemVitals: NSObject, ObservableObject {
         return nil
     }
 
-    /// Frees inactive memory buffers, releases system URL/image caches, and triggers
-    /// macOS virtual memory compaction to reclaim RAM without requiring root.
-    @discardableResult
-    func freeRAM() -> UInt64 {
-        let before = readMemory()
-        let beforeFree = before.availableBytes
+    // MARK: - Real RAM Cleanup (Zero Placebo Purge)
 
-        URLCache.shared.removeAllCachedResponses()
+    /// Scans genuinely unloadable / reclaimable local AI models, idle VoiceStudio workers,
+    /// and idle target-closed MCP helpers without interrupting active renders or inference.
+    func scanCleanableRAM() async {
+        guard !isScanningRAMCleanup else { return }
+        isScanningRAMCleanup = true
+        ramCleanupSummary = nil
+        defer { isScanningRAMCleanup = false }
 
-        let total = ProcessInfo.processInfo.physicalMemory
-        let targetAllocation = min(750 * 1024 * 1024, Int(total / 8))
-        if targetAllocation > 0, let buffer = malloc(targetAllocation) {
-            let stride = Int(vm_kernel_page_size)
-            let bytes = buffer.bindMemory(to: UInt8.self, capacity: targetAllocation)
-            var i = 0
-            while i < targetAllocation {
-                bytes[i] = 1
-                i += stride
-            }
-            free(buffer)
-        }
-
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/sbin/purge")
-        try? p.run()
-        p.waitUntilExit()
-
+        // Refresh local model inventory and current process snapshot first.
+        await LocalModelInventory.shared.read()
         refresh()
-        let after = readMemory()
-        let afterFree = after.availableBytes
-        let freed = afterFree > beforeFree ? afterFree - beforeFree : 0
 
-        if freed > 10 * 1024 * 1024 {
-            ramPurgeMessage = "Purged \(VitalsFormat.megabytes(freed)) RAM"
-        } else {
-            ramPurgeMessage = "Memory caches refreshed"
+        let currentMemory = MemoryBreakdown.readLive()
+        let usages = readProcessUsage()
+        let activeVoiceStudioJob = await Self.probeVoiceStudioHasActiveJob(usages: usages, previous: previousProcessTimes, elapsed: 1.0)
+        voiceStudioHasActiveBatchJob = activeVoiceStudioJob
+
+        var items: [RAMCleanupItem] = []
+        var seenModelTitles = Set<String>()
+
+        // 1. Loaded local models from LocalModelInventory (oMLX, Muse, Ollama, LM Studio, MLX, Housekeeper).
+        let omlxProcesses = snapshot.memoryHogs.filter { $0.workerKind == .omlx }
+        let omlxCPU = omlxProcesses.reduce(0.0) { $0 + $1.cpu }
+        let omlxFootprint = omlxProcesses.reduce(UInt64(0)) { $0 &+ $1.memory }
+
+        for group in LocalModelInventory.shared.groups {
+            for model in group.models where model.loaded {
+                let heldBytes: UInt64 = {
+                    if let res = model.residentBytes, res > 0 { return UInt64(res) }
+                    if group.runtime == .omlx, omlxFootprint > 0 { return omlxFootprint }
+                    if let disk = model.bytes, disk > 0 { return UInt64(disk) }
+                    return 0
+                }()
+                guard heldBytes >= 64 * 1_048_576 else { continue }
+                let isBusy: Bool = {
+                    if model.isLoading { return true }
+                    if group.runtime == .omlx { return omlxCPU >= 0.12 }
+                    if group.runtime == .museInference {
+                        return snapshot.memoryHogs.contains { $0.workerKind == .museInference && $0.cpu >= 0.12 }
+                    }
+                    return false
+                }()
+                let state: AIWorkerActivityState = isBusy ? .active : .idleModelInRAM
+                let gbText = VitalsFormat.megabytes(heldBytes)
+                let effect: String
+                if isBusy {
+                    effect = "Active inference or model load in progress — protected so your current chat/job isn't interrupted."
+                } else if group.runtime == .omlx {
+                    effect = "Frees ~\(gbText) now. Your chat history stays safe; next message takes ~8–15s to reload \(model.name)."
+                } else {
+                    effect = "Frees ~\(gbText) now. Model files stay on disk; next request reloads \(model.name) automatically."
+                }
+                let item = RAMCleanupItem(
+                    id: "model:\(model.id)",
+                    title: model.name,
+                    owner: group.runtime.title,
+                    bytesHeld: heldBytes,
+                    state: state,
+                    plainEffect: effect,
+                    action: .unloadLocalModel(modelID: model.id, runtimeTitle: group.runtime.title)
+                )
+                items.append(item)
+                seenModelTitles.insert(model.name.lowercased())
+            }
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
-            self?.ramPurgeMessage = nil
+        // 2. VoiceStudio speech sidecars and backend (port 3900) holding memory.
+        var voiceStudioSidecars: [(pid: pid_t, name: String, bytes: UInt64, cpu: Double)] = []
+        var voiceStudioBackendMem: UInt64 = 0
+        var voiceStudioBackendCPU: Double = 0
+
+        for (pid, usage) in usages {
+            guard usage.memory >= 128 * 1_048_576 else { continue }
+            var nameBuffer = [CChar](repeating: 0, count: 128)
+            let named = proc_name(pid, &nameBuffer, UInt32(nameBuffer.count))
+            let rawName = named > 0 ? String(cString: nameBuffer) : ""
+            let execPath = ProcessKnowledge.path(for: pid)
+            let args = ProcessKnowledge.commandLineArgs(for: pid)
+            let cpuShare: Double = {
+                if let prev = previousProcessTimes[pid] {
+                    return Double(usage.cpu &- prev.cpu) / 1_000_000_000.0 / max(1.0, Date().timeIntervalSince(lastProcessSample))
+                }
+                return 0
+            }()
+            guard let worker = ProcessKnowledge.classifyWorker(
+                name: rawName,
+                execPath: execPath,
+                args: args,
+                memoryBytes: usage.memory,
+                cpuShare: cpuShare
+            ) else { continue }
+
+            if worker.workerKind == .voiceStudioSidecar {
+                voiceStudioSidecars.append((pid: pid, name: worker.displayName, bytes: usage.memory, cpu: cpuShare))
+            } else if worker.workerKind == .voiceStudioBackend && worker.displayName == "VoiceStudio Backend" {
+                voiceStudioBackendMem &+= usage.memory
+                voiceStudioBackendCPU += cpuShare
+            }
         }
-        return freed
+
+        for sidecar in voiceStudioSidecars {
+            let isBusy = activeVoiceStudioJob || sidecar.cpu >= 0.12
+            let state: AIWorkerActivityState = isBusy ? .active : .idleModelInRAM
+            let gbText = VitalsFormat.megabytes(sidecar.bytes)
+            let effect = isBusy
+                ? "Active speech/audiobook render in progress — protected so your render isn't interrupted."
+                : "Frees ~\(gbText) now. Saved voices and finished audio are untouched; next speech job reloads the model."
+            items.append(RAMCleanupItem(
+                id: "vs-sidecar:\(sidecar.pid)",
+                title: sidecar.name,
+                owner: "VoiceStudio",
+                bytesHeld: sidecar.bytes,
+                state: state,
+                plainEffect: effect,
+                action: .stopIdleSidecar(pid: sidecar.pid)
+            ))
+        }
+
+        if voiceStudioBackendMem >= 600 * 1_048_576 {
+            let isBusy = activeVoiceStudioJob || voiceStudioBackendCPU >= 0.12
+            let state: AIWorkerActivityState = isBusy ? .active : .idleModelInRAM
+            let gbText = VitalsFormat.megabytes(voiceStudioBackendMem)
+            let effect = isBusy
+                ? "VoiceStudio backend is serving an active render — protected."
+                : "Flushes ~\(gbText) of cached VoiceStudio backend memory via its local API. Saved voices and finished audio stay untouched."
+            items.append(RAMCleanupItem(
+                id: "vs-backend",
+                title: "VoiceStudio Backend",
+                owner: "VoiceStudio (:3900)",
+                bytesHeld: voiceStudioBackendMem,
+                state: state,
+                plainEffect: effect,
+                action: .flushVoiceStudioMemory(sidecarPIDs: [])
+            ))
+        }
+
+        // 3. Idle MCP helpers whose target app is closed (e.g. DaVinci Resolve MCP while Resolve is closed) — opt-in unchecked.
+        let mcpGroups = await Task.detached(priority: .utility) {
+            AIWorkstationAuditor.scanRunningMCPServices()
+        }.value
+        var closedTargetHelpers: [String: (label: String, targetApp: String, pids: [pid_t], bytes: UInt64)] = [:]
+        for group in mcpGroups {
+            for waste in group.wasteFlags where waste.kind == .targetAppClosed {
+                let key = waste.serverLabel
+                var entry = closedTargetHelpers[key] ?? (waste.serverLabel, waste.targetAppName ?? "Target App", [], 0)
+                entry.pids.append(contentsOf: waste.pids)
+                entry.bytes &+= waste.memoryBytes
+                closedTargetHelpers[key] = entry
+            }
+        }
+        for (_, entry) in closedTargetHelpers where entry.bytes >= 48 * 1_048_576 && !entry.pids.isEmpty {
+            let mbText = VitalsFormat.megabytes(entry.bytes)
+            items.append(RAMCleanupItem(
+                id: "mcp-idle:\(entry.label)",
+                title: "\(entry.label) MCP (\(entry.pids.count) idle)",
+                owner: "\(entry.targetApp) is closed",
+                bytesHeld: entry.bytes,
+                state: .idleModelInRAM,
+                plainEffect: "Frees ~\(mbText). \(entry.targetApp) isn't running right now; your AI app can restart this helper later if needed.",
+                action: .stopIdleMCPHelper(pids: Array(Set(entry.pids)), targetAppName: entry.targetApp),
+                isProtectedActive: false,
+                isSelected: false
+            ))
+        }
+
+        ramCleanupItems = items.sorted { lhs, rhs in
+            if lhs.isProtectedActive != rhs.isProtectedActive { return !lhs.isProtectedActive }
+            return lhs.bytesHeld > rhs.bytesHeld
+        }
+        _ = currentMemory
+    }
+
+    /// Gracefully releases only the items Morad checked in the Clean Up RAM picker,
+    /// then waits ~1.5s and re-measures live VM accounting for an honest Before -> After report.
+    func executeRAMCleanup(items: [RAMCleanupItem]) async -> String {
+        let selected = items.filter { $0.isSelected && !$0.isProtectedActive }
+        guard !selected.isEmpty else {
+            let msg = "No idle items selected — nothing was changed."
+            ramCleanupSummary = msg
+            return msg
+        }
+
+        isCleaningRAM = true
+        defer { isCleaningRAM = false }
+
+        let before = MemoryBreakdown.readLive()
+        var releasedCount = 0
+
+        // Re-check VoiceStudio activity right before touching any VoiceStudio worker.
+        let currentUsages = readProcessUsage()
+        let vsNowActive = await Self.probeVoiceStudioHasActiveJob(usages: currentUsages, previous: previousProcessTimes, elapsed: 1.0)
+
+        var flushedVoiceStudioAPI = false
+        for item in selected {
+            switch item.action {
+            case .unloadLocalModel(let modelID, _):
+                if let model = LocalModelInventory.shared.model(modelID), model.loaded {
+                    await LocalModelInventory.shared.unload(model)
+                    releasedCount += 1
+                }
+            case .flushVoiceStudioMemory:
+                guard !vsNowActive else { continue }
+                if !flushedVoiceStudioAPI {
+                    flushedVoiceStudioAPI = await Self.callVoiceStudioFlushMemory()
+                }
+                if flushedVoiceStudioAPI { releasedCount += 1 }
+            case .stopIdleSidecar(let pid):
+                guard !vsNowActive, pid > 1, pid != getpid() else { continue }
+                if !flushedVoiceStudioAPI {
+                    flushedVoiceStudioAPI = await Self.callVoiceStudioFlushMemory()
+                }
+                // Give VoiceStudio's API flush a moment; if the checked idle sidecar still holds RAM,
+                // send a graceful SIGTERM (never SIGKILL on a running job).
+                try? await Task.sleep(for: .milliseconds(400))
+                if kill(pid, 0) == 0 {
+                    _ = kill(pid, SIGTERM)
+                }
+                releasedCount += 1
+            case .stopIdleMCPHelper(let pids, _):
+                for pid in pids where pid > 1 && pid != getpid() {
+                    _ = kill(pid, SIGTERM)
+                }
+                releasedCount += 1
+            }
+        }
+
+        // Wait ~1.5s for macOS VM accounting and GPU pages to settle, then re-measure honestly.
+        try? await Task.sleep(for: .milliseconds(1500))
+        await LocalModelInventory.shared.read()
+        refresh()
+
+        let after = MemoryBreakdown.readLive()
+        let summary = RAMCleanupPlanner.formatBeforeAfter(
+            beforeUsed: before.usedBytes,
+            afterUsed: after.usedBytes,
+            releasedCount: releasedCount
+        )
+        ramCleanupSummary = summary
+        ramPurgeMessage = summary
+        await scanCleanableRAM()
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) { [weak self] in
+            if self?.ramPurgeMessage == summary {
+                self?.ramPurgeMessage = nil
+            }
+        }
+        return summary
+    }
+
+    nonisolated private static func callVoiceStudioFlushMemory() async -> Bool {
+        guard let url = URL(string: "http://127.0.0.1:3900/system/flush-memory?unload_model=true") else { return false }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 4.0
+        guard let (_, response) = try? await PrivateModelTransport.session.data(for: request),
+              let http = response as? HTTPURLResponse else { return false }
+        return (200..<300).contains(http.statusCode)
+    }
+
+    nonisolated private static func probeVoiceStudioHasActiveJob(
+        usages: [pid_t: (cpu: UInt64, memory: UInt64)],
+        previous: [pid_t: (cpu: UInt64, memory: UInt64)],
+        elapsed: TimeInterval
+    ) async -> Bool {
+        // 1. Check live process list for active audiobook render scripts or CLI `voicestudio ... speak` invocations.
+        for (pid, usage) in usages {
+            let args = ProcessKnowledge.commandLineArgs(for: pid)
+            let joined = args.prefix(12).joined(separator: " ").lowercased()
+            if joined.contains("render_audiobook.py") || (joined.contains("/cli/voicestudio") && joined.contains(" speak")) {
+                return true
+            }
+            if joined.contains("moss_clone_sidecar") || joined.contains("omnivoice") || joined.contains("fish_clone_sidecar") {
+                if let prev = previous[pid], elapsed > 0.1 {
+                    let share = Double(usage.cpu &- prev.cpu) / 1_000_000_000.0 / elapsed
+                    if share >= 0.12 { return true }
+                }
+            }
+        }
+        // 2. Quick loopback check on VoiceStudio :3900 `/batch/jobs?status=running` (0.6s timeout).
+        guard let url = URL(string: "http://127.0.0.1:3900/batch/jobs?status=running") else { return false }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 0.6
+        if let (data, resp) = try? await PrivateModelTransport.session.data(for: req),
+           let http = resp as? HTTPURLResponse, http.statusCode == 200,
+           let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]], !arr.isEmpty {
+            return true
+        }
+        return false
+    }
+
+    private func refreshVoiceStudioBatchActivityIfNeeded(hasVoiceStudioProcess: Bool) {
+        guard hasVoiceStudioProcess else {
+            voiceStudioHasActiveBatchJob = false
+            return
+        }
+        let now = Date()
+        guard !voiceStudioBusyCheckInFlight, now.timeIntervalSince(voiceStudioBusyCheckAt) >= 8 else { return }
+        voiceStudioBusyCheckAt = now
+        voiceStudioBusyCheckInFlight = true
+        Task.detached(priority: .utility) {
+            var active = false
+            if let url = URL(string: "http://127.0.0.1:3900/batch/jobs?status=running") {
+                var req = URLRequest(url: url)
+                req.timeoutInterval = 0.6
+                if let (data, resp) = try? await PrivateModelTransport.session.data(for: req),
+                   let http = resp as? HTTPURLResponse, http.statusCode == 200,
+                   let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]], !arr.isEmpty {
+                    active = true
+                }
+            }
+            let isActive = active
+            await MainActor.run {
+                self.voiceStudioHasActiveBatchJob = isActive
+                self.voiceStudioBusyCheckInFlight = false
+            }
+        }
     }
 
     @objc private func tick() {
@@ -473,12 +767,13 @@ final class SystemVitals: NSObject, ObservableObject {
         next.cpuTemperature = FanController.shared.cpuTemperature
         next.thermalState = ProcessInfo.processInfo.thermalState
         next.uptime = ProcessInfo.processInfo.systemUptime
-        let hands = readProcesses()
+        let hands = readProcesses(swapUsedBytes: memory.swapUsedBytes)
         next.processes = hands.busy
         next.memoryHogs = hands.holding
         next.measuredAppsMemoryTotal = hands.totalMemory
         next.zombieCandidates = hands.zombies
         next.sleepInhibitor = hands.inhibitor
+        next.gpuBloatAlerts = hands.bloatAlerts
         refreshSleepBlockerIfNeeded()
         next.sleepBlocker = cachedSleepBlocker ?? hands.inhibitor.map {
             SleepBlocker(pid: $0.id, processName: $0.name, reason: "Preventing Mac sleep")
@@ -738,7 +1033,7 @@ final class SystemVitals: NSObject, ObservableObject {
         return usageByPID
     }
 
-    private func readProcesses() -> (busy: [ProcessLoad], holding: [ProcessLoad], totalMemory: UInt64, zombies: [ProcessLoad], inhibitor: ProcessLoad?) {
+    private func readProcesses(swapUsedBytes: UInt64) -> (busy: [ProcessLoad], holding: [ProcessLoad], totalMemory: UInt64, zombies: [ProcessLoad], inhibitor: ProcessLoad?, bloatAlerts: [GPUMemoryBloatAlert]) {
         let now = Date()
         let elapsed = now.timeIntervalSince(lastProcessSample)
         // Every tick would mean reading a rusage for every process on the machine
@@ -746,15 +1041,50 @@ final class SystemVitals: NSObject, ObservableObject {
         // is the tick right after the panel opens, which finishes the pair the
         // baseline left half-done.
         guard elapsed >= (quickProcessSample ? 0.4 : 2.5) else {
-            return (snapshot.processes, snapshot.memoryHogs, snapshot.measuredAppsMemoryTotal, snapshot.zombieCandidates, snapshot.sleepInhibitor)
+            return (snapshot.processes, snapshot.memoryHogs, snapshot.measuredAppsMemoryTotal, snapshot.zombieCandidates, snapshot.sleepInhibitor, snapshot.gpuBloatAlerts)
         }
         lastProcessSample = now
         quickProcessSample = false
 
         let usages = readProcessUsage()
+        let swapRising = bloatTracker.recordSwap(bytes: swapUsedBytes, at: now)
+        bloatTracker.prune(keeping: Set(usages.keys))
+
+        // Check LocalModelInventory cached state (zero extra I/O on tick).
+        let omlxGroup = LocalModelInventory.shared.groups.first { $0.runtime == .omlx }
+        let omlxHasLoaded = omlxGroup?.models.contains { $0.loaded } ?? false
+        let omlxIsLoading = omlxGroup?.models.contains { $0.isLoading } ?? false
+        let museHasLoaded = LocalModelInventory.shared.groups.first { $0.runtime == .museInference }?.models.contains { $0.loaded } ?? false
+        let ollamaHasLoaded = LocalModelInventory.shared.groups.first { $0.runtime == .ollama }?.models.contains { $0.loaded } ?? false
+        let mlxHasLoaded = LocalModelInventory.shared.groups.first { $0.runtime == .mlx || $0.runtime == .hermes }?.models.contains { $0.loaded } ?? false
+
+        // Detect active VoiceStudio CLI/audiobook jobs from the live process table.
+        var voiceStudioCLIActive = voiceStudioHasActiveBatchJob
+        var hasAnyVoiceStudioProcess = false
+        var preloadedArgs: [pid_t: [String]] = [:]
+
+        for (pid, usage) in usages {
+            var nameBuffer = [CChar](repeating: 0, count: 128)
+            let named = proc_name(pid, &nameBuffer, UInt32(nameBuffer.count))
+            let rawLower = (named > 0 ? String(cString: nameBuffer) : "").lowercased()
+            if rawLower.contains("voicestudio") || ((rawLower.hasPrefix("python") || rawLower.contains("uvicorn")) && (usage.memory >= 12 * 1_048_576)) {
+                let args = ProcessKnowledge.commandLineArgs(for: pid)
+                preloadedArgs[pid] = args
+                let joined = args.prefix(12).joined(separator: " ").lowercased()
+                if joined.contains("render_audiobook.py") || (joined.contains("/cli/voicestudio") && joined.contains(" speak")) {
+                    voiceStudioCLIActive = true
+                }
+                if joined.contains("voicestudio") || joined.contains("moss_clone_sidecar") || joined.contains("omnivoice") {
+                    hasAnyVoiceStudioProcess = true
+                }
+            }
+        }
+        refreshVoiceStudioBatchActivityIfNeeded(hasVoiceStudioProcess: hasAnyVoiceStudioProcess)
+
         var loads: [ProcessLoad] = []
         var totalMemory: UInt64 = 0
         var sleepInhibitorCandidate: ProcessLoad?
+        var bloatAlerts: [GPUMemoryBloatAlert] = []
 
         for (pid, usage) in usages {
             var effectiveMemory = usage.memory
@@ -772,12 +1102,18 @@ final class SystemVitals: NSObject, ObservableObject {
             let named = proc_name(pid, &nameBuffer, UInt32(nameBuffer.count))
             var name = named > 0 ? String(cString: nameBuffer) : "pid \(pid)"
             var lowerName = name.lowercased()
+            var workerState: AIWorkerActivityState? = nil
+            var workerKind: AIWorkerKind? = nil
+            var bloatAlert: GPUMemoryBloatAlert? = nil
 
-            // Identify heavy Python/runtime AI servers clearly instead of showing opaque "python3.11"
-            // or rolling a child AI worker into Housekeeper's own row.
+            // Identify heavy Python/Node/Uvicorn/VoiceStudio/AI workers clearly instead of showing opaque "python3.11" / "uvicorn".
+            let isCandidateWorker = lowerName.hasPrefix("muse_glimmer")
+                || lowerName.contains("omlx")
+                || lowerName.contains("ollama")
+                || lowerName.contains("llama-server")
+                || ((lowerName.hasPrefix("python") || lowerName == "node" || lowerName.contains("uvicorn")) && (usage.memory >= 64 * 1_048_576 || share >= 0.05))
+
             if lowerName.hasPrefix("muse_glimmer") {
-                name = "Muse Glimmer 1.5"
-                lowerName = "muse-inference"
                 var taskInfo = proc_taskinfo()
                 let infoSize = proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &taskInfo, Int32(MemoryLayout<proc_taskinfo>.stride))
                 if infoSize == Int32(MemoryLayout<proc_taskinfo>.stride) {
@@ -785,20 +1121,73 @@ final class SystemVitals: NSObject, ObservableObject {
                     // only counts the smaller private heap (~3.4 GB vs ~19.4 GB actual hold).
                     effectiveMemory = max(effectiveMemory, taskInfo.pti_resident_size)
                 }
-            } else if (lowerName.hasPrefix("python") || lowerName == "node") && (usage.memory >= 64 * 1_048_576 || share > 0.05) {
-                let pathAndArgs = (ProcessKnowledge.path(for: pid) + " " + ProcessKnowledge.commandLineArgs(for: pid).prefix(4).joined(separator: " ")).lowercased()
-                if pathAndArgs.contains("muse-inference") || pathAndArgs.contains("muse_inference") {
-                    name = "Muse Glimmer 1.5"
-                    lowerName = "muse-inference"
-                } else if pathAndArgs.contains("omlx-server") || pathAndArgs.contains("omlx.app") || pathAndArgs.contains("/omlx/") {
-                    name = "oMLX Server"
-                    lowerName = "omlx-server"
-                } else if pathAndArgs.contains("hermes_cli") || pathAndArgs.contains("hermes-agent") {
-                    name = "Hermes Agent"
-                    lowerName = "hermes-agent"
-                } else if pathAndArgs.contains("mlx_vlm") || pathAndArgs.contains("mlx_lm") {
-                    name = "MLX Local AI"
-                    lowerName = "mlx-local-ai"
+            }
+
+            if isCandidateWorker {
+                let execPath = ProcessKnowledge.path(for: pid)
+                let args = preloadedArgs[pid] ?? ProcessKnowledge.commandLineArgs(for: pid)
+                if let worker = ProcessKnowledge.classifyWorker(
+                    name: name,
+                    execPath: execPath,
+                    args: args,
+                    memoryBytes: effectiveMemory,
+                    cpuShare: share
+                ) {
+                    name = worker.displayName
+                    lowerName = worker.displayName.lowercased()
+                    workerKind = worker.workerKind
+
+                    if let kind = worker.workerKind {
+                        let hasLoaded: Bool
+                        let hasActiveReq: Bool
+                        switch kind {
+                        case .omlx:
+                            hasLoaded = omlxHasLoaded
+                            hasActiveReq = omlxIsLoading
+                        case .voiceStudioSidecar, .voiceStudioBackend:
+                            hasLoaded = false
+                            hasActiveReq = voiceStudioCLIActive
+                        case .museInference:
+                            hasLoaded = museHasLoaded
+                            hasActiveReq = false
+                        case .ollama:
+                            hasLoaded = ollamaHasLoaded
+                            hasActiveReq = false
+                        case .mlxLocalAI:
+                            hasLoaded = mlxHasLoaded
+                            hasActiveReq = false
+                        case .llamaServer, .speechToText:
+                            hasLoaded = false
+                            hasActiveReq = false
+                        }
+                        workerState = AIWorkerStateClassifier.classify(
+                            kind: kind,
+                            memoryBytes: effectiveMemory,
+                            cpuShare: share,
+                            hasLoadedModel: hasLoaded,
+                            hasActiveRequest: hasActiveReq
+                        )
+                    }
+
+                    // Track rolling phys_footprint for heavy Python / MLX / PyTorch / VoiceStudio workers
+                    // to catch silent Apple Silicon GPU memory leaks without ever auto-killing active work.
+                    if worker.isAIWorker || lowerName.hasPrefix("python") {
+                        let scriptHint = ProcessKnowledge.extractScriptOrModuleLabel(args: args)
+                        if let alert = bloatTracker.evaluate(
+                            pid: pid,
+                            processName: worker.displayName,
+                            scriptHint: scriptHint,
+                            workerKind: worker.workerKind,
+                            physFootprintBytes: effectiveMemory,
+                            expectedWeightsBytes: worker.expectedWeightsBytes,
+                            swapUsedBytes: swapUsedBytes,
+                            swapRising: swapRising,
+                            at: now
+                        ) {
+                            bloatAlert = alert
+                            bloatAlerts.append(alert)
+                        }
+                    }
                 }
             }
             totalMemory &+= effectiveMemory
@@ -814,7 +1203,10 @@ final class SystemVitals: NSObject, ObservableObject {
                 cpu: share,
                 memory: effectiveMemory,
                 totalCPUTime: totalSecs,
-                isZombieCandidate: isZombie
+                isZombieCandidate: isZombie,
+                workerState: workerState,
+                workerKind: workerKind,
+                bloatAlert: bloatAlert
             )
             loads.append(item)
 
@@ -836,7 +1228,7 @@ final class SystemVitals: NSObject, ObservableObject {
             .filter { $0.isZombieCandidate }
             .sorted { $0.cpu > $1.cpu }
 
-        return (Array(busy.prefix(20)), Array(holding.prefix(35)), totalMemory, zombies, sleepInhibitorCandidate)
+        return (Array(busy.prefix(20)), Array(holding.prefix(35)), totalMemory, zombies, sleepInhibitorCandidate, bloatAlerts)
     }
 
     /// Combines sibling processes that resolve to the same app display name (for example
@@ -862,13 +1254,22 @@ final class SystemVitals: NSObject, ObservableObject {
                     totalCPUTime: lead.totalCPUTime,
                     isZombieCandidate: lead.isZombieCandidate,
                     memberCount: 1,
-                    memberPIDs: [lead.id]
+                    memberPIDs: [lead.id],
+                    workerState: lead.workerState,
+                    workerKind: lead.workerKind,
+                    bloatAlert: lead.bloatAlert
                 )
             }
             let totalCPU = sorted.reduce(0.0) { $0 + $1.cpu }
             let totalMem = sorted.reduce(UInt64(0)) { $0 &+ $1.memory }
             let maxTime = sorted.map(\.totalCPUTime).max() ?? lead.totalCPUTime
             let anyZombie = sorted.contains { $0.isZombieCandidate }
+            let states = sorted.compactMap(\.workerState)
+            let mergedState: AIWorkerActivityState? = states.contains(.active)
+                ? .active
+                : (states.contains(.idleModelInRAM) ? .idleModelInRAM : states.first)
+            let mergedKind = sorted.compactMap(\.workerKind).first
+            let mergedAlert = sorted.compactMap(\.bloatAlert).first
             return ProcessLoad(
                 id: lead.id,
                 name: lead.name,
@@ -877,7 +1278,10 @@ final class SystemVitals: NSObject, ObservableObject {
                 totalCPUTime: maxTime,
                 isZombieCandidate: anyZombie,
                 memberCount: sorted.count,
-                memberPIDs: sorted.map(\.id)
+                memberPIDs: sorted.map(\.id),
+                workerState: mergedState,
+                workerKind: mergedKind,
+                bloatAlert: mergedAlert
             )
         }
         return grouped.sorted {

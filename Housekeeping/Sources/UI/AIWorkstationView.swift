@@ -37,6 +37,8 @@ struct AIWorkstationView: View {
     @Environment(\.uiStyle) private var style
     @EnvironmentObject private var appState: AppState
     @StateObject private var store = AIWorkstationStore.shared
+    @ObservedObject private var vitals = SystemVitals.shared
+    @State private var copiedBloatPID: pid_t? = nil
     @State private var activeTab: Tab = .wiring
     @State private var previewProposal: AIWiringFixProposal? = nil
     @State private var confirmHermesRestart = false
@@ -187,11 +189,13 @@ struct AIWorkstationView: View {
     private func badgeCount(for tab: Tab) -> Int {
         switch tab {
         case .wiring: return store.snapshot.wiringFindings.count + store.snapshot.logWarnings.count
-        case .services: return store.snapshot.stuckAgents.count
+        case .services:
+            let mcpWaste = store.snapshot.serviceGroups.reduce(0) { $0 + $1.wasteFlags.count }
+            return store.snapshot.stuckAgents.count + mcpWaste
         case .permissions: return store.snapshot.permissions.filter { $0.accessibility == .missing || $0.screenRecording == .missing || $0.fullDiskAccess == .missing }.count
         case .leftovers: return store.snapshot.leftovers.count
         case .skills: return store.snapshot.skillsSync.needsAttention ? 1 : 0
-        case .health: return store.snapshot.danglingSymlinks.count + store.snapshot.skillStores.filter { !$0.isHealthy }.count
+        case .health: return store.snapshot.danglingSymlinks.count + store.snapshot.skillStores.filter { !$0.isHealthy }.count + vitals.snapshot.gpuBloatAlerts.count
         }
     }
 
@@ -381,51 +385,116 @@ struct AIWorkstationView: View {
             } else {
                 ForEach(store.snapshot.serviceGroups) { group in
                     ThemePanel(padding: 12) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("\(group.ownerName) (PID \(group.ownerPID))")
-                                    .font(style.labelFont)
-                                    .foregroundStyle(style.text)
-                                Text(group.serverNames.joined(separator: " · "))
-                                    .font(style.smallFont)
-                                    .foregroundStyle(style.secondaryText)
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("\(group.ownerName) (PID \(group.ownerPID))")
+                                        .font(style.labelFont)
+                                        .foregroundStyle(style.text)
+                                    let serverSummary = group.serverNames.map { name in
+                                        let count = group.serverCounts[name] ?? 1
+                                        return count > 1 ? "\(name) ×\(count)" : name
+                                    }.joined(separator: " · ")
+                                    Text(serverSummary)
+                                        .font(style.smallFont)
+                                        .foregroundStyle(style.secondaryText)
+                                }
+                                Spacer()
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    Text(ByteCountFormatter.string(fromByteCount: Int64(group.totalMemoryBytes), countStyle: .memory))
+                                        .zoomSystemFont(size: 13, weight: .semibold, design: .rounded)
+                                        .monospacedDigit()
+                                        .foregroundStyle(style.text)
+                                    Text("\(group.processCount) process\(group.processCount == 1 ? "" : "es")")
+                                        .zoomSystemFont(size: 11)
+                                        .foregroundStyle(style.secondaryText)
+                                }
                             }
-                            Spacer()
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text(ByteCountFormatter.string(fromByteCount: Int64(group.totalMemoryBytes), countStyle: .memory))
-                                    .zoomSystemFont(size: 13, weight: .semibold, design: .rounded)
-                                    .foregroundStyle(style.text)
-                                Text("\(group.processCount) process\(group.processCount == 1 ? "" : "es")")
-                                    .zoomSystemFont(size: 11)
-                                    .foregroundStyle(style.secondaryText)
+
+                            if !group.wasteFlags.isEmpty {
+                                Divider().opacity(0.35)
+                                ForEach(group.wasteFlags) { flag in
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        HStack(spacing: 6) {
+                                            Image(systemName: flag.kind == .duplicateSpawn ? "doc.on.doc.fill" : "moon.zzz.fill")
+                                                .zoomSystemFont(size: 11)
+                                                .foregroundStyle(style.caution)
+                                            Text(flag.summary)
+                                                .font(style.smallFont.weight(.semibold))
+                                                .foregroundStyle(style.text)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
+                                        Text("Why this happens: \(flag.whyThisHappens)")
+                                            .zoomSystemFont(size: 11)
+                                            .foregroundStyle(style.secondaryText)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                        if !flag.registeredInConfigs.isEmpty {
+                                            Text("Registered in: \(flag.registeredInConfigs.joined(separator: ", "))")
+                                                .zoomSystemFont(size: 10.5, design: .monospaced)
+                                                .foregroundStyle(style.secondaryText)
+                                                .textSelection(.enabled)
+                                        }
+                                    }
+                                    .padding(8)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(style.caution.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                }
                             }
                         }
                     }
                 }
             }
 
-            Text("User LaunchAgents with Errors")
+            Text("LaunchAgents — Errors & Fast Retry Loops")
                 .font(style.labelFont)
                 .foregroundStyle(style.text)
                 .padding(.top, 4)
 
             if store.snapshot.stuckAgents.isEmpty {
-                cleanStateCard(title: "No failing user LaunchAgents", detail: "Every non-Apple background agent exited cleanly.")
+                cleanStateCard(title: "No failing or fast-looping user LaunchAgents", detail: "Every non-Apple background agent exited cleanly with sensible retry pacing.")
             } else {
                 ForEach(store.snapshot.stuckAgents) { agent in
                     ThemePanel(padding: 12) {
-                        HStack(alignment: .top, spacing: 10) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(style.caution)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(agent.label)
-                                    .zoomSystemFont(size: 12, weight: .semibold, design: .monospaced)
-                                    .foregroundStyle(style.text)
-                                Text(agent.explanation)
-                                    .font(style.smallFont)
-                                    .foregroundStyle(style.secondaryText)
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: agent.isHarmless ? "info.circle.fill" : "exclamationmark.triangle.fill")
+                                    .foregroundStyle(agent.isHarmless ? style.secondaryText : style.caution)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 8) {
+                                        Text(agent.label)
+                                            .zoomSystemFont(size: 12, weight: .semibold, design: .monospaced)
+                                            .foregroundStyle(style.text)
+                                        Text(agent.isHarmless ? "Harmless" : "Costing CPU / Logs")
+                                            .zoomSystemFont(size: 10, weight: .bold, design: .rounded)
+                                            .foregroundStyle(agent.isHarmless ? style.secondaryText : style.caution)
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 2)
+                                            .background((agent.isHarmless ? style.secondaryText : style.caution).opacity(0.14), in: Capsule())
+                                    }
+                                    Text(agent.explanation)
+                                        .font(style.smallFont)
+                                        .foregroundStyle(style.secondaryText)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Text(agent.costVerdict)
+                                        .zoomSystemFont(size: 11, weight: .medium)
+                                        .foregroundStyle(agent.isHarmless ? style.secondaryText : style.caution)
+                                    if let stderrLine = agent.lastStderrLine {
+                                        Text("Last stderr: \(stderrLine)")
+                                            .zoomSystemFont(size: 10.5, design: .monospaced)
+                                            .foregroundStyle(style.text.opacity(0.85))
+                                            .padding(7)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .background(style.groupingBackground, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                            .textSelection(.enabled)
+                                    }
+                                    if let plistPath = agent.plistDisplayPath {
+                                        Text(plistPath)
+                                            .zoomSystemFont(size: 10, design: .monospaced)
+                                            .foregroundStyle(style.secondaryText)
+                                    }
+                                }
+                                Spacer()
                             }
-                            Spacer()
                         }
                     }
                 }
@@ -868,6 +937,35 @@ struct AIWorkstationView: View {
 
     private var healthSection: some View {
         VStack(alignment: .leading, spacing: 16) {
+            if !vitals.snapshot.gpuBloatAlerts.isEmpty {
+                ForEach(vitals.snapshot.gpuBloatAlerts) { alert in
+                    ThemePanel(padding: 14) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(style.negative)
+                                Text(alert.title)
+                                    .font(style.labelFont)
+                                    .foregroundStyle(style.text)
+                                Spacer()
+                                ThemeButton(
+                                    title: copiedBloatPID == alert.pid ? "Copied" : "Copy Diagnostic",
+                                    systemImage: copiedBloatPID == alert.pid ? "checkmark" : "doc.on.doc"
+                                ) {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(alert.diagnosticCopyText, forType: .string)
+                                    copiedBloatPID = alert.pid
+                                }
+                            }
+                            Text(alert.detail)
+                                .font(style.smallFont)
+                                .foregroundStyle(style.secondaryText)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+
             // Local AI Endpoints + custom host:port
             ThemePanel(padding: 14) {
                 VStack(alignment: .leading, spacing: 10) {

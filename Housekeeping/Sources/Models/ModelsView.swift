@@ -607,16 +607,23 @@ struct ModelsView: View {
                         .truncationMode(.middle)
                         .textSelection(.enabled)
 
-                    if entry.loaded {
-                        Text(entry.runtime == .mlx ? "ACTIVE DEFAULT" : "IN MEMORY")
-                            .zoomSystemFont(size: 9, weight: .bold)
-                            .foregroundColor(style.positive)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(
-                                RoundedRectangle(cornerRadius: 3)
-                                    .stroke(style.positive.opacity(0.5), lineWidth: 1)
-                            )
+                    if entry.loaded || entry.isLoading {
+                        let state: AIWorkerActivityState = entry.isLoading ? .active : .idleModelInRAM
+                        let stateColor = state == .active ? style.positive : style.caution
+                        Text(state.badgeText)
+                            .zoomSystemFont(size: 9.5, weight: .bold)
+                            .foregroundColor(stateColor)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(stateColor.opacity(0.14), in: Capsule())
+                            .help(state.plainExplanation(memoryBytes: UInt64(max(0, entry.residentBytes ?? entry.bytes ?? 0))))
+                    } else if entry.control == .loadAndUnload {
+                        Text(AIWorkerActivityState.waitingUnloaded.badgeText)
+                            .zoomSystemFont(size: 9.5, weight: .semibold)
+                            .foregroundColor(style.secondaryText)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(style.groupingBackground, in: Capsule())
                     }
 
                     necessityBadge(entry.necessity)

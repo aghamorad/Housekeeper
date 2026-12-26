@@ -10,6 +10,328 @@ public enum ProcessSafetyLevel: String, Equatable, Codable {
     case systemProtected = "System Protected"
 }
 
+// MARK: - AI Worker Kinds & Live Activity State
+
+public enum AIWorkerKind: String, Equatable, Sendable {
+    case omlx
+    case voiceStudioBackend
+    case voiceStudioSidecar
+    case museInference
+    case mlxLocalAI
+    case ollama
+    case llamaServer
+    case speechToText
+}
+
+public enum AIWorkerActivityState: String, Equatable, Sendable {
+    case active
+    case idleModelInRAM
+    case waitingUnloaded
+
+    public var badgeText: String {
+        switch self {
+        case .active: return "Active"
+        case .idleModelInRAM: return "Idle · model in RAM"
+        case .waitingUnloaded: return "Waiting · unloaded"
+        }
+    }
+
+    public func plainExplanation(memoryBytes: UInt64) -> String {
+        let size = ByteCountFormatter.string(fromByteCount: Int64(memoryBytes), countStyle: .memory)
+        switch self {
+        case .active:
+            return "Working right now (CPU/GPU busy or active request). Wait until finished before unloading."
+        case .idleModelInRAM:
+            return "Finished / waiting — holding \(size) in RAM. Safe to unload to free memory."
+        case .waitingUnloaded:
+            return "Server running with minimal memory (no large model loaded)."
+        }
+    }
+}
+
+public struct WorkerClassification: Equatable, Sendable {
+    public let displayName: String
+    public let category: String
+    public let summary: String
+    public let safetyAdvice: String
+    public let icon: String
+    public let ownerApp: String?
+    public let isAIWorker: Bool
+    public let workerKind: AIWorkerKind?
+    /// Approximate expected weight size on disk for bloat comparison when known (bytes).
+    public let expectedWeightsBytes: UInt64?
+}
+
+public struct WebKitOwnerInfo: Equatable, Sendable {
+    public let ownerApp: String
+    public let displayName: String
+    public let category: String
+    public let summary: String
+    public let icon: String
+}
+
+public enum AIWorkerStateClassifier {
+    /// Classifies whether a local AI worker is actively computing, sitting idle
+    /// while holding a model in unified RAM, or waiting unloaded with minimal RAM.
+    public static func classify(
+        kind: AIWorkerKind,
+        memoryBytes: UInt64,
+        cpuShare: Double,
+        hasLoadedModel: Bool = false,
+        hasActiveRequest: Bool = false
+    ) -> AIWorkerActivityState {
+        if hasActiveRequest || cpuShare >= 0.12 {
+            return .active
+        }
+        if hasLoadedModel {
+            return .idleModelInRAM
+        }
+        let threshold: UInt64
+        switch kind {
+        case .omlx:
+            threshold = 1_500_000_000
+        case .voiceStudioSidecar:
+            threshold = 600_000_000
+        case .voiceStudioBackend:
+            threshold = 1_200_000_000
+        case .museInference, .mlxLocalAI, .ollama, .llamaServer, .speechToText:
+            threshold = 800_000_000
+        }
+        return memoryBytes >= threshold ? .idleModelInRAM : .waitingUnloaded
+    }
+}
+
+// MARK: - GPU / MLX Memory Bloat Detector (Real phys_footprint, never ps RSS)
+
+public struct GPUMemoryBloatAlert: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let pid: pid_t
+    public let processName: String
+    public let currentBytes: UInt64
+    public let peakBytes: UInt64
+    public let growthBytes: UInt64
+    public let windowSeconds: TimeInterval
+    public let expectedWeightsBytes: UInt64?
+    public let swapUsedBytes: UInt64
+    public let swapRising: Bool
+    public let title: String
+    public let detail: String
+    public let diagnosticCopyText: String
+}
+
+public struct AIMemoryBloatSample: Equatable, Sendable {
+    public let timestamp: Date
+    public let bytes: UInt64
+
+    public init(timestamp: Date, bytes: UInt64) {
+        self.timestamp = timestamp
+        self.bytes = bytes
+    }
+}
+
+/// Lightweight rolling tracker for heavy Python / MLX / PyTorch / AI workers.
+/// Only updated while the panel/monitor is actively open (zero background drain).
+public struct AIMemoryBloatTracker: Sendable {
+    public static let steepGrowthThresholdBytes: UInt64 = 2 * 1_073_741_824 // +2 GiB
+    public static let steepGrowthWindowSeconds: TimeInterval = 180          // 3 minutes
+    public static let bloatFloorBytes: UInt64 = 3 * 1_073_741_824           // >= 3 GiB to avoid tiny cold-start noise
+    public static let oversizedThresholdBytes: UInt64 = 12 * 1_073_741_824  // > 12 GiB
+
+    private var samplesByPID: [pid_t: [AIMemoryBloatSample]] = [:]
+    private var peakByPID: [pid_t: UInt64] = [:]
+    private var swapHistory: [AIMemoryBloatSample] = []
+
+    public init() {}
+
+    public mutating func reset() {
+        samplesByPID.removeAll()
+        peakByPID.removeAll()
+        swapHistory.removeAll()
+    }
+
+    public mutating func recordSwap(bytes: UInt64, at now: Date = Date()) -> Bool {
+        swapHistory.append(AIMemoryBloatSample(timestamp: now, bytes: bytes))
+        let cutoff = now.addingTimeInterval(-300)
+        swapHistory.removeAll { $0.timestamp < cutoff }
+        guard let earliest = swapHistory.first else { return false }
+        return bytes > earliest.bytes &+ (256 * 1_048_576)
+    }
+
+    public mutating func prune(keeping activePIDs: Set<pid_t>) {
+        samplesByPID = samplesByPID.filter { activePIDs.contains($0.key) }
+        peakByPID = peakByPID.filter { activePIDs.contains($0.key) }
+    }
+
+    /// Records a real `phys_footprint` reading for a heavy AI/Python/MLX worker and
+    /// returns a plain-English alert if steep GPU/MLX memory bloat is detected.
+    public mutating func evaluate(
+        pid: pid_t,
+        processName: String,
+        scriptHint: String?,
+        workerKind: AIWorkerKind?,
+        physFootprintBytes: UInt64,
+        expectedWeightsBytes: UInt64?,
+        swapUsedBytes: UInt64,
+        swapRising: Bool,
+        at now: Date = Date()
+    ) -> GPUMemoryBloatAlert? {
+        var history = samplesByPID[pid] ?? []
+        history.append(AIMemoryBloatSample(timestamp: now, bytes: physFootprintBytes))
+        let cutoff = now.addingTimeInterval(-300)
+        history.removeAll { $0.timestamp < cutoff }
+        samplesByPID[pid] = history
+
+        let peak = max(peakByPID[pid] ?? 0, physFootprintBytes)
+        peakByPID[pid] = peak
+
+        // Compare against earliest sample within the 3-minute steep-growth window.
+        let windowStart = now.addingTimeInterval(-Self.steepGrowthWindowSeconds)
+        let recent = history.filter { $0.timestamp >= windowStart }
+        let baseline = recent.first ?? AIMemoryBloatSample(timestamp: now, bytes: physFootprintBytes)
+        let growthBytes = physFootprintBytes > baseline.bytes ? physFootprintBytes - baseline.bytes : 0
+        let elapsed = max(0, now.timeIntervalSince(baseline.timestamp))
+
+        let steepGrowth = physFootprintBytes >= Self.bloatFloorBytes
+            && growthBytes >= Self.steepGrowthThresholdBytes
+            && elapsed > 0
+            && elapsed <= Self.steepGrowthWindowSeconds
+
+        // Oversized check: > 12 GB when weights on disk are known to be much smaller
+        // (excludes intentionally huge 20B+ LLM servers like oMLX and Muse Glimmer unless growing steeply).
+        let isExpectedLargeLLM = (workerKind == .omlx || workerKind == .museInference)
+        let oversizedVsWeights: Bool = {
+            guard physFootprintBytes > Self.oversizedThresholdBytes else { return false }
+            if let expected = expectedWeightsBytes, expected > 0 {
+                return physFootprintBytes >= expected &* 2
+            }
+            // Speech sidecars and non-LLM MLX scripts should not exceed 12 GB unless leaking cache.
+            return !isExpectedLargeLLM && (workerKind == .voiceStudioSidecar || workerKind == .speechToText)
+        }()
+
+        guard steepGrowth || oversizedVsWeights else { return nil }
+
+        let fmtGB: (UInt64) -> String = { bytes in
+            String(format: "%.1f GB", Double(bytes) / 1_073_741_824.0)
+        }
+        let growthRateText: String = {
+            guard growthBytes >= 128 * 1_048_576, elapsed >= 5 else {
+                return "holding \(fmtGB(physFootprintBytes)) (peak \(fmtGB(peak)))"
+            }
+            let mins = max(0.1, elapsed / 60.0)
+            return String(format: "+%@ in %.1f min", fmtGB(growthBytes), mins)
+        }()
+        let swapText = swapRising
+            ? "macOS swap is rising (\(fmtGB(swapUsedBytes)) on SSD)"
+            : (swapUsedBytes > 0 ? "swap steady at \(fmtGB(swapUsedBytes))" : "no swap pressure yet")
+        let guardHint = (workerKind == .voiceStudioSidecar || (scriptHint?.lowercased().contains("mlx") == true))
+            ? "Check test_mlx_cache_guard.py and ensure mx.set_cache_limit() / mx.clear_cache() run between steps."
+            : "Check MLX/PyTorch GPU cache limits (mx.set_cache_limit / mx.clear_cache / torch.mps.empty_cache)."
+
+        let detail = "\(processName) is holding \(fmtGB(physFootprintBytes)) real physical+GPU memory (\(growthRateText)); \(swapText). \(guardHint)"
+        let copyText = """
+        Housekeeper GPU/MLX Memory Bloat Diagnostic
+        Process: \(processName) (PID \(pid))
+        Script/Target: \(scriptHint ?? processName)
+        Real Memory (phys_footprint): \(fmtGB(physFootprintBytes)) (Peak: \(fmtGB(peak)))
+        Growth: \(growthRateText)
+        Swap: \(swapText)
+        Likely Cause: Missing MLX/GPU cache cap or mx.clear_cache() between batches
+        Hint: \(guardHint)
+        """
+
+        return GPUMemoryBloatAlert(
+            id: "bloat-\(pid)",
+            pid: pid,
+            processName: processName,
+            currentBytes: physFootprintBytes,
+            peakBytes: peak,
+            growthBytes: growthBytes,
+            windowSeconds: elapsed,
+            expectedWeightsBytes: expectedWeightsBytes,
+            swapUsedBytes: swapUsedBytes,
+            swapRising: swapRising,
+            title: "GPU memory bloat detected — likely missing cache limit / mx.clear_cache()",
+            detail: detail,
+            diagnosticCopyText: copyText
+        )
+    }
+}
+
+// MARK: - Real RAM Cleanup Planner (Zero Placebo Purge)
+
+public struct RAMCleanupItem: Identifiable, Equatable, Sendable {
+    public enum ActionKind: Equatable, Sendable {
+        case unloadLocalModel(modelID: String, runtimeTitle: String)
+        case flushVoiceStudioMemory(sidecarPIDs: [pid_t])
+        case stopIdleSidecar(pid: pid_t)
+        case stopIdleMCPHelper(pids: [pid_t], targetAppName: String)
+    }
+
+    public let id: String
+    public let title: String
+    public let owner: String
+    public let bytesHeld: UInt64
+    public let state: AIWorkerActivityState
+    public let plainEffect: String
+    public let action: ActionKind
+    public let isProtectedActive: Bool
+    public var isSelected: Bool
+
+    public init(
+        id: String,
+        title: String,
+        owner: String,
+        bytesHeld: UInt64,
+        state: AIWorkerActivityState,
+        plainEffect: String,
+        action: ActionKind,
+        isProtectedActive: Bool? = nil,
+        isSelected: Bool? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.owner = owner
+        self.bytesHeld = bytesHeld
+        self.state = state
+        self.plainEffect = plainEffect
+        self.action = action
+        let protected = isProtectedActive ?? (state == .active)
+        self.isProtectedActive = protected
+        if protected {
+            self.isSelected = false
+        } else {
+            self.isSelected = isSelected ?? (state == .idleModelInRAM)
+        }
+    }
+}
+
+public enum RAMCleanupPlanner {
+    public static func selectedBytes(in items: [RAMCleanupItem]) -> UInt64 {
+        items.filter { $0.isSelected && !$0.isProtectedActive }
+            .reduce(UInt64(0)) { $0 &+ $1.bytesHeld }
+    }
+
+    public static func selectableIdleCount(in items: [RAMCleanupItem]) -> Int {
+        items.filter { !$0.isProtectedActive }.count
+    }
+
+    public static func formatBeforeAfter(beforeUsed: UInt64, afterUsed: UInt64, releasedCount: Int) -> String {
+        let fmt: (UInt64) -> String = { bytes in
+            String(format: "%.1f GB", Double(bytes) / 1_073_741_824.0)
+        }
+        guard releasedCount > 0 else {
+            return "Nothing idle was unloaded — memory is held by active apps or macOS caches."
+        }
+        if beforeUsed > afterUsed {
+            let freed = beforeUsed - afterUsed
+            if freed >= 100 * 1_048_576 {
+                return "Before: \(fmt(beforeUsed)) → After: \(fmt(afterUsed)) (freed \(fmt(freed)))"
+            }
+        }
+        return "Before: \(fmt(beforeUsed)) → After: \(fmt(afterUsed)) (unloaded cleanly; macOS reclaims pages as apps need them)"
+    }
+}
+
 // MARK: - Process Identity
 
 public struct ProcessIdentity: Equatable {
@@ -26,6 +348,8 @@ public struct ProcessIdentity: Equatable {
     public let safetyLevel: ProcessSafetyLevel
     public let safetyAdvice: String
     public let icon: String
+    public let workerKind: AIWorkerKind?
+    public let expectedWeightsBytes: UInt64?
 
     public var safetyLevelText: String {
         safetyLevel.rawValue
@@ -392,36 +716,44 @@ public enum ProcessKnowledge {
             icon: "display"
         ),
         "Safari Web Content": Profile(
-            displayName: "Safari Web Pages",
+            displayName: "Safari · Web Pages",
             category: "Open Browser Tabs",
             summary: "Renders web pages and open browser tabs in Apple Safari.",
             safetyLevel: .safeToQuit,
             safetyAdvice: "Safe to quit. Closes or reloads background website tabs.",
             icon: "safari"
         ),
-        "com.apple.WebKit.WebContent": Profile(
-            displayName: "Safari Web Pages",
-            category: "Open Browser Tabs",
-            summary: "Renders web pages and open browser tabs in Safari or Mac web views.",
+        "VoiceStudio Backend": Profile(
+            displayName: "VoiceStudio Backend",
+            category: "VoiceStudio Speech Server",
+            summary: "VoiceStudio's local FastAPI speech server handling local voice engines on port 3900.",
             safetyLevel: .safeToQuit,
-            safetyAdvice: "Safe to quit. Closes or reloads background website tabs.",
-            icon: "safari"
+            safetyAdvice: "Safe to flush or quit when Idle. Saved voices and finished audio stay untouched.",
+            icon: "waveform.circle.fill"
         ),
-        "com.apple.WebKit.GPU": Profile(
-            displayName: "Safari Video & Graphics",
-            category: "Web Browser",
-            summary: "Accelerates video playback and graphics rendering in Safari.",
+        "VoiceStudio · MOSS-MLX": Profile(
+            displayName: "VoiceStudio · MOSS-MLX",
+            category: "VoiceStudio Speech Engine",
+            summary: "VoiceStudio's local MOSS-MLX voice cloning sidecar running on Apple Silicon MLX.",
             safetyLevel: .safeToQuit,
-            safetyAdvice: "Safe to quit. Safari restarts it automatically.",
-            icon: "safari"
+            safetyAdvice: "Safe to unload when Idle. Do not quit while an audiobook or speech render is Active.",
+            icon: "waveform"
         ),
-        "com.apple.WebKit.Networking": Profile(
-            displayName: "Safari Network",
-            category: "Web Browser",
-            summary: "Handles web downloads and secure network connections for Safari.",
+        "VoiceStudio · OmniVoice": Profile(
+            displayName: "VoiceStudio · OmniVoice",
+            category: "VoiceStudio Speech Engine",
+            summary: "VoiceStudio's local OmniVoice speech synthesis sidecar.",
             safetyLevel: .safeToQuit,
-            safetyAdvice: "Safe to quit. Active downloads will pause.",
-            icon: "safari"
+            safetyAdvice: "Safe to unload when Idle. Do not quit while a speech render is Active.",
+            icon: "waveform"
+        ),
+        "VoiceStudio · Whisper": Profile(
+            displayName: "VoiceStudio · Whisper",
+            category: "VoiceStudio Speech-to-Text",
+            summary: "VoiceStudio's local Whisper speech-to-text worker.",
+            safetyLevel: .safeToQuit,
+            safetyAdvice: "Safe to unload when Idle; reloads automatically on the next transcription.",
+            icon: "waveform"
         ),
         "cua-driver": Profile(
             displayName: "AI Desktop Assistant",
@@ -505,18 +837,488 @@ public enum ProcessKnowledge {
         )
     ]
 
+    // MARK: - Cached lsappinfo Lookup for WebKit Owners (Zero Idle Drain)
+
+    private struct CachedWebKitEntry {
+        let info: WebKitOwnerInfo?
+        let fetchedAt: Date
+    }
+
+    private static let webKitCacheLock = NSLock()
+    private static var webKitOwnerCache: [pid_t: CachedWebKitEntry] = [:]
+    private static let webKitCacheTTL: TimeInterval = 60
+
+    public static func clearWebKitCache() {
+        webKitCacheLock.lock()
+        webKitOwnerCache.removeAll()
+        webKitCacheLock.unlock()
+    }
+
+    /// Resolves the true owning app of a `com.apple.WebKit.*` XPC process via
+    /// `lsappinfo`, cached briefly per PID so there is zero idle CPU drain.
+    public static func webKitOwner(for pid: pid_t, processName: String) -> WebKitOwnerInfo? {
+        guard pid > 0 else { return nil }
+        let now = Date()
+        webKitCacheLock.lock()
+        if let entry = webKitOwnerCache[pid], now.timeIntervalSince(entry.fetchedAt) < webKitCacheTTL {
+            webKitCacheLock.unlock()
+            return entry.info
+        }
+        webKitCacheLock.unlock()
+
+        let output = runLSAppInfoName(for: pid)
+        let parsed = parseLSAppInfoWebKitOwner(lsappinfoOutput: output, processName: processName)
+
+        webKitCacheLock.lock()
+        if webKitOwnerCache.count > 256 {
+            webKitOwnerCache = webKitOwnerCache.filter { now.timeIntervalSince($0.value.fetchedAt) < webKitCacheTTL }
+        }
+        webKitOwnerCache[pid] = CachedWebKitEntry(info: parsed, fetchedAt: now)
+        webKitCacheLock.unlock()
+        return parsed
+    }
+
+    private static func runLSAppInfoName(for pid: pid_t) -> String {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/lsappinfo")
+        p.arguments = ["info", "-only", "name", "-app", "\(pid)"]
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        do {
+            try p.run()
+        } catch {
+            return ""
+        }
+        let deadline = Date().addingTimeInterval(0.35)
+        while p.isRunning && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        if p.isRunning { p.terminate() }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+
+    /// Pure parser for `lsappinfo info -only name -app <pid>` output on WebKit processes.
+    /// Examples:
+    ///   `"Gemini Web Content" ASN:0x0-...` -> owner `"Gemini"`, display `"Gemini · Web View"`
+    ///   `"Safari Web Content" ASN:0x0-...` -> owner `"Safari"`, display `"Safari · Web Pages"`
+    ///   `"Google Drive Graphics and Media" ASN:...` -> owner `"Google Drive"`, display `"Google Drive · Web Graphics"`
+    public static func parseLSAppInfoWebKitOwner(lsappinfoOutput: String, processName: String) -> WebKitOwnerInfo? {
+        // Extract first quoted string: `"Gemini Web Content" ASN:...` or `LSDisplayName="Gemini Web Content"`
+        let rawName: String? = {
+            if let firstQuote = lsappinfoOutput.firstIndex(of: "\"") {
+                let afterFirst = lsappinfoOutput.index(after: firstQuote)
+                if let secondQuote = lsappinfoOutput[afterFirst...].firstIndex(of: "\"") {
+                    let candidate = String(lsappinfoOutput[afterFirst..<secondQuote]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !candidate.isEmpty, !candidate.hasPrefix("com.apple.WebKit") {
+                        return candidate
+                    }
+                }
+            }
+            return nil
+        }()
+        guard let rawName else { return nil }
+
+        let lowerProc = processName.lowercased()
+        let lowerRaw = rawName.lowercased()
+
+        enum WebKitRole { case webContent, gpu, networking }
+        let role: WebKitRole = {
+            if lowerProc.contains(".gpu") || lowerRaw.contains("graphics and media") || lowerRaw.contains("graphics") {
+                return .gpu
+            }
+            if lowerProc.contains(".networking") || lowerRaw.contains("networking") {
+                return .networking
+            }
+            return .webContent
+        }()
+
+        var owner = rawName
+        let suffixes = [
+            " Web Content (Prewarmed)",
+            " Web Content",
+            " Graphics and Media",
+            " Graphics",
+            " Networking",
+            " WebView",
+        ]
+        for suffix in suffixes {
+            if owner.lowercased().hasSuffix(suffix.lowercased()) {
+                owner = String(owner.dropLast(suffix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        guard !owner.isEmpty, !owner.lowercased().hasPrefix("com.apple.webkit") else { return nil }
+
+        let isSafari = owner.caseInsensitiveCompare("Safari") == .orderedSame
+        switch role {
+        case .webContent:
+            if isSafari {
+                return WebKitOwnerInfo(
+                    ownerApp: "Safari",
+                    displayName: "Safari · Web Pages",
+                    category: "Open Browser Tabs",
+                    summary: "Renders web pages and open browser tabs in Apple Safari.",
+                    icon: "safari"
+                )
+            }
+            return WebKitOwnerInfo(
+                ownerApp: owner,
+                displayName: "\(owner) · Web View",
+                category: "Embedded Web View",
+                summary: "WebKit page renderer running inside \(owner) (not Safari).",
+                icon: "globe"
+            )
+        case .gpu:
+            if isSafari {
+                return WebKitOwnerInfo(
+                    ownerApp: "Safari",
+                    displayName: "Safari · Video & Graphics",
+                    category: "Web Browser",
+                    summary: "Accelerates video playback and graphics rendering in Safari.",
+                    icon: "safari"
+                )
+            }
+            return WebKitOwnerInfo(
+                ownerApp: owner,
+                displayName: "\(owner) · Web Graphics",
+                category: "Embedded Web View",
+                summary: "WebKit graphics and media helper running inside \(owner).",
+                icon: "display"
+            )
+        case .networking:
+            if isSafari {
+                return WebKitOwnerInfo(
+                    ownerApp: "Safari",
+                    displayName: "Safari · Network",
+                    category: "Web Browser",
+                    summary: "Handles web downloads and secure network connections for Safari.",
+                    icon: "safari"
+                )
+            }
+            return WebKitOwnerInfo(
+                ownerApp: owner,
+                displayName: "\(owner) · Web Network",
+                category: "Embedded Web View",
+                summary: "WebKit networking helper running inside \(owner).",
+                icon: "network"
+            )
+        }
+    }
+
+    // MARK: - Readable Python, Node & Local AI Worker Classification
+
+    /// Classifies Python, Node, Uvicorn, and local AI worker processes into readable
+    /// names so heavy workers never display as opaque `python3.11` or `uvicorn`.
+    public static func classifyWorker(
+        name: String,
+        execPath: String,
+        args: [String],
+        memoryBytes: UInt64 = 0,
+        cpuShare: Double = 0
+    ) -> WorkerClassification? {
+        let lowerName = name.lowercased()
+        let lowerExec = execPath.lowercased()
+        let joinedArgs = args.prefix(16).joined(separator: " ")
+        let lowerJoined = (execPath + " " + joinedArgs).lowercased()
+
+        // 1. Named local AI engines & VoiceStudio speech workers (always detected regardless of RAM).
+        if lowerName.hasPrefix("muse_glimmer") || lowerJoined.contains("muse-inference")
+            || lowerJoined.contains("muse_inference") || lowerJoined.contains("muse_glimmer") {
+            return WorkerClassification(
+                displayName: "Muse Glimmer 1.5",
+                category: "Artificial Intelligence",
+                summary: "Meta’s local Muse Glimmer 1.5 model running on Apple Silicon Metal / ExecuTorch (port 8010).",
+                safetyAdvice: "Safe to unload when Idle via Clean Up RAM or Local Models.",
+                icon: "sparkles",
+                ownerApp: "Muse Inference",
+                isAIWorker: true,
+                workerKind: .museInference,
+                expectedWeightsBytes: nil
+            )
+        }
+
+        if lowerName.contains("omlx") || lowerJoined.contains("omlx-server")
+            || lowerJoined.contains("omlx.app") || lowerJoined.contains("/omlx/") {
+            return WorkerClassification(
+                displayName: "oMLX Server",
+                category: "Artificial Intelligence",
+                summary: "Serves Apple Silicon MLX AI models in unified RAM and GPU memory.",
+                safetyAdvice: "Unload idle models in Clean Up RAM or Local Models to free unified RAM safely.",
+                icon: "cpu.fill",
+                ownerApp: "oMLX",
+                isAIWorker: true,
+                workerKind: .omlx,
+                expectedWeightsBytes: nil
+            )
+        }
+
+        if lowerJoined.contains("moss_clone_sidecar") || lowerJoined.contains("moss-mlx") || lowerJoined.contains("moss_mlx") {
+            return WorkerClassification(
+                displayName: "VoiceStudio · MOSS-MLX",
+                category: "VoiceStudio Speech Engine",
+                summary: "VoiceStudio's local MOSS-MLX voice cloning sidecar running on Apple Silicon MLX.",
+                safetyAdvice: "Safe to unload when Idle. Do not quit while an audiobook or speech render is Active.",
+                icon: "waveform",
+                ownerApp: "VoiceStudio",
+                isAIWorker: true,
+                workerKind: .voiceStudioSidecar,
+                expectedWeightsBytes: 4_500_000_000
+            )
+        }
+
+        if lowerJoined.contains("omnivoice") {
+            return WorkerClassification(
+                displayName: "VoiceStudio · OmniVoice",
+                category: "VoiceStudio Speech Engine",
+                summary: "VoiceStudio's local OmniVoice voice cloning and speech synthesis sidecar.",
+                safetyAdvice: "Safe to unload when Idle. Do not quit while a speech render is Active.",
+                icon: "waveform",
+                ownerApp: "VoiceStudio",
+                isAIWorker: true,
+                workerKind: .voiceStudioSidecar,
+                expectedWeightsBytes: 3_500_000_000
+            )
+        }
+
+        if lowerJoined.contains("fish_clone_sidecar") || (lowerJoined.contains("fish-clone") && lowerJoined.contains("sidecar")) {
+            return WorkerClassification(
+                displayName: "VoiceStudio · Fish Speech",
+                category: "VoiceStudio Speech Engine",
+                summary: "VoiceStudio's local Fish Speech voice cloning sidecar.",
+                safetyAdvice: "Safe to unload when Idle. Do not quit while a speech render is Active.",
+                icon: "waveform",
+                ownerApp: "VoiceStudio",
+                isAIWorker: true,
+                workerKind: .voiceStudioSidecar,
+                expectedWeightsBytes: 4_500_000_000
+            )
+        }
+
+        if lowerJoined.contains("mlx-whisper") || lowerJoined.contains("mlx_whisper")
+            || lowerJoined.contains("faster-whisper") || lowerJoined.contains("whisper")
+            || lowerJoined.contains("sherpa") {
+            let isVoiceStudio = lowerJoined.contains("voicestudio")
+            let isSherpa = lowerJoined.contains("sherpa")
+            let display: String
+            if isVoiceStudio {
+                display = isSherpa ? "VoiceStudio · Speech-to-Text" : "VoiceStudio · Whisper"
+            } else {
+                display = isSherpa ? "Speech-to-Text · Sherpa" : "Speech-to-Text · Whisper"
+            }
+            return WorkerClassification(
+                displayName: display,
+                category: isVoiceStudio ? "VoiceStudio Speech-to-Text" : "Speech-to-Text",
+                summary: "Local speech recognition worker transcribing audio on this Mac.",
+                safetyAdvice: "Safe to unload when Idle; reloads automatically on the next transcription.",
+                icon: "waveform",
+                ownerApp: isVoiceStudio ? "VoiceStudio" : nil,
+                isAIWorker: true,
+                workerKind: isVoiceStudio ? .voiceStudioSidecar : .speechToText,
+                expectedWeightsBytes: 3_000_000_000
+            )
+        }
+
+        let isVoiceStudioBackend = (lowerJoined.contains("voicestudio") && (lowerJoined.contains("uvicorn") || lowerJoined.contains("main:app") || lowerJoined.contains("--port 3900") || lowerJoined.contains("backend/main.py")))
+            || ((lowerName.contains("uvicorn") || lowerJoined.contains("uvicorn")) && lowerJoined.contains("main:app") && lowerJoined.contains("3900"))
+        if isVoiceStudioBackend {
+            let isSupervisor = lowerJoined.contains("--supervise")
+            return WorkerClassification(
+                displayName: isSupervisor ? "VoiceStudio Supervisor" : "VoiceStudio Backend",
+                category: "VoiceStudio Speech Server",
+                summary: isSupervisor
+                    ? "Supervises local VoiceStudio speech sidecar workers."
+                    : "VoiceStudio's local FastAPI speech backend serving voice engines on port 3900.",
+                safetyAdvice: "Safe to flush memory when Idle. Saved voices and finished audio stay untouched.",
+                icon: "waveform.circle.fill",
+                ownerApp: "VoiceStudio",
+                isAIWorker: true,
+                workerKind: .voiceStudioBackend,
+                expectedWeightsBytes: 4_000_000_000
+            )
+        }
+
+        if lowerName.contains("ollama") || lowerExec.hasSuffix("/ollama") {
+            return WorkerClassification(
+                displayName: "Ollama Local AI",
+                category: "Artificial Intelligence",
+                summary: "Serves local Large Language Models on Apple Silicon GPU and Neural Engine.",
+                safetyAdvice: "Unload idle models in Clean Up RAM or Local Models to free unified RAM.",
+                icon: "sparkles",
+                ownerApp: "Ollama",
+                isAIWorker: true,
+                workerKind: .ollama,
+                expectedWeightsBytes: nil
+            )
+        }
+
+        if lowerName.contains("llama-server") || lowerExec.hasSuffix("/llama-server") {
+            return WorkerClassification(
+                displayName: "llama.cpp AI Engine",
+                category: "Artificial Intelligence",
+                summary: "Runs local neural network inference for chat and embeddings.",
+                safetyAdvice: "Safe to unload when Idle; restarts automatically when needed.",
+                icon: "sparkles",
+                ownerApp: nil,
+                isAIWorker: true,
+                workerKind: .llamaServer,
+                expectedWeightsBytes: nil
+            )
+        }
+
+        let isPython = lowerName.hasPrefix("python") || lowerExec.contains("/python")
+        let isNode = lowerName == "node" || lowerExec.hasSuffix("/node")
+        let isUvicorn = lowerName.contains("uvicorn") || lowerJoined.contains("uvicorn")
+
+        guard isPython || isNode || isUvicorn else { return nil }
+
+        if lowerJoined.contains("hermes_cli") || lowerJoined.contains("hermes-agent") {
+            return WorkerClassification(
+                displayName: "Hermes Agent",
+                category: "AI Assistant",
+                summary: "Runs the local Hermes AI assistant runtime.",
+                safetyAdvice: "Safe to quit when no agent tasks are running.",
+                icon: "sparkles",
+                ownerApp: "Hermes",
+                isAIWorker: false,
+                workerKind: nil,
+                expectedWeightsBytes: nil
+            )
+        }
+
+        if lowerJoined.contains("mlx_vlm") || lowerJoined.contains("mlx_lm") || lowerJoined.contains("mlx-lm") {
+            return WorkerClassification(
+                displayName: "MLX Local AI",
+                category: "Artificial Intelligence",
+                summary: "Local Apple Silicon MLX inference worker.",
+                safetyAdvice: "Safe to unload when Idle to release unified RAM.",
+                icon: "sparkles",
+                ownerApp: nil,
+                isAIWorker: true,
+                workerKind: .mlxLocalAI,
+                expectedWeightsBytes: nil
+            )
+        }
+
+        // Generic readable fallback for heavy Python / Node / Uvicorn workers (>= 64 MB, or when resolving details).
+        let isHeavyOrDetailed = (memoryBytes == 0 && cpuShare == 0) || memoryBytes >= 64 * 1_048_576 || cpuShare >= 0.05
+        guard isHeavyOrDetailed else { return nil }
+
+        let runtimeLabel: String = isNode ? "Node" : (isUvicorn && !isPython ? "Uvicorn" : "Python")
+        let isMLXOrTorch = lowerJoined.contains("mlx") || lowerJoined.contains("torch") || lowerJoined.contains("transformers")
+
+        if let target = extractScriptOrModuleLabel(args: args) {
+            return WorkerClassification(
+                displayName: "\(runtimeLabel) · \(target)",
+                category: isMLXOrTorch ? "Local AI Worker" : (isNode ? "Node.js Worker" : "Python Worker"),
+                summary: "Running \(target) in \(runtimeLabel).",
+                safetyAdvice: "Safe to quit if you are not waiting on this script to finish.",
+                icon: isMLXOrTorch ? "sparkles" : "curlybraces",
+                ownerApp: nil,
+                isAIWorker: isMLXOrTorch,
+                workerKind: isMLXOrTorch ? .mlxLocalAI : nil,
+                expectedWeightsBytes: nil
+            )
+        }
+
+        return nil
+    }
+
+    /// Extracts the actual script filename (e.g. `render_audiobook.py`, `server.js`) or
+    /// `-m <module>` target from command-line arguments so we never show bare `python3.11`.
+    public static func extractScriptOrModuleLabel(args: [String]) -> String? {
+        let searchArgs = args.count > 1 ? Array(args.dropFirst()) : args
+        // 1. Look for `-m <module>` (e.g. `python -m uvicorn main:app` -> `uvicorn (main:app)`).
+        for (idx, arg) in searchArgs.enumerated() {
+            if arg == "-m", idx + 1 < searchArgs.count {
+                let mod = searchArgs[idx + 1]
+                if !mod.hasPrefix("-") && !mod.isEmpty {
+                    if mod == "uvicorn", idx + 2 < searchArgs.count, !searchArgs[idx + 2].hasPrefix("-") {
+                        return "uvicorn (\(searchArgs[idx + 2]))"
+                    }
+                    return mod
+                }
+            }
+        }
+        // 2. Look for script filenames (.py, .js, .mjs, .cjs, .ts).
+        let scriptExts = [".py", ".js", ".mjs", ".cjs", ".ts"]
+        for arg in searchArgs {
+            guard !arg.hasPrefix("-") else { continue }
+            let lower = arg.lowercased()
+            if scriptExts.contains(where: { lower.hasSuffix($0) }) {
+                let fileName = URL(fileURLWithPath: arg).lastPathComponent
+                if !fileName.isEmpty {
+                    return fileName
+                }
+            }
+        }
+        // 3. Look for uvicorn ASGI app target (`module:app`).
+        for arg in searchArgs where !arg.hasPrefix("-") && arg.contains(":") && !arg.contains("://") {
+            let trimmed = arg.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.count >= 3 && trimmed.count <= 48 {
+                return trimmed
+            }
+        }
+        return nil
+    }
+
     // MARK: - Inspection & Resolution
 
     public static func resolve(pid: pid_t, name: String) -> ProcessIdentity {
         let execPath = path(for: pid)
         let (parentApp, parentPid, parentName) = resolveParentHierarchy(pid: pid)
         let containingApp = extractBundleAppName(from: execPath)
-        let effectiveApp = parentApp ?? containingApp
+        var effectiveApp = parentApp ?? containingApp
 
         let args = commandLineArgs(for: pid)
         let work = detectWorkload(name: name, args: args)
 
-        // Try exact match or base executable match in encyclopedia
+        // 1. Resolve true WebKit XPC owner via cached lsappinfo (never falsely blame Safari).
+        if name.contains("WebKit") || name.contains("WebContent") {
+            if let owner = webKitOwner(for: pid, processName: name) {
+                return ProcessIdentity(
+                    pid: pid,
+                    name: name,
+                    displayName: owner.displayName,
+                    category: owner.category,
+                    summary: owner.summary,
+                    parentPid: parentPid,
+                    parentName: parentName,
+                    parentApp: owner.ownerApp,
+                    workingOn: work,
+                    executablePath: execPath.isEmpty ? nil : execPath,
+                    safetyLevel: .safeToQuit,
+                    safetyAdvice: "Safe to quit. \(owner.ownerApp) reloads its web view automatically if needed.",
+                    icon: owner.icon,
+                    workerKind: nil,
+                    expectedWeightsBytes: nil
+                )
+            }
+        }
+
+        // 2. Classify heavy Python, Node, Uvicorn, VoiceStudio & local AI workers accurately.
+        if let worker = classifyWorker(name: name, execPath: execPath, args: args) {
+            effectiveApp = worker.ownerApp ?? effectiveApp
+            return ProcessIdentity(
+                pid: pid,
+                name: name,
+                displayName: worker.displayName,
+                category: worker.category,
+                summary: worker.summary,
+                parentPid: parentPid,
+                parentName: parentName,
+                parentApp: effectiveApp,
+                workingOn: work,
+                executablePath: execPath.isEmpty ? nil : execPath,
+                safetyLevel: .safeToQuit,
+                safetyAdvice: worker.safetyAdvice,
+                icon: worker.icon,
+                workerKind: worker.workerKind,
+                expectedWeightsBytes: worker.expectedWeightsBytes
+            )
+        }
+
+        // 3. Exact match or base executable match in encyclopedia
         let baseExec = URL(fileURLWithPath: execPath).lastPathComponent
         let baseProfile = encyclopedia[name]
             ?? encyclopedia[name.lowercased()]
@@ -542,7 +1344,9 @@ public enum ProcessKnowledge {
             executablePath: execPath.isEmpty ? nil : execPath,
             safetyLevel: baseProfile.safetyLevel,
             safetyAdvice: baseProfile.safetyAdvice,
-            icon: icon
+            icon: icon,
+            workerKind: nil,
+            expectedWeightsBytes: nil
         )
     }
 
@@ -746,9 +1550,24 @@ public enum ProcessKnowledge {
     // MARK: - Dynamic Fallback Profile
 
     private static func fallbackProfile(name: String, execPath: String, effectiveApp: String?) -> Profile {
-        if name.contains("WebKit") || name.contains("WebContent") || name.contains("Safari") {
+        if name.contains("WebKit") || name.contains("WebContent") {
+            let lower = name.lowercased()
+            let roleLabel = lower.contains(".gpu") ? "WebKit · Web Graphics"
+                : (lower.contains(".networking") ? "WebKit · Web Network" : "WebKit · Web View")
+            let ownerPrefix = (effectiveApp != nil && effectiveApp != "WebKit") ? "\(effectiveApp!) · Web View" : roleLabel
             return Profile(
-                displayName: "Safari Web Pages",
+                displayName: ownerPrefix,
+                category: "Embedded Web View",
+                summary: "macOS WebKit helper rendering embedded web content for an app on this Mac.",
+                safetyLevel: .safeToQuit,
+                safetyAdvice: "Safe to quit. The owning app reloads its web view if needed.",
+                icon: "globe"
+            )
+        }
+
+        if name.contains("Safari") {
+            return Profile(
+                displayName: "Safari · Web Pages",
                 category: "Open Browser Tabs",
                 summary: "Renders web pages and open browser tabs in Safari.",
                 safetyLevel: .safeToQuit,
