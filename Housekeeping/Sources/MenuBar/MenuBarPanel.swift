@@ -169,7 +169,6 @@ struct MenuBarPanel: View {
     @State private var isProcessorExpanded: Bool = false
     @State private var showAdvancedSensors: Bool = false
     @ObservedObject private var blockedWatcher = BlockedAppWatcher.shared
-    @ObservedObject private var driveHealth = DriveHealthEngine.shared
     @ObservedObject private var menuBarPrefs = MenuBarPreferences.shared
     @ObservedObject private var localModels = LocalModelInventory.shared
     @State private var quickChatDraft = ""
@@ -868,7 +867,7 @@ struct MenuBarPanel: View {
                     .padding(.vertical, 8)
             } else {
                 ScrollView(.vertical, showsIndicators: true) {
-                    VStack(spacing: 6) {
+                    LazyVStack(spacing: 6) {
                         ForEach(processes) { process in
                             consumerRow(
                                 process,
@@ -892,15 +891,11 @@ struct MenuBarPanel: View {
                 .fill(HousekeepingInk.surface.opacity(panelSurfaceOpacity))
         )
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .liquidGlassChrome(
-            in: RoundedRectangle(cornerRadius: 24, style: .continuous),
-            tint: HousekeepingInk.red.opacity(0.40)
-        )
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .strokeBorder(
                     LinearGradient(
-                        colors: [Color.white.opacity(0.26), HousekeepingInk.redLifted.opacity(0.16), Color.white.opacity(0.06)],
+                        colors: [Color.white.opacity(0.24), HousekeepingInk.redLifted.opacity(0.18), Color.white.opacity(0.06)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
@@ -1007,15 +1002,11 @@ struct MenuBarPanel: View {
                 .fill(HousekeepingInk.surface.opacity(panelSurfaceOpacity))
         )
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .liquidGlassChrome(
-            in: RoundedRectangle(cornerRadius: 24, style: .continuous),
-            tint: HousekeepingInk.red.opacity(0.40)
-        )
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .strokeBorder(
                     LinearGradient(
-                        colors: [Color.white.opacity(0.26), HousekeepingInk.redLifted.opacity(0.16), Color.white.opacity(0.06)],
+                        colors: [Color.white.opacity(0.24), HousekeepingInk.redLifted.opacity(0.18), Color.white.opacity(0.06)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
@@ -1081,15 +1072,11 @@ struct MenuBarPanel: View {
                 .fill(HousekeepingInk.surface.opacity(panelSurfaceOpacity))
         )
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .liquidGlassChrome(
-            in: RoundedRectangle(cornerRadius: 24, style: .continuous),
-            tint: HousekeepingInk.red.opacity(0.40)
-        )
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .strokeBorder(
                     LinearGradient(
-                        colors: [Color.white.opacity(0.26), HousekeepingInk.redLifted.opacity(0.16), Color.white.opacity(0.06)],
+                        colors: [Color.white.opacity(0.24), HousekeepingInk.redLifted.opacity(0.18), Color.white.opacity(0.06)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
@@ -1788,7 +1775,7 @@ struct MenuBarPanel: View {
 
                         let procHeight: CGFloat = isProcessorExpanded ? 280 : min(CGFloat(max(snapshot.processes.count, 1)) * 44, 140)
                         ScrollView(.vertical, showsIndicators: true) {
-                            VStack(spacing: 5) {
+                            LazyVStack(spacing: 5) {
                                 ForEach(snapshot.processes) { process in
                                     detailHand(process, value: VitalsFormat.share(process.cpu))
                                 }
@@ -1851,7 +1838,7 @@ struct MenuBarPanel: View {
 
                         let memHeight: CGFloat = isMemoryExpanded ? 300 : min(CGFloat(max(snapshot.memoryHogs.count, 1)) * 44, 150)
                         ScrollView(.vertical, showsIndicators: true) {
-                            VStack(spacing: 5) {
+                            LazyVStack(spacing: 5) {
                                 ForEach(snapshot.memoryHogs) { process in
                                     detailHand(process, value: VitalsFormat.megabytes(process.memory))
                                 }
@@ -1877,7 +1864,7 @@ struct MenuBarPanel: View {
                     VStack(alignment: .leading, spacing: 6) {
                         sectionLabel("ENERGY CONSUMERS (\(snapshot.processes.count))")
                         ScrollView(.vertical, showsIndicators: true) {
-                            VStack(spacing: 5) {
+                            LazyVStack(spacing: 5) {
                                 ForEach(snapshot.processes) { process in
                                     detailHand(process, value: VitalsFormat.share(process.cpu))
                                 }
@@ -1947,38 +1934,7 @@ struct MenuBarPanel: View {
                     }
                 }
 
-                if !driveHealth.drives.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        sectionLabel("DRIVE SMART HEALTH")
-                        ForEach(driveHealth.drives) { drive in
-                            HStack(spacing: 8) {
-                                Image(systemName: drive.isInternal ? "internaldrive.fill" : "externaldrive.fill")
-                                    .zoomSystemFont(size: 11.5)
-                                    .foregroundStyle(drive.overallStatus == .verified ? HousekeepingInk.positive : HousekeepingInk.caution)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(drive.displayName)
-                                        .zoomSystemFont(size: 11.5, weight: .semibold)
-                                        .foregroundStyle(HousekeepingInk.text)
-                                        .lineLimit(1)
-                                    Text(drive.plainSummary)
-                                        .zoomSystemFont(size: 10)
-                                        .foregroundStyle(HousekeepingInk.secondaryText)
-                                        .lineLimit(2)
-                                }
-                                Spacer(minLength: 4)
-                                if let temp = drive.smart?.temperatureCelsius {
-                                    Text("\(temp)°C")
-                                        .zoomSystemFont(size: 10.5, weight: .semibold, design: .rounded)
-                                        .monospacedDigit()
-                                        .foregroundStyle(HousekeepingInk.text)
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 2.5)
-                                        .background(HousekeepingInk.surfaceRaised, in: Capsule())
-                                }
-                            }
-                        }
-                    }
-                }
+                MenuBarDiskDriveHealthSection()
 
                 if let onDriveHealth {
                     detailButton("Drive Health & SSD Wear", icon: "externaldrive.badge.checkmark", primary: true) {
@@ -1996,11 +1952,6 @@ struct MenuBarPanel: View {
                 }
             }
             .padding(.horizontal, 16)
-            .onAppear {
-                if driveHealth.drives.isEmpty && !driveHealth.isScanning {
-                    driveHealth.refresh()
-                }
-            }
         }
     }
 
@@ -2758,22 +2709,68 @@ struct VitalsCard<Content: View>: View {
                 .fill(HousekeepingInk.surface.opacity(max(menuBarPrefs.cardOpacity, 0.88)))
         )
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .liquidGlassChrome(
-            in: RoundedRectangle(cornerRadius: 24, style: .continuous),
-            tint: HousekeepingInk.red.opacity(0.42),
-            interactive: true
-        )
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .strokeBorder(
                     LinearGradient(
-                        colors: [Color.white.opacity(0.28), HousekeepingInk.redLifted.opacity(0.18), Color.white.opacity(0.06)],
+                        colors: [Color.white.opacity(0.24), HousekeepingInk.redLifted.opacity(0.18), Color.white.opacity(0.06)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
                     lineWidth: 0.75
                 )
         )
+    }
+}
+
+/// Scoped observer so DriveHealthEngine publishes only redraw the Disk room detail page,
+/// never the entire MenuBarPanel on every tick.
+private struct MenuBarDiskDriveHealthSection: View {
+    @ObservedObject private var driveHealth = DriveHealthEngine.shared
+
+    var body: some View {
+        Group {
+            if !driveHealth.drives.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("DRIVE SMART HEALTH")
+                        .zoomSystemFont(size: 10, weight: .bold, design: .rounded)
+                        .tracking(0.8)
+                        .foregroundStyle(HousekeepingInk.secondaryText)
+                    ForEach(driveHealth.drives) { drive in
+                        HStack(spacing: 8) {
+                            Image(systemName: drive.isInternal ? "internaldrive.fill" : "externaldrive.fill")
+                                .zoomSystemFont(size: 11.5)
+                                .foregroundStyle(drive.overallStatus == .verified ? HousekeepingInk.positive : HousekeepingInk.caution)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(drive.displayName)
+                                    .zoomSystemFont(size: 11.5, weight: .semibold)
+                                    .foregroundStyle(HousekeepingInk.text)
+                                    .lineLimit(1)
+                                Text(drive.plainSummary)
+                                    .zoomSystemFont(size: 10)
+                                    .foregroundStyle(HousekeepingInk.secondaryText)
+                                    .lineLimit(2)
+                            }
+                            Spacer(minLength: 4)
+                            if let temp = drive.smart?.temperatureCelsius {
+                                Text("\(temp)°C")
+                                    .zoomSystemFont(size: 10.5, weight: .semibold, design: .rounded)
+                                    .monospacedDigit()
+                                    .foregroundStyle(HousekeepingInk.text)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2.5)
+                                    .background(HousekeepingInk.surfaceRaised, in: Capsule())
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .onAppear {
+            if driveHealth.drives.isEmpty && !driveHealth.isScanning {
+                driveHealth.refresh()
+            }
+        }
     }
 }
 
@@ -2937,6 +2934,10 @@ public final class ProcessIconProvider {
 
     private init() {
         cache.countLimit = 400
+    }
+
+    public func clearCache() {
+        cache.removeAllObjects()
     }
 
     public func icon(for pid: pid_t, name: String, ownerApp: String? = nil) -> NSImage? {

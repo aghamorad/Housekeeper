@@ -584,24 +584,8 @@ final class SystemVitals: NSObject, ObservableObject {
     }
 
     nonisolated private static func findVolumeBlocker(atPath path: String) -> String? {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
-        p.arguments = ["-F", "c", "+f", "--", path]
-        let pipe = Pipe()
-        p.standardOutput = pipe
-        p.standardError = Pipe()
-        do {
-            try p.run()
-        } catch {
-            return nil
-        }
-        let deadline = Date().addingTimeInterval(1.5)
-        while p.isRunning && Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.05)
-        }
-        if p.isRunning { p.terminate() }
-        let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        for line in out.split(separator: "\n") where line.hasPrefix("c") {
+        let res = HousekeeperDiagnostics.runCommand("/usr/sbin/lsof", arguments: ["-F", "c", "+f", "--", path], timeout: 1.5)
+        for line in res.output.split(separator: "\n") where line.hasPrefix("c") {
             let raw = String(line.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
             if !raw.isEmpty && raw != "lsof" && raw != "mds" && raw != "mds_stores" {
                 return raw.replacingOccurrences(of: "\\x20", with: " ")
@@ -1249,20 +1233,8 @@ final class SystemVitals: NSObject, ObservableObject {
         lastSleepBlockerSample = now
         sleepBlockerCheckInFlight = true
         Task.detached(priority: .utility) {
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-            p.arguments = ["-g", "assertions"]
-            let pipe = Pipe()
-            p.standardOutput = pipe
-            p.standardError = Pipe()
-            let output: String
-            if (try? p.run()) != nil {
-                p.waitUntilExit()
-                output = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-            } else {
-                output = ""
-            }
-            let parsed = Self.parseSleepAssertions(output)
+            let res = HousekeeperDiagnostics.runCommand("/usr/bin/pmset", arguments: ["-g", "assertions"], timeout: 3.0)
+            let parsed = Self.parseSleepAssertions(res.output)
             await MainActor.run {
                 self.cachedSleepBlocker = parsed
                 self.sleepBlockerCheckInFlight = false

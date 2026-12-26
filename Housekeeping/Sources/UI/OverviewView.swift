@@ -142,7 +142,7 @@ struct OverviewView: View {
         }
         .frame(maxWidth: 780)
         .onAppear {
-            mostUsedApps.refresh()
+            mostUsedApps.refreshInBackgroundIfNeeded()
         }
     }
 
@@ -1304,6 +1304,8 @@ final class MostUsedAppsStore: ObservableObject {
     let searchRoots: [URL]
     let maxDisplayCount: Int
     private var historyEpoch = UUID()
+    private var lastBackgroundRefreshAt = Date.distantPast
+    private var isBackgroundRefreshInFlight = false
 
     init(
         defaults: UserDefaults? = nil,
@@ -1330,41 +1332,93 @@ final class MostUsedAppsStore: ObservableObject {
         }
     }
 
+    /// Non-blocking refresh for Dashboard `.onAppear` so Spotlight + `/Applications`
+    /// bundle enumeration never hitches the main UI thread on launch or tab switch.
+    func refreshInBackgroundIfNeeded(minInterval: TimeInterval = 60) {
+        let now = Date()
+        guard !isBackgroundRefreshInFlight else { return }
+        if !apps.isEmpty && now.timeIntervalSince(lastBackgroundRefreshAt) < minInterval {
+            return
+        }
+        isBackgroundRefreshInFlight = true
+        let epoch = historyEpoch
+        let stored = loadStoredRecords()
+        let includeMacHistory = usesMacHistory
+        let roots = searchRoots
+        let maxCount = maxDisplayCount
+        let ownBundleID = Bundle.main.bundleIdentifier?.lowercased()
+
+        Task.detached(priority: .utility) {
+            var pruned = false
+            let validStored = stored.filter { rec in
+                let ok = Self.matchesBundleStatic(rec.bundleID, at: rec.path)
+                if !ok { pruned = true }
+                return ok
+            }
+            let spotlightEntries = includeMacHistory
+                ? Self.scanInstalledAppsStatic(searchRoots: roots, ownBundleID: ownBundleID)
+                : []
+            let sorted = Self.mergeAndSort(spotlight: spotlightEntries, stored: validStored, maxDisplayCount: maxCount)
+            let didPrune = pruned
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.isBackgroundRefreshInFlight = false
+                guard epoch == self.historyEpoch else { return }
+                if didPrune {
+                    self.saveStoredRecords(validStored)
+                }
+                self.lastBackgroundRefreshAt = Date()
+                if self.apps != sorted {
+                    self.apps = sorted
+                }
+            }
+        }
+    }
+
     func refresh() {
         var stored = loadStoredRecords()
         var prunedAny = false
         stored = stored.filter { rec in
-            let exists = matchesBundle(rec.bundleID, at: rec.path)
+            let exists = Self.matchesBundleStatic(rec.bundleID, at: rec.path)
             if !exists { prunedAny = true }
             return exists
         }
         if prunedAny {
             saveStoredRecords(stored)
         }
+        let spotlightEntries = usesMacHistory
+            ? Self.scanInstalledAppsStatic(searchRoots: searchRoots, ownBundleID: Bundle.main.bundleIdentifier?.lowercased())
+            : []
+        lastBackgroundRefreshAt = Date()
+        apps = Self.mergeAndSort(spotlight: spotlightEntries, stored: stored, maxDisplayCount: maxDisplayCount)
+    }
 
+    nonisolated private static func mergeAndSort(
+        spotlight: [MostUsedAppEntry],
+        stored: [StoredAppUseRecord],
+        maxDisplayCount: Int
+    ) -> [MostUsedAppEntry] {
         var mergedByBundleID: [String: MostUsedAppEntry] = [:]
 
         // 1. Existing local macOS Spotlight metadata (only if user hasn't cleared/paused Mac history)
-        if usesMacHistory {
-            for candidate in scanInstalledApps() {
-                let key = candidate.bundleID.lowercased()
-                if let existing = mergedByBundleID[key] {
-                    let betterPath = prefersPath(candidate.path, over: existing.path)
-                    let chosenPath = betterPath ? candidate.path : existing.path
-                    let chosenName = betterPath ? candidate.name : existing.name
-                    let mergedCount = max(existing.useCount, candidate.useCount)
-                    let mergedDate = latestDate(existing.lastUsed, candidate.lastUsed)
-                    mergedByBundleID[key] = MostUsedAppEntry(
-                        bundleID: existing.bundleID,
-                        name: chosenName,
-                        path: chosenPath,
-                        useCount: mergedCount,
-                        lastUsed: mergedDate,
-                        fromLocalRecord: existing.fromLocalRecord
-                    )
-                } else {
-                    mergedByBundleID[key] = candidate
-                }
+        for candidate in spotlight {
+            let key = candidate.bundleID.lowercased()
+            if let existing = mergedByBundleID[key] {
+                let betterPath = prefersPathStatic(candidate.path, over: existing.path)
+                let chosenPath = betterPath ? candidate.path : existing.path
+                let chosenName = betterPath ? candidate.name : existing.name
+                let mergedCount = max(existing.useCount, candidate.useCount)
+                let mergedDate = latestDateStatic(existing.lastUsed, candidate.lastUsed)
+                mergedByBundleID[key] = MostUsedAppEntry(
+                    bundleID: existing.bundleID,
+                    name: chosenName,
+                    path: chosenPath,
+                    useCount: mergedCount,
+                    lastUsed: mergedDate,
+                    fromLocalRecord: existing.fromLocalRecord
+                )
+            } else {
+                mergedByBundleID[key] = candidate
             }
         }
 
@@ -1377,7 +1431,7 @@ final class MostUsedAppsStore: ObservableObject {
                     name: existing.name,
                     path: existing.path,
                     useCount: existing.useCount + rec.localLaunches,
-                    lastUsed: latestDate(existing.lastUsed, rec.lastLaunched),
+                    lastUsed: latestDateStatic(existing.lastUsed, rec.lastLaunched),
                     fromLocalRecord: true
                 )
             } else {
@@ -1402,7 +1456,7 @@ final class MostUsedAppsStore: ObservableObject {
                 return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
             }
 
-        apps = Array(sorted.prefix(maxDisplayCount))
+        return Array(sorted.prefix(maxDisplayCount))
     }
 
     func recordUse(bundleID: String, name: String, path: String, now: Date = Date()) {
@@ -1430,6 +1484,10 @@ final class MostUsedAppsStore: ObservableObject {
 
     /// Re-read the on-disk identity: Bundle(url:) can cache a previous installation.
     private func matchesBundle(_ identifier: String, at path: String) -> Bool {
+        Self.matchesBundleStatic(identifier, at: path)
+    }
+
+    nonisolated private static func matchesBundleStatic(_ identifier: String, at path: String) -> Bool {
         let url = URL(fileURLWithPath: path)
         guard !identifier.isEmpty, url.pathExtension.lowercased() == "app",
               let data = try? Data(contentsOf: url.appendingPathComponent("Contents/Info.plist")),
@@ -1506,9 +1564,8 @@ final class MostUsedAppsStore: ObservableObject {
         }
     }
 
-    private func scanInstalledApps() -> [MostUsedAppEntry] {
+    nonisolated private static func scanInstalledAppsStatic(searchRoots: [URL], ownBundleID: String?) -> [MostUsedAppEntry] {
         let fm = FileManager.default
-        let ownBundleID = Bundle.main.bundleIdentifier?.lowercased()
         var found: [MostUsedAppEntry] = []
 
         for root in searchRoots {
@@ -1528,7 +1585,7 @@ final class MostUsedAppsStore: ObservableObject {
                     ?? (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)
                     ?? url.deletingPathExtension().lastPathComponent
 
-                let meta = spotlightMetadata(for: url)
+                let meta = spotlightMetadataStatic(for: url)
                 guard meta.useCount > 0 else { continue }
                 found.append(MostUsedAppEntry(
                     bundleID: bundleID,
@@ -1543,7 +1600,7 @@ final class MostUsedAppsStore: ObservableObject {
         return found
     }
 
-    private func spotlightMetadata(for url: URL) -> (useCount: Int, lastUsed: Date?) {
+    nonisolated private static func spotlightMetadataStatic(for url: URL) -> (useCount: Int, lastUsed: Date?) {
         guard let item = MDItemCreateWithURL(kCFAllocatorDefault, url as CFURL) else {
             return (0, nil)
         }
@@ -1552,12 +1609,12 @@ final class MostUsedAppsStore: ObservableObject {
         return (countNum?.intValue ?? 0, lastDate)
     }
 
-    private func prefersPath(_ a: String, over b: String) -> Bool {
+    nonisolated private static func prefersPathStatic(_ a: String, over b: String) -> Bool {
         if a.hasPrefix("/Applications/") && !b.hasPrefix("/Applications/") { return true }
         return false
     }
 
-    private func latestDate(_ a: Date?, _ b: Date?) -> Date? {
+    nonisolated private static func latestDateStatic(_ a: Date?, _ b: Date?) -> Date? {
         switch (a, b) {
         case let (d1?, d2?): return max(d1, d2)
         case let (d1?, nil): return d1

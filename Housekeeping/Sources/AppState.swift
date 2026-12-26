@@ -168,7 +168,21 @@ final class AppState: ObservableObject {
     @Published var scanState: ScanState = .idle
     @Published var flowStep: FlowStep = .summary
     @Published var scanProgress: ScanProgress = .idle  // Changed from .none to .idle
-    @Published var scanResults: ScanResults?
+    @Published var scanResults: ScanResults? {
+        didSet {
+            rebuildScanIndexesSyncIfNeeded()
+        }
+    }
+    /// Monotonic token incremented whenever `scanResults` or `protectionEntries`
+    /// changes (never when `inspectedItemID` changes), so `ResultsScreen` only
+    /// re-sorts/re-groups when the underlying list or selection actually changes.
+    @Published private(set) var scanResultsRevision: Int = 0
+    private var assessmentCache: [UUID: CleanupSafetyPolicy.Assessment] = [:]
+    private var cachedRecommendedItems: [FoundItem] = []
+    private var itemsByID: [UUID: FoundItem] = [:]
+    private var cachedActiveCleanupItems: [FoundItem] = []
+    private var cachedTotalReclaimable: Int64 = 0
+    private var precomputedAssessmentMatchCount: Int = -1
     var showCleanupConfirmation: Bool {
         get { screen == .cleanupConfirmation }
         set { show(.cleanupConfirmation, newValue) }
@@ -495,7 +509,7 @@ final class AppState: ObservableObject {
     /// keeps a per-row assessment from re-deriving the whole list on every redraw.
     private var cleanupSafetyPolicy = CleanupSafetyPolicy()
     private var scanTask: Task<Void, Never>?
-    private var scanWorkerTask: Task<ScanResults, Error>?
+    private var scanWorkerTask: Task<(ScanResults, [UUID: CleanupSafetyPolicy.Assessment], [FoundItem]), Error>?
     /// The update question is asked once per launch however many views are on
     /// screen, so every surface that shows the answer shows the same one.
     private var updateCheckStarted = false
@@ -546,6 +560,16 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Releases transient UI/icon/identity caches when the main window closes so
+    /// closed-window idle RAM stays tight without discarding an active scan.
+    func trimIdleCaches() {
+        ProcessKnowledge.clearIdentityCache()
+        ProcessIconProvider.shared.clearCache()
+        if scanState != .scanning && flowStep == .summary {
+            guidedCleanupItems.removeAll(keepingCapacity: false)
+        }
+    }
+
     // MARK: - Leaving things alone
 
     /// Whether this path is one the reader has taken off the table, either itself
@@ -569,9 +593,10 @@ final class AppState: ObservableObject {
 
     func selectAllSafe() {
         guard var results = scanResults else { return }
+        let recommendedIDs = Set(cachedRecommendedItems.map(\.id))
         for i in results.foundItems.indices {
             let item = results.foundItems[i]
-            if cleanupSafetyPolicy.isRecommendedForGuidedCleanup(item) && cleanupAssessment(for: item).canBeSelected {
+            if recommendedIDs.contains(item.id) && cleanupAssessment(for: item).canBeSelected {
                 results.foundItems[i].isSelected = true
             }
         }
@@ -582,10 +607,9 @@ final class AppState: ObservableObject {
         guard var results = scanResults else { return }
         let targetIDs = Set(items.map(\.id))
         for i in results.foundItems.indices {
-            if targetIDs.contains(results.foundItems[i].id) {
-                if cleanupAssessment(for: results.foundItems[i]).canBeSelected {
-                    results.foundItems[i].isSelected = true
-                }
+            let item = results.foundItems[i]
+            if targetIDs.contains(item.id), cleanupAssessment(for: item).canBeSelected {
+                results.foundItems[i].isSelected = true
             }
         }
         scanResults = results
@@ -627,7 +651,67 @@ final class AppState: ObservableObject {
     /// leaves the other describing the previous answer.
     private func applyProtectionChange() {
         protectionEntries = protectionList.entries
-        cleanupSafetyPolicy = CleanupSafetyPolicy(protectedPaths: protectionEntries.map(\.path))
+        let nextPolicy = CleanupSafetyPolicy(protectedPaths: protectionEntries.map(\.path))
+        cleanupSafetyPolicy = nextPolicy
+        assessmentCache.removeAll(keepingCapacity: true)
+        precomputedAssessmentMatchCount = -1
+        if let items = scanResults?.foundItems, !items.isEmpty {
+            let policy = nextPolicy
+            Task.detached(priority: .userInitiated) {
+                let evaluated = policy.assessAll(items)
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.assessmentCache = evaluated.assessments
+                    self.cachedRecommendedItems = evaluated.recommended
+                    self.precomputedAssessmentMatchCount = items.count
+                    self.scanResultsRevision &+= 1
+                }
+            }
+        } else {
+            cachedRecommendedItems = []
+            scanResultsRevision &+= 1
+        }
+    }
+
+    private func rebuildScanIndexesSyncIfNeeded() {
+        scanResultsRevision &+= 1
+        guard let items = scanResults?.foundItems else {
+            itemsByID.removeAll(keepingCapacity: false)
+            assessmentCache.removeAll(keepingCapacity: false)
+            cachedRecommendedItems.removeAll(keepingCapacity: false)
+            cachedActiveCleanupItems.removeAll(keepingCapacity: false)
+            cachedTotalReclaimable = 0
+            precomputedAssessmentMatchCount = -1
+            return
+        }
+        var byID: [UUID: FoundItem] = [:]
+        byID.reserveCapacity(items.count)
+        var selected: [FoundItem] = []
+        var reclaimable: Int64 = 0
+        for item in items {
+            byID[item.id] = item
+            if item.isSelected {
+                selected.append(item)
+                reclaimable &+= item.size
+            }
+        }
+        itemsByID = byID
+        cachedActiveCleanupItems = selected
+        cachedTotalReclaimable = reclaimable
+
+        // Keep cached assessments when only `isSelected` toggles on an already-assessed scan.
+        if precomputedAssessmentMatchCount != items.count || assessmentCache.count < items.count {
+            let validIDs = Set(byID.keys)
+            assessmentCache = assessmentCache.filter { validIDs.contains($0.key) }
+            if !assessmentCache.isEmpty {
+                cachedRecommendedItems = items
+                    .filter { item in
+                        guard let cached = assessmentCache[item.id] else { return false }
+                        return CleanupSafetyPolicy.isRecommended(item: item, assessment: cached)
+                    }
+                    .sorted { $0.size > $1.size }
+            }
+        }
     }
 
     func setTheme(_ theme: Theme) {
@@ -799,22 +883,20 @@ final class AppState: ObservableObject {
     }
 
     var activeCleanupItems: [FoundItem] {
-        scanResults?.foundItems.filter { $0.isSelected } ?? []
+        cachedActiveCleanupItems
     }
 
     var totalReclaimable: Int64 {
-        activeCleanupItems.reduce(0) { $0 + $1.size }
+        cachedTotalReclaimable
     }
 
     var recommendedCleanupItems: [FoundItem] {
-        (scanResults?.foundItems ?? [])
-            .filter { cleanupSafetyPolicy.isRecommendedForGuidedCleanup($0) }
-            .sorted { $0.size > $1.size }
+        cachedRecommendedItems
     }
 
     var inspectedItem: FoundItem? {
         guard let inspectedItemID else { return nil }
-        return scanResults?.foundItems.first { $0.id == inspectedItemID }
+        return itemsByID[inspectedItemID]
     }
 
     func updateScanState(_ state: ScanState) { scanState = state }
@@ -858,27 +940,36 @@ final class AppState: ObservableObject {
         }
         let applications = RuleEngine.shared.applications
         let sweep = deepSweep
+        let safetyPolicy = cleanupSafetyPolicy
 
         let worker = Task.detached(priority: .userInitiated) { [weak self] in
             let scanner = Scanner(applications: applications, deepSweep: sweep)
-            return try await scanner.scan { [weak self] progress in
+            let rawResults = try await scanner.scan { [weak self] progress in
                 Task { @MainActor [weak self] in
                     guard self?.scanState == .scanning else { return }
                     self?.scanProgress = progress
                 }
             }
+            try Task.checkCancellation()
+            let classifier = Classifier()
+            var classified = rawResults
+            classified.foundItems = classifier.classify(items: rawResults.foundItems)
+            // Precompute all safety assessments off @MainActor so clicking any of
+            // thousands of rows in Findings performs zero filesystem syscalls.
+            let evaluated = safetyPolicy.assessAll(classified.foundItems)
+            return (classified, evaluated.assessments, evaluated.recommended)
         }
         scanWorkerTask = worker
 
         scanTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let results = try await worker.value
+                let (classifiedResults, assessments, recommended) = try await worker.value
 
                 try Task.checkCancellation()
-                let classifier = Classifier()
-                var classifiedResults = results
-                classifiedResults.foundItems = classifier.classify(items: results.foundItems)
+                self.assessmentCache = assessments
+                self.cachedRecommendedItems = recommended
+                self.precomputedAssessmentMatchCount = classifiedResults.foundItems.count
                 self.scanResults = classifiedResults
                 self.inspectedItemID = classifiedResults.foundItems.first?.id
                 self.scanProgress = .complete(classifiedResults)
@@ -1025,7 +1116,12 @@ final class AppState: ObservableObject {
     }
 
     func cleanupAssessment(for item: FoundItem) -> CleanupSafetyPolicy.Assessment {
-        cleanupSafetyPolicy.assess(item)
+        if let cached = assessmentCache[item.id] {
+            return cached
+        }
+        let evaluated = cleanupSafetyPolicy.assess(item)
+        assessmentCache[item.id] = evaluated
+        return evaluated
     }
 
     func toggleSelection(for id: UUID) {

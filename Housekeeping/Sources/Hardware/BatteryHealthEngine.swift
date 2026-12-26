@@ -174,36 +174,18 @@ public final class BatteryHealthEngine: ObservableObject {
     }
 
     private nonisolated static func readLowPowerModeState() -> Bool {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-        task.arguments = ["-g"]
-        let pipe = Pipe()
-        task.standardOutput = pipe
-        do {
-            try task.run()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            task.waitUntilExit()
-            if let output = String(data: data, encoding: .utf8) {
-                return output.contains("lowpowermode         1") || output.contains("lowpowermode 1")
-            }
-        } catch {}
-        return false
+        let res = HousekeeperDiagnostics.runCommand("/usr/bin/pmset", arguments: ["-g"], timeout: 3.0)
+        guard res.status == 0 else { return false }
+        return res.output.contains("lowpowermode         1") || res.output.contains("lowpowermode 1")
     }
 
     private nonisolated static func readPmsetSleepInhibitors() -> [SleepInhibitor] {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-        task.arguments = ["-g", "assertions"]
-        let pipe = Pipe()
-        task.standardOutput = pipe
         var list: [SleepInhibitor] = []
+        let res = HousekeeperDiagnostics.runCommand("/usr/bin/pmset", arguments: ["-g", "assertions"], timeout: 3.0)
+        guard res.status == 0, !res.output.isEmpty else { return [] }
+        let output = res.output
 
         do {
-            try task.run()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            task.waitUntilExit()
-            guard let output = String(data: data, encoding: .utf8) else { return [] }
-
             // Match lines like: pid 42224(Google Chrome): [0x...] 00:53:44 NoIdleSleepAssertion named: "Playing audio"
             let regex = try NSRegularExpression(
                 pattern: "pid\\s+(\\d+)\\((.+?)\\):\\s+\\[[^\\]]+\\]\\s+([0-9:]+)\\s+(\\w+)\\s+named:\\s+\"(.*?)\""

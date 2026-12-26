@@ -521,6 +521,48 @@ extension FoundItem {
             )
         }
 
+        // Local AI model stores & ~/.cache plain-English guides (75-Year-Old Rule)
+        if name == "cache" && components.contains(".omlx") {
+            return FindingReaderGuide(
+                whatItIs: "oMLX's prompt and KV cache (~/.omlx/cache) — temporary shortcut files that speed up repeated local AI prompts.",
+                whyItExists: "oMLX saves processed prompt state here so follow-up turns in long conversations start faster.",
+                necessity: "Safe to clear if you need space. Your downloaded AI models in ~/.omlx/models are completely untouched.",
+                risk: .low,
+                riskExplanation: "Your next local AI prompt just warms up from scratch for a few seconds. Nothing downloaded or personal is lost."
+            )
+        }
+
+        if (name == ".omlx" && components.last == ".omlx")
+            || (name == "models" && components.contains(".omlx")) {
+            return FindingReaderGuide(
+                whatItIs: "Your local oMLX AI models folder — stores downloaded Apple Silicon MLX language models and server weights. This is NOT junk.",
+                whyItExists: "oMLX keeps your local AI model weights here (often tens of gigabytes) so your Mac can run AI privately offline without re-downloading them.",
+                necessity: "Keep this folder if you use local AI models in oMLX. To free space selectively, remove individual models you no longer use from Housekeeper's Local Models screen or inside oMLX.",
+                risk: .high,
+                riskExplanation: "Deleting these folders wipes your downloaded local AI models. Nothing personal is lost, but re-downloading multi-gigabyte models can take hours."
+            )
+        }
+
+        if name == ".cache" && components.last == ".cache" {
+            return FindingReaderGuide(
+                whatItIs: "Your Mac's shared developer & AI tool cache folder (~/.cache). Tools like Hugging Face (downloaded AI & voice models), uv, pip, Whisper, and PyTorch store their subfolders here.",
+                whyItExists: "Instead of scattering folders across your home directory, AI and command-line tools follow a standard convention (XDG_CACHE_HOME) and keep both huge downloaded models and reusable package caches under ~/.cache.",
+                necessity: "NOT safe to delete blindly as one big folder — ~/.cache often holds tens of gigabytes of downloaded AI/speech models (like ~/.cache/huggingface) right next to disposable package caches. Leave ~/.cache itself alone and inspect specific subfolders inside it instead.",
+                risk: .high,
+                riskExplanation: "Wiping the entire ~/.cache folder deletes downloaded Hugging Face AI and voice-cloning models alongside caches, forcing huge re-downloads and breaking offline AI tools until rebuilt."
+            )
+        }
+
+        if name == "huggingface" && components.contains(".cache") {
+            return FindingReaderGuide(
+                whatItIs: "Downloaded Hugging Face AI models, voice-cloning weights, and tokenizers shared by your local AI and speech apps (VoiceStudio, MLX, Whisper, PyTorch) — NOT junk.",
+                whyItExists: "Hugging Face Hub downloads each AI model once into ~/.cache/huggingface so multiple local AI apps can share the same multi-gigabyte weights without duplicating them.",
+                necessity: "Keep this if you use local AI or voice apps. It is not personal documents, so nothing irreplaceable is lost, but clearing it removes your offline models.",
+                risk: .medium,
+                riskExplanation: "Your local AI and speech apps will have to re-download tens of gigabytes of model weights before they can run again — which can take a long time on slow or filtered connections."
+            )
+        }
+
         switch category {
         case .cache:
             return FindingReaderGuide(

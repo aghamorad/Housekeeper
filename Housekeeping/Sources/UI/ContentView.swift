@@ -155,15 +155,18 @@ struct ContentView: View {
             .sheet(item: $appState.presentedScreen) { screen in
                 sheetBody(screen)
             }
-            // Asked after the first screen is already drawn, not before it: the
-            // answer is a line in a footer, and a launch should never wait on the
-            // network to show itself.
-            .task { await appState.startSelfUpdateCheck() }
-            // The weekly terminal check. On most launches this is one
-            // UserDefaults read; when it is due it reads the setup in the
-            // background, changes nothing, uses no network, and stays silent
-            // unless something is broken or running the wrong copy.
-            .task { appState.runWeeklyTerminalHealthCheckIfNeeded() }
+            // Stagger non-urgent startup checks slightly so frame 1 paints and responds
+            // instantly with zero network or disk contention on launch.
+            .task {
+                try? await Task.sleep(for: .milliseconds(1800))
+                guard !Task.isCancelled else { return }
+                await appState.startSelfUpdateCheck()
+            }
+            .task {
+                try? await Task.sleep(for: .milliseconds(2500))
+                guard !Task.isCancelled else { return }
+                appState.runWeeklyTerminalHealthCheckIfNeeded()
+            }
             // The menu bar holds no reference to this view, so it asks by
             // notification. Both are only posted once a window is up, because it
             // is the one that delivers them — see `WindowOpener`. What that means
@@ -226,6 +229,11 @@ struct ContentView: View {
                 guard let window = note.object as? NSWindow,
                       WindowOpener.isMainAppWindow(window) else { return }
                 maybePresentDeferredPrompts()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
+                guard let window = note.object as? NSWindow,
+                      WindowOpener.isMainAppWindow(window) else { return }
+                appState.trimIdleCaches()
             }
             .alert("A New Housekeeper Update is Ready", isPresented: $showUpdateAvailableAlert) {
                 Button("Update & Install") {
@@ -2783,53 +2791,68 @@ private struct ResultsScreen: View {
     @State private var showReadingGuide = false
     @State private var showScanNotes = false
 
+    // Cached derived state so clicking any of 3,000+ rows (which only changes
+    // `appState.inspectedItemID`) performs ZERO re-sorting, ZERO filtering, and
+    // ZERO full-array reductions on the main thread.
+    @State private var cachedVisibleItems: [FoundItem] = []
+    @State private var cachedGroups: [FindingGroup] = []
+    @State private var cachedTotalSize: Int64 = 0
+    @State private var cachedTickedCount: Int = 0
+
     private var allItems: [FoundItem] { appState.scanResults?.foundItems ?? [] }
 
-    private var visibleItems: [FoundItem] {
-        guard !query.isEmpty else { return allItems }
-        let needle = query.lowercased()
-        return allItems.filter { item in
-            item.path.path.lowercased().contains(needle)
-                || (item.primaryApplication?.name.lowercased().contains(needle) ?? false)
-        }
-    }
+    private func recomputeListCache() {
+        let items = allItems
+        cachedTotalSize = items.reduce(0) { $0 + $1.size }
+        cachedTickedCount = items.reduce(0) { $0 + ($1.isSelected ? 1 : 0) }
 
-    private var groups: [FindingGroup] {
+        let visible: [FoundItem]
+        if query.isEmpty {
+            visible = items
+        } else {
+            let needle = query.lowercased()
+            visible = items.filter { item in
+                item.path.path.lowercased().contains(needle)
+                    || (item.primaryApplication?.name.lowercased().contains(needle) ?? false)
+            }
+        }
+        cachedVisibleItems = visible
+
         switch order {
         case .kind:
-            return FindingKind.displayOrder.compactMap { kind in
-                let matching = visibleItems
+            cachedGroups = FindingKind.displayOrder.compactMap { kind in
+                let matching = visible
                     .filter { $0.findingKind == kind }
                     .sorted { $0.size > $1.size }
                 return matching.isEmpty ? nil : FindingGroup(kind: kind, items: matching)
             }
         case .size:
-            guard !visibleItems.isEmpty else { return [] }
-            return [FindingGroup(kind: nil, items: visibleItems.sorted { $0.size == $1.size ? $0.path.path < $1.path.path : $0.size > $1.size })]
+            cachedGroups = visible.isEmpty ? [] : [FindingGroup(kind: nil, items: visible.sorted { $0.size == $1.size ? $0.path.path < $1.path.path : $0.size > $1.size })]
         case .smallest:
-            return visibleItems.isEmpty ? [] : [FindingGroup(kind: nil, items: visibleItems.sorted { $0.size == $1.size ? $0.path.path < $1.path.path : $0.size < $1.size })]
+            cachedGroups = visible.isEmpty ? [] : [FindingGroup(kind: nil, items: visible.sorted { $0.size == $1.size ? $0.path.path < $1.path.path : $0.size < $1.size })]
         case .lastUsed:
-            guard !visibleItems.isEmpty else { return [] }
-            let sorted = visibleItems.sorted { a, b in
-                switch (a.lastUsedDate, b.lastUsedDate) {
-                case let (d1?, d2?):
-                    if d1 == d2 { return a.size > b.size }
-                    return d1 < d2 // oldest accessed/modified first
-                case (.some, .none):
-                    return true
-                case (.none, .some):
-                    return false
-                case (.none, .none):
-                    return a.size > b.size
+            if visible.isEmpty {
+                cachedGroups = []
+            } else {
+                let sorted = visible.sorted { a, b in
+                    switch (a.lastUsedDate, b.lastUsedDate) {
+                    case let (d1?, d2?):
+                        if d1 == d2 { return a.size > b.size }
+                        return d1 < d2
+                    case (.some, .none):
+                        return true
+                    case (.none, .some):
+                        return false
+                    case (.none, .none):
+                        return a.size > b.size
+                    }
                 }
+                cachedGroups = [FindingGroup(kind: nil, items: sorted)]
             }
-            return [FindingGroup(kind: nil, items: sorted)]
         case .name:
-            return visibleItems.isEmpty ? [] : [FindingGroup(kind: nil, items: visibleItems.sorted { $0.path.lastPathComponent.localizedStandardCompare($1.path.lastPathComponent) == .orderedAscending })]
+            cachedGroups = visible.isEmpty ? [] : [FindingGroup(kind: nil, items: visible.sorted { $0.path.lastPathComponent.localizedStandardCompare($1.path.lastPathComponent) == .orderedAscending })]
         }
     }
-
-    private var totalSize: Int64 { allItems.reduce(0) { $0 + $1.size } }
 
     var body: some View {
         ScreenChrome(title: "Housekeeper", subtitle: "Findings") {
@@ -2851,6 +2874,10 @@ private struct ResultsScreen: View {
                 ActionBar()
             }
         }
+        .onAppear { recomputeListCache() }
+        .onChange(of: appState.scanResultsRevision) { _ in recomputeListCache() }
+        .onChange(of: query) { _ in recomputeListCache() }
+        .onChange(of: order) { _ in recomputeListCache() }
     }
 
     private var header: some View {
@@ -2868,7 +2895,7 @@ private struct ResultsScreen: View {
                 Spacer()
 
                 if !allItems.isEmpty {
-                    Text("\(totalSize.sizeDescription) in total")
+                    Text("\(cachedTotalSize.sizeDescription) in total")
                         .font(style.bodyFont)
                         .foregroundStyle(style.secondaryText)
                 }
@@ -3017,34 +3044,37 @@ private struct ResultsScreen: View {
 
     private var sidebar: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .zoomSystemFont(size: 12)
-                    .foregroundStyle(style.secondaryText)
-                TextField("Filter by name or path", text: $query)
-                    .textFieldStyle(.plain)
-                    .font(style.bodyFont)
-                if !query.isEmpty {
-                    Button { query = "" } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(style.secondaryText)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .zoomSystemFont(size: 12)
+                        .foregroundStyle(style.secondaryText)
+                    TextField("Filter by name or path", text: $query)
+                        .textFieldStyle(.plain)
+                        .font(style.bodyFont)
+                    if !query.isEmpty {
+                        Button { query = "" } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(style.secondaryText)
+                        }
+                        .buttonStyle(.plain)
+                        .helpIfPresent("Clear the filter")
                     }
-                    .buttonStyle(.plain)
-                    .helpIfPresent("Clear the filter")
                 }
 
-                Rectangle().fill(style.border.opacity(0.5)).frame(width: 1, height: 16)
-
-                HStack(spacing: 2) {
+                // Dedicated full-width sort strip so labels never crush into "... | L... | S..."
+                HStack(spacing: 3) {
                     ForEach(ResultsOrder.allCases) { choice in
                         Button {
                             order = choice
                         } label: {
                             Text(choice.rawValue)
-                                .font(style.smallFont)
+                                .zoomSystemFont(size: 11, weight: order == choice ? .semibold : .medium)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                                 .padding(.horizontal, 8)
-                                .frame(height: 20)
+                                .frame(height: 22)
                                 .background(
-                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
                                         .fill(order == choice ? style.accent.opacity(0.28) : Color.clear)
                                 )
                                 .foregroundStyle(order == choice ? style.text : style.secondaryText)
@@ -3054,14 +3084,15 @@ private struct ResultsScreen: View {
                         .help(choice.help)
                         .accessibilityAddTraits(order == choice ? .isSelected : [])
                     }
+                    Spacer(minLength: 0)
                 }
                 .padding(2)
                 .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(style.rowBackground.opacity(0.5))
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .strokeBorder(style.border.opacity(0.6), lineWidth: 1)
                 )
                 .accessibilityElement(children: .contain)
@@ -3092,12 +3123,12 @@ private struct ResultsScreen: View {
                 .help("Select all safe, replaceable caches and logs with 1 click.")
 
                 Button {
-                    appState.selectAll(items: visibleItems)
+                    appState.selectAll(items: cachedVisibleItems)
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "checkmark.circle")
                             .zoomSystemFont(size: 11)
-                        Text("Select Shown (\(visibleItems.count))")
+                        Text("Select Shown (\(cachedVisibleItems.count))")
                             .zoomSystemFont(size: 11, weight: .medium)
                     }
                     .padding(.horizontal, 8)
@@ -3129,9 +3160,8 @@ private struct ResultsScreen: View {
 
                 Spacer()
 
-                let tickedCount = allItems.filter(\.isSelected).count
-                if tickedCount > 0 {
-                    Text("\(tickedCount) ticked")
+                if cachedTickedCount > 0 {
+                    Text("\(cachedTickedCount) ticked")
                         .zoomSystemFont(size: 11, weight: .semibold)
                         .foregroundStyle(style.accent)
                 }
@@ -3142,7 +3172,7 @@ private struct ResultsScreen: View {
 
             Rectangle().fill(style.border.opacity(0.5)).frame(height: 1)
 
-            if groups.isEmpty {
+            if cachedGroups.isEmpty {
                 VStack {
                     Spacer()
                     Text("Nothing matches “\(query)”.")
@@ -3159,10 +3189,24 @@ private struct ResultsScreen: View {
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                        ForEach(groups) { group in
+                        ForEach(cachedGroups) { group in
                             Section {
                                 ForEach(group.items) { item in
-                                    FindingRow(item: item)
+                                    FindingRow(
+                                        item: item,
+                                        assessment: appState.cleanupAssessment(for: item),
+                                        isInspected: appState.inspectedItemID == item.id,
+                                        onInspect: { appState.inspectItem(item.id) },
+                                        onToggleSelection: { appState.toggleSelection(for: item.id) },
+                                        onProtect: { appState.protect(item) },
+                                        onAskHousekeeper: { topic in
+                                            appState.inspectedItemID = item.id
+                                            appState.housekeeperTopic = topic
+                                            WindowOpener.shared.withWindow {
+                                                appState.showHousekeeper = true
+                                            }
+                                        }
+                                    )
                                 }
                             } header: {
                                 if let kind = group.kind {
@@ -3324,15 +3368,14 @@ private struct SizeHeader: View {
 }
 
 private struct FindingRow: View {
-    @EnvironmentObject private var appState: AppState
     @Environment(\.uiStyle) private var style
     let item: FoundItem
-
-    private var assessment: CleanupSafetyPolicy.Assessment {
-        appState.cleanupAssessment(for: item)
-    }
-
-    private var isInspected: Bool { appState.inspectedItemID == item.id }
+    let assessment: CleanupSafetyPolicy.Assessment
+    let isInspected: Bool
+    let onInspect: () -> Void
+    let onToggleSelection: () -> Void
+    let onProtect: () -> Void
+    let onAskHousekeeper: (HousekeeperTopic) -> Void
 
     /// Says when this was last used, or says plainly that macOS kept no dates for
     /// it, which is itself useful: an item nobody has touched in years is what the
@@ -3341,13 +3384,6 @@ private struct FindingRow: View {
         item.lastUsedDate == nil ? "no dates recorded" : "used \(item.lastUsedDescription)"
     }
 
-    /// Two ways of wearing the same row.
-    ///
-    /// Classic 9 rows run edge to edge and go flat maroon when inspected, which
-    /// is how a Platinum list behaves. The modern list floats each row on an
-    /// inset rounded shape instead — the pointer lights the row it is over, and
-    /// the row that is open stays lit, so the two states are the same gesture and
-    /// the eye does not have to learn two colours.
     var body: some View {
         Group {
             if style.isRetro {
@@ -3356,7 +3392,7 @@ private struct FindingRow: View {
                     .padding(.vertical, 6)
                     .background(isInspected ? style.rowSelection : Color.clear)
                     .contentShape(Rectangle())
-                    .onTapGesture { appState.inspectItem(item.id) }
+                    .onTapGesture { onInspect() }
                     .helpIfPresent(item.path.path)
             } else {
                 row
@@ -3368,7 +3404,7 @@ private struct FindingRow: View {
                         hovered: style.rowSelection.opacity(isInspected ? 1 : 0.55)
                     )
                     .contentShape(Rectangle())
-                    .onTapGesture { appState.inspectItem(item.id) }
+                    .onTapGesture { onInspect() }
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
                     .helpIfPresent(item.path.path)
@@ -3376,7 +3412,7 @@ private struct FindingRow: View {
         }
         .contextMenu {
             Button {
-                appState.protect(item)
+                onProtect()
             } label: {
                 Label("Add to Ignore List (Leave Alone)", systemImage: "eye.slash")
             }
@@ -3397,7 +3433,7 @@ private struct FindingRow: View {
 
             if assessment.canBeSelected {
                 Button {
-                    appState.toggleSelection(for: item.id)
+                    onToggleSelection()
                 } label: {
                     Label(item.isSelected ? "Untick" : "Tick for Cleanup", systemImage: item.isSelected ? "checkmark.square" : "square")
                 }
@@ -3413,11 +3449,7 @@ private struct FindingRow: View {
             Divider()
 
             Button {
-                appState.inspectedItemID = item.id
-                appState.housekeeperTopic = housekeeperTopic(for: item)
-                WindowOpener.shared.withWindow {
-                    appState.showHousekeeper = true
-                }
+                onAskHousekeeper(housekeeperTopic(for: item))
             } label: {
                 Label("Ask the Housekeeper About This…", systemImage: "bubble.left.and.text.bubble.right")
             }
@@ -3426,7 +3458,6 @@ private struct FindingRow: View {
 
     private func housekeeperTopic(for item: FoundItem) -> HousekeeperTopic {
         let guide = item.readerGuide
-        let assessment = appState.cleanupAssessment(for: item)
         var facts: [String] = []
         facts.append("This is \(item.path.lastPathComponent), located at \(item.path.path).")
         facts.append("Measured size: \(item.size.sizeDescription).")
@@ -3454,7 +3485,7 @@ private struct FindingRow: View {
         HStack(spacing: 10) {
             if assessment.canBeSelected || item.isSelected {
                 ThemeCheckbox(isChecked: item.isSelected) {
-                    appState.toggleSelection(for: item.id)
+                    onToggleSelection()
                 }
             } else {
                 Image(systemName: "lock.fill")

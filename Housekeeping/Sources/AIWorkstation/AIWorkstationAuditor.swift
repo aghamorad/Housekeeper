@@ -13,6 +13,7 @@
 import Foundation
 import AppKit
 import CryptoKit
+import Darwin
 
 // MARK: - Models
 
@@ -472,68 +473,163 @@ enum AIWorkstationAuditor {
         homeDirectory: String = FileManager.default.homeDirectoryForCurrentUser.path,
         customEndpoints: [String] = []
     ) -> AIWorkstationSnapshot {
-        let fm = FileManager.default
-        var snap = AIWorkstationSnapshot()
+        final class ParallelResults: @unchecked Sendable {
+            let lock = NSLock()
+            var scannedConfigCount = 0
+            var wiringFindings: [AIWiringFinding] = []
+            var logWarnings: [String] = []
+            var serviceGroups: [AIRunningServiceGroup] = []
+            var stuckAgents: [AIStuckLaunchAgent] = []
+            var hermesGatewayPID: Int32? = nil
+            var hermesActiveAgents = 0
+            var permissions: [AIPermissionEntry] = []
+            var leftovers: [AILeftoverItem] = []
+            var canonicalSkillCount = 0
+            var skillStores: [AISkillStoreHealth] = []
+            var skillsSync = AISkillsSyncSnapshot()
+            var mountedExternalVolumes: [String] = []
+            var danglingSymlinks: [String] = []
+            var endpoints: [AIEndpointStatus] = []
+            var awdlPresent = false
+            var universalControlRunning = false
+        }
+
+        let results = ParallelResults()
+        let group = DispatchGroup()
+        let queue = DispatchQueue.global(qos: .userInitiated)
+
+        // Run all 8 independent audit phases concurrently so total wall-clock time
+        // equals the slowest single probe rather than the sum of every subprocess.
+        group.enter()
+        queue.async {
+            let fm = FileManager.default
+            let configPaths = discoverConfigPaths(home: homeDirectory)
+            var findings: [AIWiringFinding] = []
+            var scanned = 0
+            let nativeOCUExists = fm.isExecutableFile(atPath: nativeOCUBinaryPath)
+            for path in configPaths {
+                guard fm.fileExists(atPath: path),
+                      let attrs = try? fm.attributesOfItem(atPath: path),
+                      let size = (attrs[.size] as? NSNumber)?.intValue,
+                      size < 2_000_000,
+                      let content = try? String(contentsOfFile: path, encoding: .utf8) else { continue }
+                scanned += 1
+                let display = abbreviate(path, home: homeDirectory)
+                findings.append(contentsOf: analyzeConfigContent(
+                    filePath: path,
+                    displayPath: display,
+                    content: content,
+                    nativeOCUAvailable: nativeOCUExists
+                ))
+            }
+            let logs = scanMCPLogWarnings(home: homeDirectory)
+            let gwState = readHermesGatewayState(home: homeDirectory)
+            results.lock.lock()
+            results.scannedConfigCount = scanned
+            results.wiringFindings = findings
+            results.logWarnings = logs
+            results.hermesGatewayPID = gwState.pid
+            results.hermesActiveAgents = gwState.activeAgents
+            results.lock.unlock()
+            group.leave()
+        }
+
+        group.enter()
+        queue.async {
+            let services = scanRunningMCPServices(homeDirectory: homeDirectory)
+            results.lock.lock()
+            results.serviceGroups = services
+            results.lock.unlock()
+            group.leave()
+        }
+
+        group.enter()
+        queue.async {
+            let stuck = scanStuckLaunchAgents(homeDirectory: homeDirectory)
+            results.lock.lock()
+            results.stuckAgents = stuck
+            results.lock.unlock()
+            group.leave()
+        }
+
+        group.enter()
+        queue.async {
+            let perms = scanPermissions()
+            results.lock.lock()
+            results.permissions = perms
+            results.lock.unlock()
+            group.leave()
+        }
+
+        group.enter()
+        queue.async {
+            let leftovers = scanLeftovers(home: homeDirectory)
+            results.lock.lock()
+            results.leftovers = leftovers
+            results.lock.unlock()
+            group.leave()
+        }
+
+        group.enter()
+        queue.async {
+            let skillResult = scanSkillsParity(home: homeDirectory)
+            let syncSnap = loadSkillsSyncSnapshot(home: homeDirectory, fallbackCount: skillResult.canonicalCount, fallbackStores: skillResult.stores)
+            results.lock.lock()
+            results.canonicalSkillCount = skillResult.canonicalCount
+            results.skillStores = skillResult.stores
+            results.skillsSync = syncSnap
+            results.lock.unlock()
+            group.leave()
+        }
+
+        group.enter()
+        queue.async {
+            let vols = scanMountedExternalVolumes()
+            let dangling = scanDanglingSymlinks(home: homeDirectory)
+            results.lock.lock()
+            results.mountedExternalVolumes = vols
+            results.danglingSymlinks = dangling
+            results.lock.unlock()
+            group.leave()
+        }
+
+        group.enter()
+        queue.async {
+            let endpoints = scanEndpoints(customEntries: customEndpoints)
+            let awdl = HousekeeperDiagnostics.runCommand("/sbin/ifconfig", arguments: ["awdl0"], timeout: 2.0).status == 0
+            let ucOut = HousekeeperDiagnostics.runCommand("/usr/bin/pgrep", arguments: ["-x", "UniversalControl"], timeout: 2.0).output
+            let ucRunning = !ucOut.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            results.lock.lock()
+            results.endpoints = endpoints
+            results.awdlPresent = awdl
+            results.universalControlRunning = ucRunning
+            results.lock.unlock()
+            group.leave()
+        }
 
         let mem = MemoryBreakdown.readLive()
+        group.wait()
+
+        var snap = AIWorkstationSnapshot()
         snap.freeMemoryBytes = mem.totalBytes > mem.usedBytes ? mem.totalBytes - mem.usedBytes : 0
         snap.memoryPressure = mem.pressure.label
-
-        // 1. Wiring audit
-        let configPaths = discoverConfigPaths(home: homeDirectory)
-        var findings: [AIWiringFinding] = []
-        var scanned = 0
-        let nativeOCUExists = fm.isExecutableFile(atPath: nativeOCUBinaryPath)
-        for path in configPaths {
-            guard fm.fileExists(atPath: path),
-                  let attrs = try? fm.attributesOfItem(atPath: path),
-                  let size = (attrs[.size] as? NSNumber)?.intValue,
-                  size < 2_000_000,
-                  let content = try? String(contentsOfFile: path, encoding: .utf8) else { continue }
-            scanned += 1
-            let display = abbreviate(path, home: homeDirectory)
-            findings.append(contentsOf: analyzeConfigContent(
-                filePath: path,
-                displayPath: display,
-                content: content,
-                nativeOCUAvailable: nativeOCUExists
-            ))
-        }
-        snap.scannedConfigCount = scanned
-        snap.wiringFindings = findings
-
-        // 2. MCP stderr retry loops
-        snap.logWarnings = scanMCPLogWarnings(home: homeDirectory)
-
-        // 3. Running MCP services + stuck/fast-looping LaunchAgents + Hermes gateway state
-        snap.serviceGroups = scanRunningMCPServices(homeDirectory: homeDirectory)
-        snap.stuckAgents = scanStuckLaunchAgents(homeDirectory: homeDirectory)
-        let gwState = readHermesGatewayState(home: homeDirectory)
-        snap.hermesGatewayPID = gwState.pid
-        snap.hermesActiveAgents = gwState.activeAgents
-
-        // 4. Permission split
-        snap.permissions = scanPermissions()
-
-        // 5. Leftovers
-        snap.leftovers = scanLeftovers(home: homeDirectory)
-
-        // 6. Skills sync parity & online/backup status
-        let skillResult = scanSkillsParity(home: homeDirectory)
-        snap.canonicalSkillCount = skillResult.canonicalCount
-        snap.skillStores = skillResult.stores
-        snap.skillsSync = loadSkillsSyncSnapshot(home: homeDirectory, fallbackCount: skillResult.canonicalCount, fallbackStores: skillResult.stores)
-
-        // 7. External drives & dangling symlinks
-        snap.mountedExternalVolumes = scanMountedExternalVolumes()
-        snap.danglingSymlinks = scanDanglingSymlinks(home: homeDirectory)
-
-        // 8. Local AI endpoints + AWDL / Universal Control
-        snap.endpoints = scanEndpoints(customEntries: customEndpoints)
-        snap.awdlPresent = HousekeeperDiagnostics.runCommand("/sbin/ifconfig", arguments: ["awdl0"]).status == 0
-        let ucOut = HousekeeperDiagnostics.runCommand("/usr/bin/pgrep", arguments: ["-x", "UniversalControl"]).output
-        snap.universalControlRunning = !ucOut.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-
+        snap.scannedConfigCount = results.scannedConfigCount
+        snap.wiringFindings = results.wiringFindings
+        snap.logWarnings = results.logWarnings
+        snap.serviceGroups = results.serviceGroups
+        snap.stuckAgents = results.stuckAgents
+        snap.hermesGatewayPID = results.hermesGatewayPID
+        snap.hermesActiveAgents = results.hermesActiveAgents
+        snap.permissions = results.permissions
+        snap.leftovers = results.leftovers
+        snap.canonicalSkillCount = results.canonicalSkillCount
+        snap.skillStores = results.skillStores
+        snap.skillsSync = results.skillsSync
+        snap.mountedExternalVolumes = results.mountedExternalVolumes
+        snap.danglingSymlinks = results.danglingSymlinks
+        snap.endpoints = results.endpoints
+        snap.awdlPresent = results.awdlPresent
+        snap.universalControlRunning = results.universalControlRunning
         return snap
     }
 
@@ -1774,17 +1870,72 @@ enum AIWorkstationAuditor {
                 targets.append((hp.host, hp.host, hp.port, true))
             }
         }
-        return targets.map { t in
-            let reachable = HousekeeperDiagnostics.runCommand("/usr/bin/nc", arguments: ["-z", "-G", "1", t.host, "\(t.port)"]).status == 0
-            return AIEndpointStatus(
-                id: "\(t.host):\(t.port)",
-                label: t.label,
-                host: t.host,
-                port: t.port,
-                isReachable: reachable,
-                isCustom: t.custom
-            )
+        final class EndpointBox: @unchecked Sendable {
+            let lock = NSLock()
+            var values: [Int: AIEndpointStatus] = [:]
         }
+        let box = EndpointBox()
+        let group = DispatchGroup()
+        for (idx, t) in targets.enumerated() {
+            group.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                let reachable = probeTCPReachable(host: t.host, port: t.port, timeoutMs: 250)
+                let status = AIEndpointStatus(
+                    id: "\(t.host):\(t.port)",
+                    label: t.label,
+                    host: t.host,
+                    port: t.port,
+                    isReachable: reachable,
+                    isCustom: t.custom
+                )
+                box.lock.lock()
+                box.values[idx] = status
+                box.lock.unlock()
+                group.leave()
+            }
+        }
+        group.wait()
+        return (0..<targets.count).compactMap { box.values[$0] }
+    }
+
+    /// Native non-blocking POSIX TCP reachability probe (~1 ms on loopback, bounded by `timeoutMs`),
+    /// avoiding sequential `/usr/bin/nc` subprocess forks.
+    nonisolated static func probeTCPReachable(host: String, port: Int, timeoutMs: Int32 = 250) -> Bool {
+        var hints = addrinfo()
+        hints.ai_family = AF_UNSPEC
+        hints.ai_socktype = SOCK_STREAM
+        var result: UnsafeMutablePointer<addrinfo>?
+        let rc = getaddrinfo(host, "\(port)", &hints, &result)
+        guard rc == 0, let first = result else { return false }
+        defer { freeaddrinfo(first) }
+
+        var ptr: UnsafeMutablePointer<addrinfo>? = first
+        while let current = ptr {
+            let ai = current.pointee
+            let fd = Darwin.socket(ai.ai_family, ai.ai_socktype, ai.ai_protocol)
+            if fd >= 0 {
+                defer { Darwin.close(fd) }
+                let flags = fcntl(fd, F_GETFL, 0)
+                _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
+                let conn = Darwin.connect(fd, ai.ai_addr, ai.ai_addrlen)
+                if conn == 0 {
+                    return true
+                }
+                if errno == EINPROGRESS {
+                    var pfd = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+                    let ready = Darwin.poll(&pfd, 1, timeoutMs)
+                    if ready > 0 && (pfd.revents & Int16(POLLOUT)) != 0 {
+                        var soError: Int32 = 0
+                        var len = socklen_t(MemoryLayout<Int32>.size)
+                        if getsockopt(fd, SOL_SOCKET, SO_ERROR, &soError, &len) == 0 && soError == 0 {
+                            return true
+                        }
+                    }
+                }
+            }
+            ptr = ai.ai_next
+        }
+        return false
     }
 
     /// Pure testable pre-load RAM fit check (~15% runtime/KV overhead buffer).
@@ -1839,17 +1990,21 @@ enum AIWorkstationAuditor {
 
     nonisolated private static func directorySize(_ path: String) -> Int64 {
         let fm = FileManager.default
-        guard let enumerator = fm.enumerator(atPath: path) else { return 0 }
+        let rootURL = URL(fileURLWithPath: path, isDirectory: true)
+        let keys: [URLResourceKey] = [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileSizeKey]
+        guard let enumerator = fm.enumerator(
+            at: rootURL,
+            includingPropertiesForKeys: keys,
+            options: []
+        ) else { return 0 }
         var total: Int64 = 0
         var seen = 0
-        while let rel = enumerator.nextObject() as? String {
+        for case let fileURL as URL in enumerator {
             seen += 1
             if seen > 25_000 { break }
-            let full = "\(path)/\(rel)"
-            if let attrs = try? fm.attributesOfItem(atPath: full),
-               attrs[.type] as? FileAttributeType == .typeRegular,
-               let sz = (attrs[.size] as? NSNumber)?.int64Value {
-                total &+= sz
+            if let values = try? fileURL.resourceValues(forKeys: Set(keys)),
+               values.isRegularFile == true {
+                total &+= Int64(values.totalFileAllocatedSize ?? values.fileSize ?? 0)
             }
         }
         return total

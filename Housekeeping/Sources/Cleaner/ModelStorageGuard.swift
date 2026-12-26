@@ -30,7 +30,7 @@ enum ModelStorageGuard {
         ".mlx-lm",
         ".lmstudio",
         ".ollama",
-        ".omlx/models",
+        ".omlx",
         "Models",
         "Library/Application Support/ComfyUI",
         "Library/Containers/com.liuliu.draw-things"

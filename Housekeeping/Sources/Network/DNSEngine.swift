@@ -278,181 +278,127 @@ public final class DNSEngine: ObservableObject {
         }
     }
 
-    // MARK: - Low-Level CLI Helpers (Non-isolated)
+    // MARK: - Low-Level CLI Helpers (Non-isolated, Bounded Timeouts)
 
-    nonisolated private func queryDefaultRouteDevice() -> String {
+    nonisolated private func runBounded(_ executable: String, _ arguments: [String], timeout: TimeInterval = 4.0) -> (status: Int32, output: String) {
         let p = Process()
         let pipe = Pipe()
-        p.executableURL = URL(fileURLWithPath: "/sbin/route")
-        p.arguments = ["get", "default"]
+        p.executableURL = URL(fileURLWithPath: executable)
+        p.arguments = arguments
         p.standardOutput = pipe
-        p.standardError = Pipe()
+        p.standardError = FileHandle.nullDevice
+        let done = DispatchSemaphore(value: 0)
+        p.terminationHandler = { _ in done.signal() }
         do {
             try p.run()
-            p.waitUntilExit()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            let out = String(decoding: data, as: UTF8.self)
-            for line in out.split(separator: "\n") {
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                if trimmed.hasPrefix("interface:") {
-                    return trimmed.replacingOccurrences(of: "interface:", with: "").trimmingCharacters(in: .whitespaces)
-                }
+        } catch {
+            return (-1, "")
+        }
+        final class DataBox: @unchecked Sendable { var data = Data() }
+        let box = DataBox()
+        let readGroup = DispatchGroup()
+        readGroup.enter()
+        DispatchQueue.global(qos: .utility).async {
+            box.data = pipe.fileHandleForReading.readDataToEndOfFile()
+            readGroup.leave()
+        }
+        if done.wait(timeout: .now() + timeout) == .timedOut {
+            p.terminate()
+            _ = done.wait(timeout: .now() + .milliseconds(200))
+            _ = readGroup.wait(timeout: .now() + .milliseconds(200))
+            return (124, "")
+        }
+        _ = readGroup.wait(timeout: .now() + .milliseconds(300))
+        return (p.terminationStatus, String(decoding: box.data, as: UTF8.self))
+    }
+
+    nonisolated private func queryDefaultRouteDevice() -> String {
+        let res = runBounded("/sbin/route", ["get", "default"], timeout: 3.0)
+        guard res.status == 0 else { return "" }
+        for line in res.output.split(separator: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("interface:") {
+                return trimmed.replacingOccurrences(of: "interface:", with: "").trimmingCharacters(in: .whitespaces)
             }
-        } catch {}
+        }
         return ""
     }
 
     nonisolated private func queryHardwarePorts() -> [String: String] {
         var map: [String: String] = [:]
-        let p = Process()
-        let pipe = Pipe()
-        p.executableURL = URL(fileURLWithPath: "/usr/sbin/networksetup")
-        p.arguments = ["-listallhardwareports"]
-        p.standardOutput = pipe
-        p.standardError = Pipe()
-        do {
-            try p.run()
-            p.waitUntilExit()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            let out = String(decoding: data, as: UTF8.self)
-
-            var currentPort = ""
-            for line in out.split(separator: "\n") {
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                if trimmed.hasPrefix("Hardware Port:") {
-                    currentPort = trimmed.replacingOccurrences(of: "Hardware Port:", with: "").trimmingCharacters(in: .whitespaces)
-                } else if trimmed.hasPrefix("Device:") && !currentPort.isEmpty {
-                    let dev = trimmed.replacingOccurrences(of: "Device:", with: "").trimmingCharacters(in: .whitespaces)
-                    map[currentPort] = dev
-                    currentPort = ""
-                }
+        let res = runBounded("/usr/sbin/networksetup", ["-listallhardwareports"], timeout: 4.0)
+        guard res.status == 0 else { return map }
+        var currentPort = ""
+        for line in res.output.split(separator: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("Hardware Port:") {
+                currentPort = trimmed.replacingOccurrences(of: "Hardware Port:", with: "").trimmingCharacters(in: .whitespaces)
+            } else if trimmed.hasPrefix("Device:") && !currentPort.isEmpty {
+                let dev = trimmed.replacingOccurrences(of: "Device:", with: "").trimmingCharacters(in: .whitespaces)
+                map[currentPort] = dev
+                currentPort = ""
             }
-        } catch {}
+        }
         return map
     }
 
     nonisolated private func queryNetworkServices() -> [String] {
-        let p = Process()
-        let pipe = Pipe()
-        p.executableURL = URL(fileURLWithPath: "/usr/sbin/networksetup")
-        p.arguments = ["-listallnetworkservices"]
-        p.standardOutput = pipe
-        p.standardError = Pipe()
-        do {
-            try p.run()
-            p.waitUntilExit()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            let out = String(decoding: data, as: UTF8.self)
-            return out.split(separator: "\n")
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty && !$0.hasPrefix("An asterisk") && !$0.hasPrefix("*") }
-        } catch {}
-        return []
+        let res = runBounded("/usr/sbin/networksetup", ["-listallnetworkservices"], timeout: 4.0)
+        guard res.status == 0 else { return [] }
+        return res.output.split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("An asterisk") && !$0.hasPrefix("*") }
     }
 
     nonisolated private func queryConfiguredDNS(for service: String) -> [String] {
-        let p = Process()
-        let pipe = Pipe()
-        p.executableURL = URL(fileURLWithPath: "/usr/sbin/networksetup")
-        p.arguments = ["-getdnsservers", service]
-        p.standardOutput = pipe
-        p.standardError = Pipe()
-        do {
-            try p.run()
-            p.waitUntilExit()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            let out = String(decoding: data, as: UTF8.self)
-            if out.contains("There aren't any DNS Servers") {
-                return []
-            }
-            return out.split(separator: "\n")
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty && $0.contains(".") }
-        } catch {}
-        return []
+        let res = runBounded("/usr/sbin/networksetup", ["-getdnsservers", service], timeout: 4.0)
+        guard res.status == 0 else { return [] }
+        if res.output.contains("There aren't any DNS Servers") {
+            return []
+        }
+        return res.output.split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && $0.contains(".") }
     }
 
     nonisolated private func queryActiveResolvers() -> [String] {
-        let p = Process()
-        let pipe = Pipe()
-        p.executableURL = URL(fileURLWithPath: "/usr/sbin/scutil")
-        p.arguments = ["--dns"]
-        p.standardOutput = pipe
-        p.standardError = Pipe()
-        do {
-            try p.run()
-            p.waitUntilExit()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            let out = String(decoding: data, as: UTF8.self)
-            var servers: [String] = []
-            for line in out.split(separator: "\n") {
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                if trimmed.hasPrefix("nameserver[") {
-                    let parts = trimmed.split(separator: ":")
-                    if parts.count >= 2 {
-                        let ip = parts[1].trimmingCharacters(in: .whitespaces)
-                        if !servers.contains(ip) && ip.contains(".") {
-                            servers.append(ip)
-                        }
+        let res = runBounded("/usr/sbin/scutil", ["--dns"], timeout: 4.0)
+        guard res.status == 0 else { return [] }
+        var servers: [String] = []
+        for line in res.output.split(separator: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("nameserver[") {
+                let parts = trimmed.split(separator: ":")
+                if parts.count >= 2 {
+                    let ip = parts[1].trimmingCharacters(in: .whitespaces)
+                    if !servers.contains(ip) && ip.contains(".") {
+                        servers.append(ip)
                     }
                 }
             }
-            return servers
-        } catch {}
-        return []
+        }
+        return servers
     }
 
     nonisolated private func flushResolverCache() {
-        let p1 = Process()
-        p1.executableURL = URL(fileURLWithPath: "/usr/bin/dscacheutil")
-        p1.arguments = ["-flushcache"]
-        try? p1.run()
-        p1.waitUntilExit()
-
-        let p2 = Process()
-        p2.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
-        p2.arguments = ["-HUP", "mDNSResponder"]
-        try? p2.run()
-        p2.waitUntilExit()
+        _ = runBounded("/usr/bin/dscacheutil", ["-flushcache"], timeout: 3.0)
+        _ = runBounded("/usr/bin/killall", ["-HUP", "mDNSResponder"], timeout: 3.0)
     }
 
     nonisolated private func measurePing(ip: String) -> Double {
-        let p = Process()
-        let pipe = Pipe()
-        p.executableURL = URL(fileURLWithPath: "/sbin/ping")
-        p.arguments = ["-c", "1", "-W", "1000", ip]
-        p.standardOutput = pipe
-        p.standardError = Pipe()
-        do {
-            try p.run()
-            p.waitUntilExit()
-            guard p.terminationStatus == 0 else { return -1 }
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            let out = String(decoding: data, as: UTF8.self)
-            // Parse: time=12.34 ms
-            if let range = out.range(of: "time=") {
-                let sub = out[range.upperBound...]
-                let parts = sub.split(separator: " ")
-                if let numStr = parts.first, let ms = Double(numStr) {
-                    return ms
-                }
+        let res = runBounded("/sbin/ping", ["-c", "1", "-W", "1000", ip], timeout: 2.5)
+        guard res.status == 0 else { return -1 }
+        if let range = res.output.range(of: "time=") {
+            let sub = res.output[range.upperBound...]
+            let parts = sub.split(separator: " ")
+            if let numStr = parts.first, let ms = Double(numStr) {
+                return ms
             }
-        } catch {}
+        }
         return -1
     }
 
     nonisolated private func runTool(_ exe: String, _ args: [String]) -> Int32 {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: exe)
-        p.arguments = args
-        p.standardOutput = Pipe()
-        p.standardError = Pipe()
-        do {
-            try p.run()
-            p.waitUntilExit()
-            return p.terminationStatus
-        } catch {
-            return -1
-        }
+        runBounded(exe, args, timeout: 6.0).status
     }
 }

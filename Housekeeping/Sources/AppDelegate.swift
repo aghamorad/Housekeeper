@@ -328,17 +328,16 @@ enum LaunchBehavior {
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
+        let done = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in done.signal() }
         do {
             try process.run()
         } catch {
             return nil
         }
-        let deadline = Date().addingTimeInterval(0.4)
-        while process.isRunning && Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.01)
-        }
-        if process.isRunning {
+        if done.wait(timeout: .now() + .milliseconds(400)) == .timedOut {
             process.terminate()
+            _ = done.wait(timeout: .now() + .milliseconds(100))
             return nil
         }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()

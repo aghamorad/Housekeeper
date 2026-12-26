@@ -1,0 +1,53 @@
+{
+  "name": "oMLX",
+  "bundleIdentifier": "app.omlx",
+  "executableName": "omlx-server",
+  "knownPaths": [
+    {
+      "relativePath": ".omlx/models",
+      "category": "downloadedModels",
+      "description": "Downloaded Apple Silicon MLX AI language models served by oMLX. Multi-GB weights, not junk."
+    },
+    {
+      "relativePath": ".omlx/cache",
+      "category": "cache",
+      "description": "oMLX prompt and KV cache files (rebuildable without re-downloading models)."
+    },
+    {
+      "relativePath": ".omlx/logs",
+      "category": "logs",
+      "description": "oMLX local server log files."
+    },
+    {
+      "relativePath": "Library/Application Support/oMLX",
+      "category": "applicationData",
+      "description": "oMLX application support data."
+    },
+    {
+      "relativePath": "Library/Logs/oMLX",
+      "category": "logs",
+      "description": "oMLX server logs."
+    }
+  ],
+  "filePatterns": [
+    {
+      "pattern": "*",
+      "directory": ".omlx/models",
+      "category": "downloadedModels",
+      "description": "oMLX local AI model weights"
+    }
+  ],
+  "keywords": [
+    "omlx",
+    "omlx-server"
+  ],
+  "confidenceBoosters": [
+    "appNameMatch",
+    "executableMatch"
+  ],
+  "installMethod": "directDownload",
+  "documentationURL": "https://github.com/ml-explore/mlx",
+  "homepageURL": "https://github.com/ml-explore/mlx",
+  "category": "ai",
+  "description": "oMLX — local Apple Silicon MLX server for running large language models on this Mac."
+}

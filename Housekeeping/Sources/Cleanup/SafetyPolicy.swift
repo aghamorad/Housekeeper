@@ -5,7 +5,7 @@ import Foundation
 /// on every redraw, so the walk has to be paid for once per path rather than once
 /// per frame. Locked because the guided-cleanup queue is built off the main
 /// thread.
-private final class WorkingCopyMemo {
+private final class WorkingCopyMemo: @unchecked Sendable {
     private let lock = NSLock()
     private var refusals: [String: String?] = [:]
 
@@ -34,14 +34,14 @@ private final class WorkingCopyMemo {
 
 /// A deterministic ceiling on cleanup. Advisory systems may make a result more
 /// conservative, but they cannot make a blocked path eligible.
-struct CleanupSafetyPolicy {
-    enum Decision: String, Codable {
+struct CleanupSafetyPolicy: Sendable {
+    enum Decision: String, Codable, Sendable {
         case eligibleForQuarantine
         case reviewOnly
         case blocked
     }
 
-    struct Assessment: Equatable {
+    struct Assessment: Equatable, Sendable {
         let decision: Decision
         let reason: String
 
@@ -168,9 +168,34 @@ struct CleanupSafetyPolicy {
         fileManager: FileManager = .default
     ) -> Bool {
         let assessment = assess(item, fileManager: fileManager)
-        return assessment.isEligible &&
+        return Self.isRecommended(item: item, assessment: assessment)
+    }
+
+    static func isRecommended(item: FoundItem, assessment: Assessment) -> Bool {
+        assessment.isEligible &&
             (item.category == .cache || item.category == .logs) &&
             item.readerGuide.risk == .low
+    }
+
+    /// Precomputes safety assessments and recommended-cleanup IDs for an entire
+    /// scan in one background pass so SwiftUI list clicks and scrolling perform
+    /// zero filesystem syscalls on `@MainActor`.
+    func assessAll(
+        _ items: [FoundItem],
+        fileManager: FileManager = .default
+    ) -> (assessments: [UUID: Assessment], recommended: [FoundItem]) {
+        var map: [UUID: Assessment] = [:]
+        map.reserveCapacity(items.count)
+        var recommended: [FoundItem] = []
+        for item in items {
+            let assessment = assess(item, fileManager: fileManager)
+            map[item.id] = assessment
+            if Self.isRecommended(item: item, assessment: assessment) {
+                recommended.append(item)
+            }
+        }
+        recommended.sort { $0.size > $1.size }
+        return (map, recommended)
     }
 
     func preflight(

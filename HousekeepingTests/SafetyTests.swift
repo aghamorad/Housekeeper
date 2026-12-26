@@ -360,6 +360,13 @@ struct SafetyTests {
         try expect(mainThreadElapsed < 0.05,
                    "ProcessKnowledge.webKitOwner must return immediately on main thread without blocking on lsappinfo (took \(mainThreadElapsed)s).")
 
+        // Native POSIX TCP endpoint probe must reject a closed loopback port immediately without spawning nc.
+        let probeStart = Date()
+        let closedReachable = AIWorkstationAuditor.probeTCPReachable(host: "127.0.0.1", port: 1, timeoutMs: 200)
+        let probeElapsed = Date().timeIntervalSince(probeStart)
+        try expect(!closedReachable && probeElapsed < 0.3,
+                   "Native TCP probe on closed loopback port must fail fast (reachable=\(closedReachable), elapsed=\(probeElapsed)s).")
+
         // Live AI worker states (Fix 3)
         try expect(AIWorkerStateClassifier.classify(kind: .voiceStudioSidecar, memoryBytes: 4_500_000_000, cpuShare: 0.82) == .active,
                    "High-CPU speech worker must report Active.")
@@ -1821,6 +1828,47 @@ struct SafetyTests {
             ModelStorageGuard.isModelLibrary(home.appendingPathComponent(".cache/huggingface/hub", isDirectory: true), home: home),
             "The Hugging Face cache is model storage even though the files inside it have no telling extension."
         )
+        try expect(
+            ModelStorageGuard.isModelLibrary(home.appendingPathComponent(".omlx", isDirectory: true), home: home)
+            && ModelStorageGuard.isModelLibrary(home.appendingPathComponent(".omlx/models", isDirectory: true), home: home),
+            "oMLX root and ~/.omlx/models must be protected as model storage."
+        )
+        try expect(
+            !ModelStorageGuard.isModelLibrary(home.appendingPathComponent(".omlx/cache", isDirectory: true), home: home)
+            && !ModelStorageGuard.isModelLibrary(home.appendingPathComponent(".omlx/logs", isDirectory: true), home: home),
+            "oMLX prompt cache and logs must remain disposable AI caches rather than protected model weights."
+        )
+
+        // Plain-English reader guides for ~/.omlx, ~/.cache, ~/.cache/huggingface & omlx.json rule
+        let omlxRuleURL = repoRoot.appendingPathComponent("Housekeeping/Resources/Rules/omlx.json")
+        let omlxRuleData = try Data(contentsOf: omlxRuleURL)
+        let omlxRule = try JSONDecoder().decode(ApplicationRule.self, from: omlxRuleData)
+        try expect(omlxRule.name == "oMLX" && omlxRule.bundleIdentifier == "app.omlx",
+                   "omlx.json must identify oMLX with bundleIdentifier app.omlx.")
+        try expect(omlxRule.knownPaths.contains(where: { $0.relativePath == ".omlx/models" && $0.category == .downloadedModels })
+                   && omlxRule.knownPaths.contains(where: { $0.relativePath == ".omlx/cache" && $0.category == .cache }),
+                   "omlx.json must declare .omlx/models as downloadedModels and .omlx/cache as cache.")
+
+        let omlxModelsItem = item(path: home.appendingPathComponent(".omlx/models", isDirectory: true), category: .downloadedModels, safety: .reviewFirst, association: .confirmed)
+        let omlxCacheItem = item(path: home.appendingPathComponent(".omlx/cache", isDirectory: true), category: .cache, safety: .safeToReplace, association: .confirmed)
+        let dotCacheItem = item(path: home.appendingPathComponent(".cache", isDirectory: true), category: .applicationData, safety: .reviewFirst, association: .possible)
+        let hfCacheItem = item(path: home.appendingPathComponent(".cache/huggingface", isDirectory: true), category: .shared, safety: .sharedResource, association: .confirmed)
+
+        try expect(omlxModelsItem.readerGuide.whatItIs.contains("oMLX") && omlxModelsItem.readerGuide.whatItIs.contains("NOT junk"),
+                   "~/.omlx/models readerGuide must clearly explain it holds local oMLX AI models and is NOT junk.")
+        try expect(omlxCacheItem.readerGuide.risk == .low && omlxCacheItem.readerGuide.necessity.contains(".omlx/models"),
+                   "~/.omlx/cache readerGuide must explain it is rebuildable KV cache leaving ~/.omlx/models untouched.")
+        try expect(dotCacheItem.readerGuide.whatItIs.contains("~/.cache") && dotCacheItem.readerGuide.necessity.contains("NOT safe to delete blindly"),
+                   "~/.cache root readerGuide must explain what ~/.cache is and warn against wiping it blindly.")
+        try expect(hfCacheItem.readerGuide.whatItIs.contains("Hugging Face") && hfCacheItem.readerGuide.whatItIs.contains("NOT junk"),
+                   "~/.cache/huggingface readerGuide must explain it stores downloaded AI/voice models and is NOT junk.")
+
+        let batchEval = policy.assessAll([eligible, mislabeledDocument, omlxModelsItem])
+        try expect(batchEval.assessments.count == 3
+                   && batchEval.assessments[eligible.id]?.isEligible == true
+                   && batchEval.assessments[mislabeledDocument.id]?.isEligible == false
+                   && batchEval.recommended.map(\.id) == [eligible.id],
+                   "CleanupSafetyPolicy.assessAll must precompute exact per-item assessments and recommended items off the main thread.")
         let drawThings = home.appendingPathComponent("Library/Containers/com.liuliu.draw-things", isDirectory: true)
         try fileManager.createDirectory(at: drawThings.appendingPathComponent("Data/Documents/Models", isDirectory: true), withIntermediateDirectories: true)
         try Data(repeating: 1, count: 9_000_000)

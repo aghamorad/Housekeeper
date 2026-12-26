@@ -431,6 +431,12 @@ else:
 motion_src = read("Housekeeping/Sources/UI/Motion.swift")
 fan_src = read("Housekeeping/Sources/Hardware/FanController.swift")
 settings_src = read("Housekeeping/Sources/UI/SettingsView.swift")
+ov_src = read("Housekeeping/Sources/UI/OverviewView.swift")
+dns_src = read("Housekeeping/Sources/Network/DNSEngine.swift")
+as_src = read("Housekeeping/Sources/AppState.swift")
+sp_src = read("Housekeeping/Sources/Cleanup/SafetyPolicy.swift")
+bs_src = read("Housekeeping/Sources/Scanner/BoundedScanner.swift")
+content_src = read("Housekeeping/Sources/UI/ContentView.swift")
 fan_init_block = fan_src.split("public init()", 1)[1].split("public func", 1)[0] if "public init()" in fan_src else ""
 consumer_row_block = mbp_src.split("private func consumerRow(", 1)[1][:1500] if "private func consumerRow(" in mbp_src else ""
 icon_view_block = mbp_src.split("struct ProcessIconView: View", 1)[1][:1500] if "struct ProcessIconView: View" in mbp_src else ""
@@ -444,6 +450,7 @@ if (
     and "beginMonitoring(owner:" in fan_src
     and "private let lock = NSLock()" in fan_src
     and "Thread.sleep" not in pk_src
+    and "Thread.sleep" not in sv_src
     and "Thread.isMainThread" in pk_src
     and "identityCache" in pk_src
     and "collectSampleOffMain(" in sv_src
@@ -453,11 +460,24 @@ if (
     and "ProcessKnowledge.resolve(" not in consumer_row_block
     and "ProcessKnowledge.resolve(" not in icon_view_block
     and "CachedIconEntry" in mbp_src
+    and "LazyVStack(spacing: 6)" in mbp_src
+    and "MenuBarDiskDriveHealthSection" in mbp_src
+    and "probeTCPReachable(" in aia_src
+    and '"/usr/bin/nc"' not in aia_src
+    and "refreshInBackgroundIfNeeded(" in ov_src
+    and "timeout: TimeInterval = 5.0" in hd_src
+    and "runBounded(" in dns_src
+    and "func assessAll(" in sp_src
+    and "scanResultsRevision" in as_src
+    and "assessmentCache" in as_src
+    and "recomputeListCache(" in content_src
+    and '".cache", ".omlx"' in bs_src
+    and (ROOT / "Housekeeping/Resources/Rules/omlx.json").is_file()
     and (ROOT / "script/test_runtime_perf.py").is_file()
 ):
-    ok("Lean runtime guards (off-main-thread sampling, cached nil icons, on-demand FanController, paused repeatForever, no background drag-region thrash, test_runtime_perf.py) verified")
+    ok("Lean runtime guards (off-main-thread sampling, O(1) Findings selection cache, LazyVStack popover, parallel AI Workstation + POSIX TCP probes, async Dashboard Spotlight, bounded CLI timeouts, on-demand FanController, oMLX/.cache rules, no background drag-region thrash) verified")
 else:
-    fail("Missing failure-027 lean runtime performance guards in AppDelegate, Motion, FanController, ProcessKnowledge, SystemVitals, MenuBarPanel, or script/test_runtime_perf.py")
+    fail("Missing failure-027/0.38.38 lean runtime performance guards in AppDelegate, Motion, FanController, ProcessKnowledge, SystemVitals, MenuBarPanel, AIWorkstationAuditor, OverviewView, HousekeeperDiagnostics, DNSEngine, SafetyPolicy, AppState, ContentView, BoundedScanner, omlx.json, or script/test_runtime_perf.py")
 
 for c in CHECKS: print(c)
 for e in ERRORS: print(e, file=sys.stderr)

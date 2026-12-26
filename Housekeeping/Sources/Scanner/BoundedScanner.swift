@@ -534,7 +534,7 @@ final class Scanner {
         // `.Trash` is skipped because its contents are already staged for
         // deletion and emptying it is a separate, all-or-nothing decision.
         let structuralDotDirectories: Set<String> = [
-            ".Trash", ".config", ".npm", ".bun", ".git"
+            ".Trash", ".config", ".npm", ".bun", ".git", ".cache", ".omlx", ".ollama"
         ]
         if let dotEntries = try? fileManager.contentsOfDirectory(
             at: homeDirectory,

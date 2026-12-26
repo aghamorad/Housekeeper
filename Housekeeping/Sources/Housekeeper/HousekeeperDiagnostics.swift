@@ -546,20 +546,43 @@ enum HousekeeperDiagnostics {
         return nil
     }
 
-    nonisolated static func runCommand(_ executable: String, arguments: [String]) -> (status: Int32, output: String) {
+    nonisolated static func runCommand(
+        _ executable: String,
+        arguments: [String],
+        timeout: TimeInterval = 5.0
+    ) -> (status: Int32, output: String) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
+        let finished = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in finished.signal() }
         do {
             try process.run()
         } catch {
             return (1, error.localizedDescription)
         }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return (process.terminationStatus, String(data: data, encoding: .utf8) ?? "")
+        // Drain pipe asynchronously so large outputs never deadlock waitUntilExit/semaphore.
+        final class DataBox: @unchecked Sendable {
+            var data = Data()
+        }
+        let box = DataBox()
+        let readGroup = DispatchGroup()
+        readGroup.enter()
+        DispatchQueue.global(qos: .utility).async {
+            box.data = pipe.fileHandleForReading.readDataToEndOfFile()
+            readGroup.leave()
+        }
+        let waitResult = finished.wait(timeout: .now() + timeout)
+        if waitResult == .timedOut {
+            process.terminate()
+            _ = finished.wait(timeout: .now() + .milliseconds(250))
+            _ = readGroup.wait(timeout: .now() + .milliseconds(250))
+            return (124, String(data: box.data, encoding: .utf8) ?? "Timed out")
+        }
+        _ = readGroup.wait(timeout: .now() + .milliseconds(500))
+        return (process.terminationStatus, String(data: box.data, encoding: .utf8) ?? "")
     }
 }
