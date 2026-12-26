@@ -197,6 +197,11 @@
 		F1000231 /* DriveHealthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000231 /* DriveHealthView.swift */; };
 		F1000243 /* AIWorkstationAuditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000243 /* AIWorkstationAuditor.swift */; };
 		F1000244 /* AIWorkstationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000244 /* AIWorkstationView.swift */; };
+		F1000245 /* ShoeboxModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000245 /* ShoeboxModels.swift */; };
+		F1000246 /* ShoeboxSymlinkGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000246 /* ShoeboxSymlinkGuard.swift */; };
+		F1000247 /* ShoeboxEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000247 /* ShoeboxEngine.swift */; };
+		F1000248 /* ShoeboxStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000248 /* ShoeboxStore.swift */; };
+		F1000249 /* ShoeboxCheckerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000249 /* ShoeboxCheckerView.swift */; };
 		F1000232 /* BlockedAppWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000232 /* BlockedAppWatcher.swift */; };
 		5A0484089098704909A1F951 /* DockRecentsPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CB84A95FC1375FA27506A72; };
 		D8386BAEA940E39D20AC1A50 /* MemoryBreakdown.swift in Sources */ = {isa = PBXBuildFile; fileRef = 448A18C67DFD174B2D7A1B19; };
@@ -398,6 +403,11 @@
 		F2000231 /* DriveHealthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UI/DriveHealthView.swift; sourceTree = "<group>"; };
 		F2000243 /* AIWorkstationAuditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AIWorkstation/AIWorkstationAuditor.swift; sourceTree = "<group>"; };
 		F2000244 /* AIWorkstationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UI/AIWorkstationView.swift; sourceTree = "<group>"; };
+		F2000245 /* ShoeboxModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Shoebox/ShoeboxModels.swift; sourceTree = "<group>"; };
+		F2000246 /* ShoeboxSymlinkGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Shoebox/ShoeboxSymlinkGuard.swift; sourceTree = "<group>"; };
+		F2000247 /* ShoeboxEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Shoebox/ShoeboxEngine.swift; sourceTree = "<group>"; };
+		F2000248 /* ShoeboxStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Shoebox/ShoeboxStore.swift; sourceTree = "<group>"; };
+		F2000249 /* ShoeboxCheckerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UI/ShoeboxCheckerView.swift; sourceTree = "<group>"; };
 		F2000232 /* BlockedAppWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AppRepair/BlockedAppWatcher.swift; sourceTree = "<group>"; };
 		7CB84A95FC1375FA27506A72 /* DockRecentsPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Core/DockRecentsPolicy.swift; sourceTree = "<group>"; };
 		448A18C67DFD174B2D7A1B19 /* MemoryBreakdown.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Core/MemoryBreakdown.swift; sourceTree = "<group>"; };
@@ -462,6 +472,11 @@
 				F2000231,
 				F2000243,
 				F2000244,
+				F2000245,
+				F2000246,
+				F2000247,
+				F2000248,
+				F2000249,
 				F2000232,
 				F2000016,
 				F20000B1,
@@ -704,6 +719,11 @@
 				F1000231,
 				F1000243,
 				F1000244,
+				F1000245,
+				F1000246,
+				F1000247,
+				F1000248,
+				F1000249,
 				F1000232,
 				F1000016,
 				F10000B1,

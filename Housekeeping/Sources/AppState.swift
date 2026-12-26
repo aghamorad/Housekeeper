@@ -62,7 +62,7 @@ final class AppState: ObservableObject {
         case cleanupConfirmation, guidedCleanup, cleanupPreview, quarantine
         case protectionList, diskBrowser, reconcile, updateList, setupCheck
         case housekeeper, routes, phone, mediaDock, bookbind, selfUpdate
-        case clean, localModels, aiWorkstation, fanControl, uninstaller, appRepair, batteryHealth, driveHealth, vpnTunnels, dnsSwitcher, speedTest, cloudflareVPN, backgroundActivity, bookkeeping
+        case clean, shoeboxChecker, localModels, aiWorkstation, fanControl, uninstaller, appRepair, batteryHealth, driveHealth, vpnTunnels, dnsSwitcher, speedTest, cloudflareVPN, backgroundActivity, bookkeeping
 
         var id: String { rawValue }
 
@@ -70,7 +70,7 @@ final class AppState: ObservableObject {
             switch self {
             case .clean, .diskBrowser, .reconcile, .updateList, .setupCheck, .routes,
                  .phone, .mediaDock, .bookbind, .quarantine, .protectionList,
-                 .localModels, .aiWorkstation, .fanControl, .uninstaller, .appRepair, .batteryHealth, .driveHealth, .vpnTunnels, .dnsSwitcher, .speedTest, .cloudflareVPN, .backgroundActivity, .bookkeeping: return true
+                 .localModels, .aiWorkstation, .shoeboxChecker, .fanControl, .uninstaller, .appRepair, .batteryHealth, .driveHealth, .vpnTunnels, .dnsSwitcher, .speedTest, .cloudflareVPN, .backgroundActivity, .bookkeeping: return true
             default: return false
             }
         }
@@ -232,6 +232,10 @@ final class AppState: ObservableObject {
     var showAIWorkstation: Bool {
         get { screen == .aiWorkstation }
         set { show(.aiWorkstation, newValue) }
+    }
+    var showShoeboxChecker: Bool {
+        get { screen == .shoeboxChecker }
+        set { show(.shoeboxChecker, newValue) }
     }
     var showFanControl: Bool {
         get { screen == .fanControl }
@@ -534,6 +538,12 @@ final class AppState: ObservableObject {
         // Read once here so the history panel has something to show before this
         // launch's first check.
         environmentHistoryEntries = environmentHistory.entries
+
+        // Optional generic launch screen override (e.g. automated visual inspection).
+        if let initial = ProcessInfo.processInfo.environment["HOUSEKEEPER_INITIAL_SCREEN"],
+           let target = Screen(rawValue: initial) {
+            show(target, true)
+        }
     }
 
     // MARK: - Leaving things alone

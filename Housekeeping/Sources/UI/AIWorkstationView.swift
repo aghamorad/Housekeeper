@@ -79,7 +79,13 @@ struct AIWorkstationView: View {
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .background { HousekeepingBackdrop(style: style) }
-        .onAppear { store.refreshIfEmpty() }
+        .onAppear {
+            if let envTab = ProcessInfo.processInfo.environment["HOUSEKEEPER_AI_TAB"],
+               let matched = Tab.allCases.first(where: { $0.rawValue.caseInsensitiveCompare(envTab) == .orderedSame }) {
+                activeTab = matched
+            }
+            store.refreshIfEmpty()
+        }
         .sheet(item: $previewProposal) { proposal in
             fixPreviewSheet(proposal)
                 .environment(\.uiStyle, style)

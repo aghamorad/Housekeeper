@@ -77,6 +77,7 @@ SOURCES=(
   "$ROOT_DIR"/Housekeeping/Sources/MenuBar/*.swift
   "$ROOT_DIR"/Housekeeping/Sources/Housekeeper/*.swift
   "$ROOT_DIR"/Housekeeping/Sources/AIWorkstation/*.swift
+  "$ROOT_DIR"/Housekeeping/Sources/Shoebox/*.swift
   "$ROOT_DIR"/Housekeeping/Sources/Routes/*.swift
   "$ROOT_DIR"/Housekeeping/Sources/Network/*.swift
   "$ROOT_DIR"/Housekeeping/Sources/Phone/*.swift

@@ -54,6 +54,7 @@ struct ContentView: View {
             case .bookbind: BookbindView(engine: appState.bookbind)
             case .localModels: ModelsView(model: appState.localModels)
             case .aiWorkstation: AIWorkstationView()
+            case .shoeboxChecker: ShoeboxCheckerView()
             case .selfUpdate: SelfUpdateView()
             case .clean: CleanerView(model: appState.cleaner)
             case .fanControl: FanControlView()
@@ -301,6 +302,7 @@ struct ContentView: View {
         case .protectionList: return "Protected Items"
         case .localModels: return "AI Advisor & Models"
         case .aiWorkstation: return "AI Workstation"
+        case .shoeboxChecker: return "Shoebox Checker"
         case .fanControl: return "Cooling & Fans"
         case .uninstaller: return "Uninstall Apps"
         case .appRepair: return "Open a Downloaded App"
@@ -331,6 +333,7 @@ struct ContentView: View {
         case .protectionList: return "Folders & apps kept untouched"
         case .localModels: return "Best LLMs, image tools, agents, and RAM for this Mac"
         case .aiWorkstation: return "Agent MCP wiring, background helpers, macOS permissions, leftovers & skill sync"
+        case .shoeboxChecker: return "Old packaged builds, caches, and drafts with dry-run preview & recovery journals"
         case .fanControl: return "Live thermal sensors and cooling"
         case .uninstaller: return "Remove apps along with leftover files"
         case .appRepair: return "Clear a download flag, nothing else"
@@ -353,6 +356,9 @@ struct ContentView: View {
             },
             QuickJumpDestination(id: "clean", title: "Clean Up", subtitle: "Safe junk, caches, installers, Trash", icon: "sparkles", keywords: "junk cache logs purge") {
                 appState.showClean = true
+            },
+            QuickJumpDestination(id: "shoebox", title: "Shoebox Checker", subtitle: "Old releases, temp builds, caches & archive drafts", icon: "shippingbox", keywords: "shoebox glut releases builds caches archive drafts") {
+                appState.showShoeboxChecker = true
             },
             QuickJumpDestination(id: "scan", title: "Scan My Mac", subtitle: "Full system cleanup scan", icon: "magnifyingglass", keywords: "scan mac inspect") {
                 appState.startScan()
@@ -1266,6 +1272,9 @@ private struct JobBar: View {
                         if let job = allJobs.first(where: { $0.id == "clean" }) {
                             sidebarJob(job, customTitle: "Clean Up", customIcon: "sparkles")
                         }
+                        if let job = allJobs.first(where: { $0.id == "shoebox-checker" }) {
+                            sidebarJob(job, customTitle: "Shoebox Checker", customIcon: "shippingbox")
+                        }
                         if let job = allJobs.first(where: { $0.id == "uninstaller" }) {
                             sidebarJob(job, customTitle: "Uninstall Apps", customIcon: "xmark.app")
                         }
@@ -1487,6 +1496,7 @@ private struct JobBar: View {
         case .phone: return "spoof-location"
         case .localModels: return "local-models"
         case .aiWorkstation: return "ai-workstation"
+        case .shoeboxChecker: return "shoebox-checker"
         case .appRepair: return "repair-damaged-app"
         case .batteryHealth: return "battery-health"
         case .driveHealth: return "drive-health"
@@ -1566,6 +1576,15 @@ private struct JobBar: View {
                 zone: .reading,
                 help: "Check AI agent MCP wiring, running background helpers, macOS permission splits, disposable cache leftovers, and universal skill symlink parity — with preview-before-fix and Trash-only cleanup.",
                 action: { appState.showAIWorkstation = true }
+            ),
+
+            Job(
+                id: "shoebox-checker",
+                title: "Shoebox Checker",
+                systemImage: "shippingbox",
+                zone: .reading,
+                help: "Inspect project folders read-only for older releases, temporary builds, rebuildable caches, and superseded drafts. Dry-run preview first, same-volume Trash only, with a Markdown recovery journal.",
+                action: { appState.showShoeboxChecker = true }
             ),
 
             Job(
