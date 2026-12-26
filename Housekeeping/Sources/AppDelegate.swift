@@ -168,7 +168,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
         window.titleVisibility = .hidden
-        window.isMovableByWindowBackground = true
+        // Keep dragging anchored to the unified titlebar strip rather than the full
+        // SwiftUI content tree: enabling `isMovableByWindowBackground` forces AppKit's
+        // `_resetDragMargins` to rebuild RenderBox opaque-descendant regions across
+        // the entire window on every display cycle (~50% CPU when animating).
+        window.isMovableByWindowBackground = false
         window.isOpaque = inFullScreen
         window.backgroundColor = inFullScreen
             ? NSColor(srgbRed: 38/255, green: 10/255, blue: 12/255, alpha: 1)

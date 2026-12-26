@@ -344,6 +344,22 @@ struct SafetyTests {
         try expect(safariWK?.ownerApp == "Safari" && safariWK?.displayName == "Safari · Web Pages",
                    "Safari Web Content must resolve cleanly to Safari · Web Pages.")
 
+        // Failure 027: ProcessKnowledge must cache resolve() results and never block the main thread on WebKit lookups.
+        ProcessKnowledge.clearWebKitCache()
+        ProcessKnowledge.clearIdentityCache()
+        let currentPID = getpid()
+        let firstResolved = ProcessKnowledge.resolve(pid: currentPID, name: "HousekeepingSafetyTests")
+        let secondResolved = ProcessKnowledge.resolve(pid: currentPID, name: "HousekeepingSafetyTests")
+        try expect(firstResolved == secondResolved && firstResolved.pid == currentPID,
+                   "ProcessKnowledge.resolve must return stable cached identities for repeated lookups.")
+        let mainThreadElapsed: TimeInterval = await MainActor.run {
+            let start = Date()
+            _ = ProcessKnowledge.webKitOwner(for: currentPID, processName: "com.apple.WebKit.WebContent")
+            return Date().timeIntervalSince(start)
+        }
+        try expect(mainThreadElapsed < 0.05,
+                   "ProcessKnowledge.webKitOwner must return immediately on main thread without blocking on lsappinfo (took \(mainThreadElapsed)s).")
+
         // Live AI worker states (Fix 3)
         try expect(AIWorkerStateClassifier.classify(kind: .voiceStudioSidecar, memoryBytes: 4_500_000_000, cpuShare: 0.82) == .active,
                    "High-CPU speech worker must report Active.")

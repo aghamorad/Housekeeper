@@ -427,6 +427,38 @@ if (
 else:
     fail("Missing failure-026 / active GPU bloat alerting guards in SystemVitals, ProcessKnowledge, AIWorkstationAuditor, or MenuBarPanel")
 
+# Lean runtime performance, off-main-thread sampling, on-demand FanController & drag-region CPU guards (failure 027)
+motion_src = read("Housekeeping/Sources/UI/Motion.swift")
+fan_src = read("Housekeeping/Sources/Hardware/FanController.swift")
+settings_src = read("Housekeeping/Sources/UI/SettingsView.swift")
+fan_init_block = fan_src.split("public init()", 1)[1].split("public func", 1)[0] if "public init()" in fan_src else ""
+consumer_row_block = mbp_src.split("private func consumerRow(", 1)[1][:1500] if "private func consumerRow(" in mbp_src else ""
+icon_view_block = mbp_src.split("struct ProcessIconView: View", 1)[1][:1500] if "struct ProcessIconView: View" in mbp_src else ""
+if (
+    "window.isMovableByWindowBackground = true" not in app_del
+    and "window.isMovableByWindowBackground = true" not in settings_src
+    and "object: NSApp" in motion_src
+    and "disablesAnimations = true" in motion_src
+    and "startMonitoring()" not in fan_init_block
+    and "refreshInFlight" in fan_src
+    and "beginMonitoring(owner:" in fan_src
+    and "private let lock = NSLock()" in fan_src
+    and "Thread.sleep" not in pk_src
+    and "Thread.isMainThread" in pk_src
+    and "identityCache" in pk_src
+    and "collectSampleOffMain(" in sv_src
+    and "isSamplingInFlight" in sv_src
+    and "isBackgroundBloatInFlight" in sv_src
+    and 'FanController.shared.endMonitoring(owner: "menuBarPanel")' in sv_src
+    and "ProcessKnowledge.resolve(" not in consumer_row_block
+    and "ProcessKnowledge.resolve(" not in icon_view_block
+    and "CachedIconEntry" in mbp_src
+    and (ROOT / "script/test_runtime_perf.py").is_file()
+):
+    ok("Lean runtime guards (off-main-thread sampling, cached nil icons, on-demand FanController, paused repeatForever, no background drag-region thrash, test_runtime_perf.py) verified")
+else:
+    fail("Missing failure-027 lean runtime performance guards in AppDelegate, Motion, FanController, ProcessKnowledge, SystemVitals, MenuBarPanel, or script/test_runtime_perf.py")
+
 for c in CHECKS: print(c)
 for e in ERRORS: print(e, file=sys.stderr)
 print(f"\nHarness Check Summary: {len(CHECKS)} passed, {len(ERRORS)} failed")

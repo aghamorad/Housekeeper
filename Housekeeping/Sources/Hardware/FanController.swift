@@ -392,8 +392,15 @@ final class ThermalReader {
     private var hidCopyEvent: IOHIDServiceClientCopyEventFunc?
     private var hidGetFloatValue: IOHIDEventGetFloatValueFunc?
 
+    private enum CachedSensorKind {
+        case cpu
+        case gpu
+        case battery
+    }
+
+    private let lock = NSLock()
     private var hidClient: AnyObject?
-    private var hidServices: [AnyObject] = []
+    private var cachedSensors: [(service: AnyObject, kind: CachedSensorKind)] = []
     private var hasResolvedHID = false
 
     init() {
@@ -423,11 +430,14 @@ final class ThermalReader {
     }
 
     func readTemps() -> (cpu: Double?, gpu: Double?, battery: Double?, average: Double?) {
+        lock.lock()
+        defer { lock.unlock() }
+
         var cpuTemps: [Double] = []
         var gpuTemps: [Double] = []
         var batteryTemp: Double?
 
-        // 1. Try IOHID on Apple Silicon
+        // 1. Try IOHID on Apple Silicon (discover & classify sensors once; reuse cached kinds).
         if let clientCreate = hidClientCreate, let setMatching = hidSetMatching,
            let copyServices = hidCopyServices, let copyEvent = hidCopyEvent,
            let getFloat = hidGetFloatValue, let copyProp = hidCopyProperty {
@@ -440,22 +450,35 @@ final class ThermalReader {
                 }
             }
             if let client = hidClient {
-                if hidServices.isEmpty {
+                if !hasResolvedHID {
+                    hasResolvedHID = true
                     if let servicesUnmanaged = copyServices(client) {
-                        hidServices = servicesUnmanaged.takeRetainedValue() as [AnyObject]
+                        let services = servicesUnmanaged.takeRetainedValue() as [AnyObject]
+                        cachedSensors = services.map { service in
+                            let name = (copyProp(service, "Product" as CFString)?.takeRetainedValue() as? String)?.lowercased() ?? ""
+                            let kind: CachedSensorKind
+                            if name.contains("battery") {
+                                kind = .battery
+                            } else if name.contains("gpu") {
+                                kind = .gpu
+                            } else {
+                                kind = .cpu
+                            }
+                            return (service: service, kind: kind)
+                        }
                     }
                 }
-                for s in hidServices {
-                    let name = (copyProp(s, "Product" as CFString)?.takeRetainedValue() as? String)?.lowercased() ?? ""
-                    if let evUnmanaged = copyEvent(s, 15, 0, 0) {
+                for entry in cachedSensors {
+                    if let evUnmanaged = copyEvent(entry.service, 15, 0, 0) {
                         let ev = evUnmanaged.takeRetainedValue()
                         let val = getFloat(ev, 15 << 16)
                         if val > 15 && val < 115 {
-                            if name.contains("battery") {
+                            switch entry.kind {
+                            case .battery:
                                 batteryTemp = val
-                            } else if name.contains("gpu") {
+                            case .gpu:
                                 gpuTemps.append(val)
-                            } else {
+                            case .cpu:
                                 cpuTemps.append(val)
                             }
                         }
@@ -531,13 +554,18 @@ public final class FanController: ObservableObject {
     @Published public var customTargetRPM: Double = 2500
 
     private var monitorTimer: Timer?
+    private var activeMonitors: Set<String> = []
+    private var refreshInFlight = false
     private let smc = SMCClient.shared
     private let thermal = ThermalReader.shared
 
+    public var isMonitoring: Bool {
+        monitorTimer != nil
+    }
+
     public init() {
-        refresh()
-        startMonitoring()
-        // Ensure safety: restore Auto when application terminates
+        // Stay strictly idle (`0.0%` CPU, zero timers) until a visible surface
+        // explicitly calls `beginMonitoring(owner:)` or `refresh()`.
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification,
             object: nil,
@@ -549,22 +577,41 @@ public final class FanController: ObservableObject {
         }
     }
 
-    public func startMonitoring() {
-        guard monitorTimer == nil else { return }
-        monitorTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.refresh()
+    public func beginMonitoring(owner: String) {
+        activeMonitors.insert(owner)
+        if monitorTimer == nil {
+            refresh()
+            let timer = Timer(timeInterval: 2.5, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.refresh()
+                }
             }
+            timer.tolerance = 0.4
+            RunLoop.main.add(timer, forMode: .common)
+            monitorTimer = timer
         }
     }
 
+    public func endMonitoring(owner: String) {
+        activeMonitors.remove(owner)
+        if activeMonitors.isEmpty {
+            monitorTimer?.invalidate()
+            monitorTimer = nil
+        }
+    }
+
+    public func startMonitoring() {
+        beginMonitoring(owner: "default")
+    }
+
     public func stopMonitoring() {
-        monitorTimer?.invalidate()
-        monitorTimer = nil
+        endMonitoring(owner: "default")
     }
 
     public func refresh() {
-        Task.detached(priority: .userInitiated) { [smc, thermal] in
+        guard !refreshInFlight else { return }
+        refreshInFlight = true
+        Task.detached(priority: .utility) { [smc, thermal] in
             let temps = thermal.readTemps()
             var detectedFans: [FanInfo] = []
             let fanCountVal = smc.getValue("FNum")
@@ -593,12 +640,14 @@ public final class FanController: ObservableObject {
 
             await MainActor.run { [weak self] in
                 guard let self else { return }
-                self.cpuTemperature = temps.cpu
-                self.gpuTemperature = temps.gpu
-                self.batteryTemperature = temps.battery
-                self.averageTemperature = temps.average
-                self.fans = finalFans
-                self.hasFans = (count > 0)
+                self.refreshInFlight = false
+                if self.cpuTemperature != temps.cpu { self.cpuTemperature = temps.cpu }
+                if self.gpuTemperature != temps.gpu { self.gpuTemperature = temps.gpu }
+                if self.batteryTemperature != temps.battery { self.batteryTemperature = temps.battery }
+                if self.averageTemperature != temps.average { self.averageTemperature = temps.average }
+                if self.fans != finalFans { self.fans = finalFans }
+                let nextHasFans = (count > 0)
+                if self.hasFans != nextHasFans { self.hasFans = nextHasFans }
                 if let firstFan = finalFans.first, firstFan.isManual {
                     if self.activePreset == .systemAuto {
                         self.activePreset = .custom

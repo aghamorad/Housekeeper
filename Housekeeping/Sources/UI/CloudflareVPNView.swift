@@ -111,8 +111,8 @@ struct CloudflareVPNView: View {
             Circle()
                 .fill(tint)
                 .frame(width: 7, height: 7)
-                .scaleEffect(isBusy && !reduceMotion ? 1.25 : 1.0)
-                .animation(isBusy ? HousekeepingMotion.breathe : .default, value: isBusy)
+                .scaleEffect(isBusy && !reduceMotion && MotionBudget.shared.isTicking ? 1.25 : 1.0)
+                .animation(isBusy && MotionBudget.shared.isTicking ? HousekeepingMotion.breathe : nil, value: isBusy)
             Text(label)
                 .zoomSystemFont(size: 11, weight: .semibold, design: .monospaced)
                 .foregroundStyle(isBusy ? tint : style.text)
@@ -767,14 +767,18 @@ struct CloudflareVPNView: View {
         }
         .frame(width: 24, height: 24)
         .onAppear {
-            guard !reduceMotion else { return }
+            guard !reduceMotion, MotionBudget.shared.isTicking else { return }
             radarAngle = 0
             withAnimation(HousekeepingMotion.orbit) {
                 radarAngle = 360
             }
         }
         .onDisappear {
-            radarAngle = 0
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                radarAngle = 0
+            }
         }
     }
 

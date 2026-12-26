@@ -1387,17 +1387,26 @@ struct MenuBarPanel: View {
     }
 
     private func consumerRow(_ process: ProcessLoad, value: String, isCPU: Bool) -> some View {
-        let knowledge = ProcessKnowledge.resolve(pid: process.id, name: process.name)
+        let displayName = process.resolvedDisplayName ?? process.name
+        let category = process.resolvedCategory ?? "Background Process"
+        let subtitle = process.memberCount > 1 ? "\(category) · \(process.memberCount) processes" : category
 
         return HStack(spacing: 10) {
-            ProcessIconView(pid: process.id, name: process.name, isCPU: isCPU, size: 24)
+            ProcessIconView(
+                pid: process.id,
+                name: process.name,
+                ownerApp: process.resolvedParentApp,
+                fallbackSymbol: process.resolvedIconName,
+                isCPU: isCPU,
+                size: 24
+            )
 
             Button {
                 show(process)
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 5) {
-                        Text(knowledge.displayName)
+                        Text(displayName)
                             .zoomSystemFont(size: 12.5, weight: .semibold)
                             .foregroundStyle(HousekeepingInk.text)
                             .lineLimit(1)
@@ -1410,7 +1419,7 @@ struct MenuBarPanel: View {
                     }
 
                     HStack(spacing: 5) {
-                        Text(process.memberCount > 1 ? "\(knowledge.category) · \(process.memberCount) processes" : knowledge.category)
+                        Text(subtitle)
                             .zoomSystemFont(size: 10)
                             .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.85))
                             .lineLimit(1)
@@ -1423,7 +1432,7 @@ struct MenuBarPanel: View {
             }
             .buttonStyle(.plain)
             .focusable(false)
-            .help(process.workerState?.plainExplanation(memoryBytes: process.memory) ?? "View details for \(knowledge.displayName)")
+            .help(process.workerState?.plainExplanation(memoryBytes: process.memory) ?? "View details for \(displayName)")
 
             Spacer(minLength: 4)
 
@@ -1443,7 +1452,7 @@ struct MenuBarPanel: View {
             }
             .buttonStyle(.plain)
             .focusable(false)
-            .help("Quit \(knowledge.displayName)")
+            .help("Quit \(displayName)")
 
             Button {
                 show(process)
@@ -1467,6 +1476,7 @@ struct MenuBarPanel: View {
         )
         .contextMenu {
             Button {
+                let knowledge = ProcessKnowledge.resolve(pid: process.id, name: process.name)
                 onClose()
                 onExplain(.process(process, totalMemory: snapshot.memoryTotal, knowledge: knowledge))
             } label: {
@@ -1486,7 +1496,7 @@ struct MenuBarPanel: View {
                 Button {
                     performStop(.quit, process)
                 } label: {
-                    Label("Quit \(knowledge.displayName)", systemImage: "xmark.circle")
+                    Label("Quit \(displayName)", systemImage: "xmark.circle")
                 }
                 Button {
                     performStop(.force, process)
@@ -1995,23 +2005,30 @@ struct MenuBarPanel: View {
     }
 
     private func detailHand(_ process: ProcessLoad, value: String) -> some View {
-        let knowledge = ProcessKnowledge.resolve(pid: process.id, name: process.name)
+        let displayName = process.resolvedDisplayName ?? process.name
+        let category = process.resolvedCategory ?? "Background Process"
 
         return HStack(spacing: 10) {
-            ProcessIconView(pid: process.id, name: process.name, size: 22)
+            ProcessIconView(
+                pid: process.id,
+                name: process.name,
+                ownerApp: process.resolvedParentApp,
+                fallbackSymbol: process.resolvedIconName,
+                size: 22
+            )
 
             Button {
                 show(process)
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(knowledge.displayName)
+                    Text(displayName)
                         .zoomSystemFont(size: 12, weight: .semibold)
                         .foregroundStyle(HousekeepingInk.text)
                         .lineLimit(1)
                         .truncationMode(.tail)
 
                     HStack(spacing: 5) {
-                        Text(process.memberCount > 1 ? "\(knowledge.category) · \(process.memberCount) processes" : knowledge.category)
+                        Text(process.memberCount > 1 ? "\(category) · \(process.memberCount) processes" : category)
                             .zoomSystemFont(size: 9.5)
                             .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.85))
                             .lineLimit(1)
@@ -2042,7 +2059,7 @@ struct MenuBarPanel: View {
             }
             .buttonStyle(.plain)
             .focusable(false)
-            .help("Quit \(knowledge.displayName)")
+            .help("Quit \(displayName)")
 
             Button {
                 show(process)
@@ -2063,6 +2080,7 @@ struct MenuBarPanel: View {
         )
         .contextMenu {
             Button {
+                let knowledge = ProcessKnowledge.resolve(pid: process.id, name: process.name)
                 onClose()
                 onExplain(.process(process, totalMemory: snapshot.memoryTotal, knowledge: knowledge))
             } label: {
@@ -2082,7 +2100,7 @@ struct MenuBarPanel: View {
                 Button {
                     performStop(.quit, process)
                 } label: {
-                    Label("Quit \(knowledge.displayName)", systemImage: "xmark.circle")
+                    Label("Quit \(displayName)", systemImage: "xmark.circle")
                 }
                 Button {
                     performStop(.force, process)
@@ -2122,7 +2140,13 @@ struct MenuBarPanel: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
-                    ProcessIconView(pid: process.id, name: process.name, size: 22)
+                    ProcessIconView(
+                        pid: process.id,
+                        name: process.name,
+                        ownerApp: knowledge.parentApp ?? process.resolvedParentApp,
+                        fallbackSymbol: knowledge.icon,
+                        size: 22
+                    )
                     Text(knowledge.displayName)
                         .zoomSystemFont(size: 15, weight: .semibold)
                         .foregroundStyle(HousekeepingInk.text)
@@ -2903,39 +2927,49 @@ struct MeterBar: View {
 // MARK: - Process Icon Resolution
 
 public final class ProcessIconProvider {
-    public static let shared = ProcessIconProvider()
-    private let cache = NSCache<NSString, NSImage>()
-
-    private init() {
-        cache.countLimit = 300
+    private final class CachedIconEntry {
+        let image: NSImage?
+        init(_ image: NSImage?) { self.image = image }
     }
 
-    public func icon(for pid: pid_t, name: String) -> NSImage? {
-        let key = "\(pid):\(name)" as NSString
+    public static let shared = ProcessIconProvider()
+    private let cache = NSCache<NSString, CachedIconEntry>()
+
+    private init() {
+        cache.countLimit = 400
+    }
+
+    public func icon(for pid: pid_t, name: String, ownerApp: String? = nil) -> NSImage? {
+        let ownerKey = ownerApp ?? ""
+        let key = "\(pid):\(name):\(ownerKey)" as NSString
         if let cached = cache.object(forKey: key) {
-            return cached
+            return cached.image
         }
 
-        // 0. Resolve owning app via ProcessKnowledge first (so Gemini Web Content gets
-        // Gemini's icon, Google Drive Web Content gets Google Drive's icon, VoiceStudio
-        // sidecars get VoiceStudio's icon, and Safari Web Content gets Safari's icon).
-        let knowledge = ProcessKnowledge.resolve(pid: pid, name: name)
-        if let owner = knowledge.parentApp, !owner.isEmpty {
+        let resolved = resolveIconUncached(for: pid, name: name, ownerApp: ownerApp)
+        // Cache both hits and nil misses so iconless background daemons never re-scan
+        // runningApplications, /Applications, and LaunchServices on every SwiftUI tick.
+        cache.setObject(CachedIconEntry(resolved), forKey: key)
+        return resolved
+    }
+
+    private func resolveIconUncached(for pid: pid_t, name: String, ownerApp: String?) -> NSImage? {
+        // 0. Use pre-resolved owning app when available (or cached ProcessKnowledge on fallback).
+        let effectiveOwner: String? = {
+            if let ownerApp, !ownerApp.isEmpty { return ownerApp }
+            return ProcessKnowledge.resolve(pid: pid, name: name).parentApp
+        }()
+        if let owner = effectiveOwner, !owner.isEmpty {
             if let icon = appIcon(named: owner) {
-                cache.setObject(icon, forKey: key)
                 return icon
             }
         }
         if name == "Finder" {
-            let icon = NSWorkspace.shared.icon(forFile: "/System/Library/CoreServices/Finder.app")
-            cache.setObject(icon, forKey: key)
-            return icon
+            return NSWorkspace.shared.icon(forFile: "/System/Library/CoreServices/Finder.app")
         }
         if name.hasPrefix("Safari") {
             if let safariURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari") {
-                let icon = NSWorkspace.shared.icon(forFile: safariURL.path)
-                cache.setObject(icon, forKey: key)
-                return icon
+                return NSWorkspace.shared.icon(forFile: safariURL.path)
             }
         }
         // Do not return Safari's icon for unattributed WebKit helpers when Safari isn't the owner.
@@ -2945,7 +2979,6 @@ public final class ProcessIconProvider {
 
         // 1. NSRunningApplication lookup by PID
         if pid > 0, let runningApp = NSRunningApplication(processIdentifier: pid), let icon = runningApp.icon {
-            cache.setObject(icon, forKey: key)
             return icon
         }
 
@@ -2954,9 +2987,7 @@ public final class ProcessIconProvider {
         if !execPath.isEmpty {
             if let appRange = execPath.range(of: ".app") {
                 let bundlePath = String(execPath[..<appRange.upperBound])
-                let icon = NSWorkspace.shared.icon(forFile: bundlePath)
-                cache.setObject(icon, forKey: key)
-                return icon
+                return NSWorkspace.shared.icon(forFile: bundlePath)
             }
         }
 
@@ -2968,7 +2999,6 @@ public final class ProcessIconProvider {
                    name.localizedCaseInsensitiveContains(loc) ||
                    loc.localizedCaseInsensitiveContains(name)
         }), let icon = app.icon {
-            cache.setObject(icon, forKey: key)
             return icon
         }
 
@@ -2982,7 +3012,6 @@ public final class ProcessIconProvider {
             guard let loc = $0.localizedName else { return false }
             return loc.localizedCaseInsensitiveCompare(cleanName) == .orderedSame
         }), let icon = app.icon {
-            cache.setObject(icon, forKey: key)
             return icon
         }
 
@@ -2990,17 +3019,13 @@ public final class ProcessIconProvider {
         for baseDir in ["/Applications", "/System/Applications", "/System/Applications/Utilities", "/Applications/Utilities", "/System/Library/CoreServices"] {
             let candidate = "\(baseDir)/\(cleanName).app"
             if FileManager.default.fileExists(atPath: candidate) {
-                let icon = NSWorkspace.shared.icon(forFile: candidate)
-                cache.setObject(icon, forKey: key)
-                return icon
+                return NSWorkspace.shared.icon(forFile: candidate)
             }
         }
 
         // 6. Check if NSWorkspace knows an app URL for this name or bundle identifier
         if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: cleanName) {
-            let icon = NSWorkspace.shared.icon(forFile: appURL.path)
-            cache.setObject(icon, forKey: key)
-            return icon
+            return NSWorkspace.shared.icon(forFile: appURL.path)
         }
 
         return nil
@@ -3027,22 +3052,24 @@ public final class ProcessIconProvider {
 struct ProcessIconView: View {
     let pid: pid_t
     let name: String
+    var ownerApp: String? = nil
+    var fallbackSymbol: String? = nil
     var isCPU: Bool = false
     var size: CGFloat = 18
 
     var body: some View {
-        if let image = ProcessIconProvider.shared.icon(for: pid, name: name) {
+        if let image = ProcessIconProvider.shared.icon(for: pid, name: name, ownerApp: ownerApp) {
             Image(nsImage: image)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .frame(width: size, height: size)
                 .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
         } else {
-            let knowledge = ProcessKnowledge.resolve(pid: pid, name: name)
+            let symbol = (fallbackSymbol?.isEmpty == false ? fallbackSymbol! : (isCPU ? "cpu" : "memorychip"))
             ZStack {
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
                     .fill(HousekeepingInk.surfaceRaised)
-                Image(systemName: knowledge.icon.isEmpty ? (isCPU ? "cpu" : "memorychip") : knowledge.icon)
+                Image(systemName: symbol)
                     .zoomSystemFont(size: size * 0.58, weight: .semibold)
                     .foregroundStyle(HousekeepingInk.secondaryText.opacity(0.85))
             }

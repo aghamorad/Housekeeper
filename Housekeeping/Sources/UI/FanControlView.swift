@@ -25,11 +25,10 @@ struct FanControlView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background { HousekeepingBackdrop(style: style) }
         .onAppear {
-            controller.refresh()
-            controller.startMonitoring()
+            controller.beginMonitoring(owner: "fanControlView")
         }
         .onDisappear {
-            controller.stopMonitoring()
+            controller.endMonitoring(owner: "fanControlView")
         }
     }
 

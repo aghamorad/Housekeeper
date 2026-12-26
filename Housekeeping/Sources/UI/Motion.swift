@@ -198,16 +198,25 @@ private final class OnScreenProbe: NSView {
 
         // AppKit does not have an ordering notification to hang this on: a window
         // being hidden, shown, minimized or covered all arrive as an occlusion
-        // change or as the app activating. `NSWindow` has only these two names for
-        // it, so these two are what is watched.
+        // change or as the app activating. Window notifications post with `window`
+        // as their object; application activation notifications post with `NSApp`
+        // (binding them to `window` would drop them silently).
         for name in [
             NSWindow.didChangeOcclusionStateNotification,
-            NSWindow.willCloseNotification,
+            NSWindow.willCloseNotification
+        ] {
+            observers.append(
+                NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) {
+                    [weak self] _ in self?.send(self?.isOnScreen ?? false)
+                }
+            )
+        }
+        for name in [
             NSApplication.didBecomeActiveNotification,
             NSApplication.didResignActiveNotification
         ] {
             observers.append(
-                NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) {
+                NotificationCenter.default.addObserver(forName: name, object: NSApp, queue: .main) {
                     [weak self] _ in self?.send(self?.isOnScreen ?? false)
                 }
             )
@@ -338,25 +347,40 @@ private struct BreathingHaloModifier: ViewModifier {
     let radius: CGFloat
     let active: Bool
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var budget = MotionBudget.shared
+    @State private var onScreen = false
     @State private var wide = false
+
+    private var shouldAnimate: Bool {
+        active && !reduceMotion && budget.isTicking && onScreen
+    }
 
     func body(content: Content) -> some View {
         content
             .shadow(color: active ? color.opacity(wide ? 0.42 : 0.20) : .clear, radius: wide ? radius : radius * 0.6)
-            .onAppear {
-                guard active else { return }
-                withAnimation(HousekeepingMotion.breathe) { wide = true }
-            }
-            // A control can stop being the one a screen is asking for and then
-            // start again — the sweep button is exactly that, going quiet for as
-            // long as a sweep is running. Started only in `onAppear`, its halo
-            // would breathe once and never come back.
-            .onChange(of: active) { now in
-                if now {
-                    withAnimation(HousekeepingMotion.breathe) { wide = true }
-                } else {
-                    wide = false
-                }
-            }
+            .tracksOnScreen($onScreen)
+            .onAppear { updateAnimation() }
+            .onChange(of: shouldAnimate) { _ in updateAnimation() }
+            .onDisappear { stopAnimation() }
+    }
+
+    private func updateAnimation() {
+        guard shouldAnimate else {
+            stopAnimation()
+            return
+        }
+        stopAnimation()
+        withAnimation(HousekeepingMotion.breathe) {
+            wide = true
+        }
+    }
+
+    private func stopAnimation() {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            wide = false
+        }
     }
 }

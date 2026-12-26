@@ -925,7 +925,9 @@ private struct SettingsWindowChrome: NSViewRepresentable {
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             window.styleMask.insert(.fullSizeContentView)
-            window.isMovableByWindowBackground = true
+            // Keep titlebar dragging native without triggering AppKit's whole-tree
+            // `_resetDragMargins` SwiftUI hit-test walk on every redraw.
+            window.isMovableByWindowBackground = false
             window.isOpaque = false
             window.backgroundColor = .clear
         }

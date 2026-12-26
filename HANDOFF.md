@@ -1,5 +1,5 @@
-# Public release checkpoint — Housekeeper 0.38.36
+# Public release checkpoint — Housekeeper 0.38.37
 
-See `CHANGELOG.md` for the release changes and `docs/failures/` for the regression record (26 notes). This release upgrades local AI and process visibility (readable VoiceStudio/Python worker names, cached `lsappinfo` WebKit owner attribution, live `Active` / `Idle · model in RAM` / `Waiting · unloaded` state badges), replaces the old `/usr/sbin/purge` placebo with an interactive confirmation-gated **Clean Up RAM** checklist, tightens menu bar popover legibility, adds rolling `phys_footprint` Apple Silicon GPU/MLX bloat detection, and upgrades AI Workstation Services diagnostics with MCP target-closed/duplicate flags and on-open LaunchAgent stderr/fast-loop checks.
+See `CHANGELOG.md` for the release changes and `docs/failures/` for the regression record (27 notes). This release keeps every feature from 0.38.36 while delivering a full lean-runtime performance overhaul: eliminates the 54% background-window CPU trap (`isMovableByWindowBackground` + unpaused `.repeatForever` animations), moves `SystemVitals` process scanning and `lsappinfo` WebKit owner lookups completely off `@MainActor`, pre-resolves menu bar row metadata and caches `nil` icons so SwiftUI `body` performs zero syscalls, makes `FanController` strictly on-demand and thread-safe (`0.0%` idle CPU when closed), and adds the permanent `script/test_runtime_perf.py` live CPU/RAM/stack-sampling gate.
 
 Local maintainers should keep detailed private worklogs outside the public source tree.

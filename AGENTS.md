@@ -30,4 +30,5 @@ python3 script/test_background_mcp.py
 python3 script/audit_ui_controls.py
 python3 "$HOME/Skills/anti-slop-design/scripts/scan_ui_slop.py" Housekeeping/Sources
 bash script/package_release.sh
+python3 script/test_runtime_perf.py --app dist/Housekeeper.app
 ```

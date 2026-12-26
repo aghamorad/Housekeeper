@@ -578,7 +578,14 @@ struct ProgressBar: View {
 
     private var clamped: Double { min(1, max(0, fraction ?? 0)) }
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var budget = MotionBudget.shared
+    @State private var onScreen = false
     @State private var travelling = false
+
+    private var shouldAnimateIndeterminate: Bool {
+        fraction == nil && !reduceMotion && budget.isTicking && onScreen
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -602,18 +609,15 @@ struct ProgressBar: View {
                     Capsule().fill(style.border.opacity(0.30))
 
                     if fraction == nil {
-                        // A third of the bar, travelling. The animation is on the
-                        // offset of one capsule, so it costs a composited layer
-                        // rather than a redraw of the view behind it.
+                        // A third of the bar, travelling. Pauses when hidden or
+                        // backgrounded so CoreAnimation never churns off-screen.
                         Capsule()
                             .fill((tint ?? style.accent).opacity(0.85))
                             .frame(width: proxy.size.width / 3)
-                            .offset(x: travelling ? proxy.size.width : -proxy.size.width / 3)
-                            .animation(
-                                .linear(duration: 1.15).repeatForever(autoreverses: false),
-                                value: travelling
-                            )
-                            .onAppear { travelling = true }
+                            .offset(x: shouldAnimateIndeterminate && travelling ? proxy.size.width : (shouldAnimateIndeterminate ? -proxy.size.width / 3 : proxy.size.width / 3))
+                            .onAppear { updateIndeterminate() }
+                            .onChange(of: shouldAnimateIndeterminate) { _ in updateIndeterminate() }
+                            .onDisappear { stopIndeterminate() }
                     } else {
                         Capsule()
                             .fill(tint ?? style.accent)
@@ -632,8 +636,28 @@ struct ProgressBar: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .tracksOnScreen($onScreen)
         .accessibilityElement(children: .combine)
         .accessibilityValue(fraction == nil ? "working" : "\(Int((clamped * 100).rounded())) percent")
+    }
+
+    private func updateIndeterminate() {
+        guard shouldAnimateIndeterminate else {
+            stopIndeterminate()
+            return
+        }
+        stopIndeterminate()
+        withAnimation(.linear(duration: 1.15).repeatForever(autoreverses: false)) {
+            travelling = true
+        }
+    }
+
+    private func stopIndeterminate() {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            travelling = false
+        }
     }
 }
 
@@ -685,9 +709,16 @@ struct HeroMeter: View {
     var centerText: String? = nil
 
     @Environment(\.uiStyle) private var style
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var budget = MotionBudget.shared
+    @State private var onScreen = false
 
     @State private var arrived = false
     @State private var orbiting = false
+
+    private var shouldOrbit: Bool {
+        progress == nil && !reduceMotion && budget.isTicking && onScreen
+    }
 
     private let strokeWidth: CGFloat = 12
 
@@ -717,11 +748,31 @@ struct HeroMeter: View {
             readout
         }
         .frame(width: size * 1.5, height: size * 1.5)
+        .tracksOnScreen($onScreen)
         .onAppear {
             withAnimation(HousekeepingMotion.entrance) { arrived = true }
-            if progress == nil {
-                withAnimation(HousekeepingMotion.orbit) { orbiting = true }
-            }
+            updateOrbit()
+        }
+        .onChange(of: shouldOrbit) { _ in updateOrbit() }
+        .onDisappear { stopOrbit() }
+    }
+
+    private func updateOrbit() {
+        guard shouldOrbit else {
+            stopOrbit()
+            return
+        }
+        stopOrbit()
+        withAnimation(HousekeepingMotion.orbit) {
+            orbiting = true
+        }
+    }
+
+    private func stopOrbit() {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            orbiting = false
         }
     }
 

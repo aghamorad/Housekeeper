@@ -18,7 +18,7 @@ import IOKit
 import IOKit.ps
 import UserNotifications
 
-struct ProcessLoad: Identifiable, Equatable {
+struct ProcessLoad: Identifiable, Equatable, Sendable {
     let id: pid_t
     let name: String
     /// Fraction of one core, so a busy process can read above 100%.
@@ -40,9 +40,14 @@ struct ProcessLoad: Identifiable, Equatable {
     var workerKind: AIWorkerKind? = nil
     /// Non-nil when real `phys_footprint` reveals steep GPU/MLX memory bloat.
     var bloatAlert: GPUMemoryBloatAlert? = nil
+    /// Pre-resolved off-main-thread display metadata so SwiftUI `body` never queries Darwin/lsappinfo.
+    var resolvedDisplayName: String? = nil
+    var resolvedCategory: String? = nil
+    var resolvedIconName: String? = nil
+    var resolvedParentApp: String? = nil
 }
 
-struct ExternalVolume: Identifiable, Equatable {
+struct ExternalVolume: Identifiable, Equatable, Sendable {
     let id: String
     let name: String
     let path: String
@@ -56,13 +61,13 @@ struct ExternalVolume: Identifiable, Equatable {
     }
 }
 
-struct SleepBlocker: Equatable {
+struct SleepBlocker: Equatable, Sendable {
     let pid: pid_t
     let processName: String
     let reason: String
 }
 
-struct BatteryState: Equatable {
+struct BatteryState: Equatable, Sendable {
     let percent: Int
     let charging: Bool
     let onAC: Bool
@@ -112,7 +117,7 @@ enum SystemHealthAlert: Equatable {
     }
 }
 
-struct VitalsSnapshot: Equatable {
+struct VitalsSnapshot: Equatable, Sendable {
     var cpu: Double = 0
     var coreCount: Int = ProcessInfo.processInfo.processorCount
     var cpuHistory: [Double] = []
@@ -217,6 +222,9 @@ final class SystemVitals: NSObject, ObservableObject {
     private var voiceStudioBusyCheckAt = Date.distantPast
     private var voiceStudioHasActiveBatchJob = false
     private var voiceStudioBusyCheckInFlight = false
+    private var isSamplingInFlight = false
+    private var isBackgroundBloatInFlight = false
+    private var quickFollowupTask: Task<Void, Never>?
 
     @Published var ramCleanupItems: [RAMCleanupItem] = []
     @Published var isScanningRAMCleanup = false
@@ -298,7 +306,9 @@ final class SystemVitals: NSObject, ObservableObject {
         }
         if let proposed {
             recoverySamples = 0
-            healthAlert = proposed
+            if healthAlert != proposed {
+                healthAlert = proposed
+            }
         } else if healthAlert != nil {
             // The passive watch needs two clean samples so one quiet moment does
             // not erase a real warning. An explicit refresh reports the reading
@@ -311,104 +321,129 @@ final class SystemVitals: NSObject, ObservableObject {
         }
     }
 
-    /// Ultra-lightweight background check (runs once per minute inside `healthSample`).
-    /// Filters to known AI/Python process names in C before reading `proc_pid_rusage`,
-    /// preserving Housekeeper's 0.0% idle CPU invariant while actively alerting on GPU bloat.
+    /// Ultra-lightweight background check (runs once per minute inside `healthSample`,
+    /// strictly off `@MainActor`). Filters to known AI/Python process names in C before
+    /// reading `proc_pid_rusage`, preserving Housekeeper's 0.0% idle CPU invariant.
     private func scanBackgroundAIBloat() {
-        let now = Date()
-        let byteCount = proc_listpids(UInt32(PROC_ALL_PIDS), 0, nil, 0)
-        guard byteCount > 0 else { return }
+        guard !isBackgroundBloatInFlight else { return }
+        isBackgroundBloatInFlight = true
+        let trackerSnapshot = backgroundBloatTracker
+        let gateSnapshot = bloatNotificationGate
+        let panelOpen = (timer != nil)
 
-        var pids = [pid_t](repeating: 0, count: Int(byteCount) / MemoryLayout<pid_t>.size + 32)
-        let filled = pids.withUnsafeMutableBytes { buffer in
-            proc_listpids(UInt32(PROC_ALL_PIDS), 0, buffer.baseAddress, Int32(buffer.count))
-        }
-        guard filled > 0 else { return }
+        Task.detached(priority: .background) {
+            let now = Date()
+            var nextTracker = trackerSnapshot
+            var nextGate = gateSnapshot
 
-        let count = Int(filled) / MemoryLayout<pid_t>.size
-        var candidatePIDs: Set<pid_t> = []
-        var heavyCandidates: [(pid: pid_t, name: String, footprint: UInt64)] = []
-        let selfPID = getpid()
+            let byteCount = proc_listpids(UInt32(PROC_ALL_PIDS), 0, nil, 0)
+            guard byteCount > 0 else {
+                await MainActor.run { self.isBackgroundBloatInFlight = false }
+                return
+            }
 
-        for index in 0..<count {
-            let pid = pids[index]
-            guard pid > 0, pid != selfPID else { continue }
+            var pids = [pid_t](repeating: 0, count: Int(byteCount) / MemoryLayout<pid_t>.size + 32)
+            let filled = pids.withUnsafeMutableBytes { buffer in
+                proc_listpids(UInt32(PROC_ALL_PIDS), 0, buffer.baseAddress, Int32(buffer.count))
+            }
+            guard filled > 0 else {
+                await MainActor.run { self.isBackgroundBloatInFlight = false }
+                return
+            }
 
-            var nameBuffer = [CChar](repeating: 0, count: 64)
-            let named = proc_name(pid, &nameBuffer, UInt32(nameBuffer.count))
-            guard named > 0 else { continue }
-            let rawName = String(cString: nameBuffer)
-            let lower = rawName.lowercased()
-            let isPossibleAI = lower.hasPrefix("python")
-                || lower.contains("uvicorn")
-                || lower.contains("omlx")
-                || lower.contains("ollama")
-                || lower.contains("llama-server")
-            guard isPossibleAI else { continue }
-            candidatePIDs.insert(pid)
+            let count = Int(filled) / MemoryLayout<pid_t>.size
+            var candidatePIDs: Set<pid_t> = []
+            var heavyCandidates: [(pid: pid_t, name: String, footprint: UInt64)] = []
+            let selfPID = getpid()
 
-            var usage = rusage_info_v4()
-            let read = withUnsafeMutablePointer(to: &usage) { pointer in
-                pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { rebound in
-                    proc_pid_rusage(pid, RUSAGE_INFO_V4, rebound)
+            for index in 0..<count {
+                let pid = pids[index]
+                guard pid > 0, pid != selfPID else { continue }
+
+                var nameBuffer = [CChar](repeating: 0, count: 64)
+                let named = proc_name(pid, &nameBuffer, UInt32(nameBuffer.count))
+                guard named > 0 else { continue }
+                let rawName = String(cString: nameBuffer)
+                let lower = rawName.lowercased()
+                let isPossibleAI = lower.hasPrefix("python")
+                    || lower.contains("uvicorn")
+                    || lower.contains("omlx")
+                    || lower.contains("ollama")
+                    || lower.contains("llama-server")
+                guard isPossibleAI else { continue }
+                candidatePIDs.insert(pid)
+
+                var usage = rusage_info_v4()
+                let read = withUnsafeMutablePointer(to: &usage) { pointer in
+                    pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { rebound in
+                        proc_pid_rusage(pid, RUSAGE_INFO_V4, rebound)
+                    }
+                }
+                guard read == 0, usage.ri_phys_footprint >= AIMemoryBloatTracker.bloatFloorBytes else { continue }
+                heavyCandidates.append((pid: pid, name: rawName, footprint: usage.ri_phys_footprint))
+            }
+
+            nextTracker.prune(keeping: candidatePIDs)
+            nextGate.prune(keeping: candidatePIDs)
+
+            var detected: [GPUMemoryBloatAlert] = []
+            if !heavyCandidates.isEmpty {
+                let swapUsed = MemoryBreakdown.readLive().swapUsedBytes
+                let swapRising = nextTracker.recordSwap(bytes: swapUsed, at: now)
+
+                for candidate in heavyCandidates {
+                    let execPath = ProcessKnowledge.path(for: candidate.pid)
+                    let args = ProcessKnowledge.commandLineArgs(for: candidate.pid)
+                    guard let worker = ProcessKnowledge.classifyWorker(
+                        name: candidate.name,
+                        execPath: execPath,
+                        args: args,
+                        memoryBytes: candidate.footprint,
+                        cpuShare: 0
+                    ) else { continue }
+
+                    let scriptHint = ProcessKnowledge.extractScriptOrModuleLabel(args: args)
+                    if let alert = nextTracker.evaluate(
+                        pid: candidate.pid,
+                        processName: worker.displayName,
+                        scriptHint: scriptHint,
+                        workerKind: worker.workerKind,
+                        physFootprintBytes: candidate.footprint,
+                        expectedWeightsBytes: worker.expectedWeightsBytes,
+                        swapUsedBytes: swapUsed,
+                        swapRising: swapRising,
+                        at: now
+                    ) {
+                        detected.append(alert)
+                    }
                 }
             }
-            guard read == 0, usage.ri_phys_footprint >= AIMemoryBloatTracker.bloatFloorBytes else { continue }
-            heavyCandidates.append((pid: pid, name: rawName, footprint: usage.ri_phys_footprint))
-        }
 
-        backgroundBloatTracker.prune(keeping: candidatePIDs)
-        bloatNotificationGate.prune(keeping: candidatePIDs)
-
-        guard !heavyCandidates.isEmpty else {
-            activeBackgroundBloatAlert = nil
-            if timer == nil && !snapshot.gpuBloatAlerts.isEmpty {
-                snapshot.gpuBloatAlerts = []
+            let topAlert = detected.max(by: { $0.currentBytes < $1.currentBytes })
+            var notificationToPost: (id: String, title: String, body: String)? = nil
+            if let topAlert,
+               nextGate.shouldNotify(alert: topAlert, panelIsOpen: panelOpen, at: now) {
+                let copy = GPUBloatNotificationGate.notificationCopy(for: topAlert)
+                notificationToPost = (topAlert.id, copy.title, copy.body)
             }
-            return
-        }
 
-        let swapUsed = MemoryBreakdown.readLive().swapUsedBytes
-        let swapRising = backgroundBloatTracker.recordSwap(bytes: swapUsed, at: now)
-        var detected: [GPUMemoryBloatAlert] = []
+            let finalTracker = nextTracker
+            let finalGate = nextGate
+            let finalDetected = detected
+            let finalNotification = notificationToPost
 
-        for candidate in heavyCandidates {
-            let execPath = ProcessKnowledge.path(for: candidate.pid)
-            let args = ProcessKnowledge.commandLineArgs(for: candidate.pid)
-            guard let worker = ProcessKnowledge.classifyWorker(
-                name: candidate.name,
-                execPath: execPath,
-                args: args,
-                memoryBytes: candidate.footprint,
-                cpuShare: 0
-            ) else { continue }
-
-            let scriptHint = ProcessKnowledge.extractScriptOrModuleLabel(args: args)
-            if let alert = backgroundBloatTracker.evaluate(
-                pid: candidate.pid,
-                processName: worker.displayName,
-                scriptHint: scriptHint,
-                workerKind: worker.workerKind,
-                physFootprintBytes: candidate.footprint,
-                expectedWeightsBytes: worker.expectedWeightsBytes,
-                swapUsedBytes: swapUsed,
-                swapRising: swapRising,
-                at: now
-            ) {
-                detected.append(alert)
+            await MainActor.run {
+                self.backgroundBloatTracker = finalTracker
+                self.bloatNotificationGate = finalGate
+                self.activeBackgroundBloatAlert = topAlert
+                if self.timer == nil && self.snapshot.gpuBloatAlerts != finalDetected {
+                    self.snapshot.gpuBloatAlerts = finalDetected
+                }
+                self.isBackgroundBloatInFlight = false
             }
-        }
 
-        activeBackgroundBloatAlert = detected.max(by: { $0.currentBytes < $1.currentBytes })
-        if timer == nil {
-            snapshot.gpuBloatAlerts = detected
-        }
-
-        if let topAlert = activeBackgroundBloatAlert,
-           bloatNotificationGate.shouldNotify(alert: topAlert, panelIsOpen: timer != nil, at: now) {
-            let copy = GPUBloatNotificationGate.notificationCopy(for: topAlert)
-            Task {
-                await Self.postGPUBloatNotification(id: topAlert.id, title: copy.title, body: copy.body)
+            if let note = finalNotification {
+                await Self.postGPUBloatNotification(id: note.id, title: note.title, body: note.body)
             }
         }
     }
@@ -433,42 +468,48 @@ final class SystemVitals: NSObject, ObservableObject {
 
     func start() {
         guard timer == nil else { return }
-        sample()
-
-        // A process's CPU share is the difference between two readings, so the
-        // first one is only a baseline. Without taking it here, that baseline
-        // would be the first *scheduled* sample, and the panel would say
-        // "watching…" for the first seconds it was open. Take it now, then let
-        // the first tick a second later complete the pair.
-        previousProcessTimes = readProcessUsage()
-        lastProcessSample = Date()
+        FanController.shared.beginMonitoring(owner: "menuBarPanel")
         quickProcessSample = true
+        // Kick off an immediate off-main-thread sample so the panel opens with zero hitch.
+        sample(forceProcessBaseline: previousProcessTimes.isEmpty)
+
+        // Complete the initial CPU delta pair ~0.6s after opening so live CPU shares
+        // appear immediately without waiting for the 2s cadence.
+        quickFollowupTask?.cancel()
+        quickFollowupTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard let self, self.timer != nil else { return }
+            self.quickProcessSample = true
+            self.sample()
+        }
 
         let timer = Timer(
-            timeInterval: 1,
+            timeInterval: 2.0,
             target: self,
             selector: #selector(tick),
             userInfo: nil,
             repeats: true
         )
-        timer.tolerance = 0.15
+        timer.tolerance = 0.25
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
 
     func stop() {
+        quickFollowupTask?.cancel()
+        quickFollowupTask = nil
         timer?.invalidate()
         timer = nil
+        FanController.shared.endMonitoring(owner: "menuBarPanel")
         bloatTracker.reset()
+        ProcessKnowledge.clearIdentityCache()
     }
 
-    /// Re-reads now rather than up to 2.5 seconds from now. Used after the panel
+    /// Re-reads now rather than waiting for the next 2.5s cadence. Used after the panel
     /// has stopped a process, so the list it is looking at does not keep naming it.
-    /// The last process sample is backdated past the sampling threshold, which
-    /// gives the CPU shares a real interval to divide by instead of a few
-    /// milliseconds of noise.
     func refresh() {
-        lastProcessSample = Date().addingTimeInterval(-0.6)
+        lastProcessSample = Date().addingTimeInterval(-3.0)
+        quickProcessSample = true
         sample()
     }
 
@@ -584,8 +625,12 @@ final class SystemVitals: NSObject, ObservableObject {
         refresh()
 
         let currentMemory = MemoryBreakdown.readLive()
-        let usages = readProcessUsage()
-        let activeVoiceStudioJob = await Self.probeVoiceStudioHasActiveJob(usages: usages, previous: previousProcessTimes, elapsed: 1.0)
+        let prevTimesSnapshot = previousProcessTimes
+        let lastSampleAt = lastProcessSample
+        let usages = await Task.detached(priority: .userInitiated) {
+            Self.readProcessUsageStatic()
+        }.value
+        let activeVoiceStudioJob = await Self.probeVoiceStudioHasActiveJob(usages: usages, previous: prevTimesSnapshot, elapsed: max(1.0, Date().timeIntervalSince(lastSampleAt)))
         voiceStudioHasActiveBatchJob = activeVoiceStudioJob
 
         var items: [RAMCleanupItem] = []
@@ -760,8 +805,11 @@ final class SystemVitals: NSObject, ObservableObject {
         var releasedCount = 0
 
         // Re-check VoiceStudio activity right before touching any VoiceStudio worker.
-        let currentUsages = readProcessUsage()
-        let vsNowActive = await Self.probeVoiceStudioHasActiveJob(usages: currentUsages, previous: previousProcessTimes, elapsed: 1.0)
+        let prevTimesSnapshot = previousProcessTimes
+        let currentUsages = await Task.detached(priority: .userInitiated) {
+            Self.readProcessUsageStatic()
+        }.value
+        let vsNowActive = await Self.probeVoiceStudioHasActiveJob(usages: currentUsages, previous: prevTimesSnapshot, elapsed: 1.0)
 
         var flushedVoiceStudioAPI = false
         for item in selected {
@@ -893,50 +941,213 @@ final class SystemVitals: NSObject, ObservableObject {
         sample()
     }
 
-    // MARK: - Sampling
+    // MARK: - Sampling (Strictly Off-Main-Thread)
 
-    private func sample() {
-        let cpu = readCPU(baseline: &previousCPUPanel)
-        let memory = readMemory()
-        let disk = readDisk()
-        let network = readNetwork()
+    private struct LocalModelFlags: Sendable {
+        let omlxHasLoaded: Bool
+        let omlxIsLoading: Bool
+        let museHasLoaded: Bool
+        let ollamaHasLoaded: Bool
+        let mlxHasLoaded: Bool
+    }
 
-        append(cpu, to: &cpuHistory)
-        append(Double(memory.usedBytes) / Double(max(memory.totalBytes, 1)), to: &memoryHistory)
-        append(min(1, (network.down + network.up) / (20 * 1024 * 1024)), to: &networkHistory)
+    private struct SampleInputs: Sendable {
+        let previousCPU: (busy: Double, total: Double)?
+        let previousInterfaces: [String: (rx: UInt32, tx: UInt32)]
+        let previousProcessTimes: [pid_t: (cpu: UInt64, memory: UInt64)]
+        let lastProcessSample: Date
+        let quickProcessSample: Bool
+        let forceProcessBaseline: Bool
+        let bloatTracker: AIMemoryBloatTracker
+        let currentSnapshot: VitalsSnapshot
+        let modelFlags: LocalModelFlags
+        let voiceStudioHasActiveBatchJob: Bool
+        let fanRPM: Double?
+        let cpuTemperature: Double?
+        let cachedSleepBlocker: SleepBlocker?
+    }
 
-        var next = VitalsSnapshot()
-        next.cpu = cpu
-        next.cpuHistory = cpuHistory
-        next.memoryUsed = memory.usedBytes
-        next.memoryTotal = memory.totalBytes
-        next.memoryBreakdown = memory
-        next.memoryHistory = memoryHistory
-        next.diskUsed = disk.used
-        next.diskTotal = disk.total
-        next.diskFree = disk.free
-        next.externalVolumes = readExternalVolumes()
-        next.downPerSecond = network.down
-        next.upPerSecond = network.up
-        next.networkHistory = networkHistory
-        next.gpu = readGPU()
-        next.battery = readBattery()
-        next.fanRPM = FanController.shared.fans.first?.currentRPM
-        next.cpuTemperature = FanController.shared.cpuTemperature
-        next.thermalState = ProcessInfo.processInfo.thermalState
-        next.uptime = ProcessInfo.processInfo.systemUptime
-        let hands = readProcesses(swapUsedBytes: memory.swapUsedBytes)
-        next.processes = hands.busy
-        next.memoryHogs = hands.holding
-        next.measuredAppsMemoryTotal = hands.totalMemory
-        next.zombieCandidates = hands.zombies
-        next.sleepInhibitor = hands.inhibitor
-        next.gpuBloatAlerts = hands.bloatAlerts
+    private struct SampleOutput: Sendable {
+        let cpu: Double
+        let nextCPUBaseline: (busy: Double, total: Double)?
+        let memory: MemoryBreakdown
+        let disk: (used: UInt64, total: UInt64, free: UInt64)
+        let externalVolumes: [ExternalVolume]
+        let network: (down: Double, up: Double)
+        let nextInterfaces: [String: (rx: UInt32, tx: UInt32)]
+        let gpu: Double?
+        let battery: BatteryState?
+        let didSampleProcesses: Bool
+        let nextProcessTimes: [pid_t: (cpu: UInt64, memory: UInt64)]
+        let nextProcessSampleAt: Date
+        let nextBloatTracker: AIMemoryBloatTracker
+        let hasAnyVoiceStudioProcess: Bool
+        let busy: [ProcessLoad]
+        let holding: [ProcessLoad]
+        let totalMemory: UInt64
+        let zombies: [ProcessLoad]
+        let inhibitor: ProcessLoad?
+        let bloatAlerts: [GPUMemoryBloatAlert]
+    }
+
+    private func sample(forceProcessBaseline: Bool = false) {
+        guard !isSamplingInFlight else { return }
+        isSamplingInFlight = true
         refreshSleepBlockerIfNeeded()
-        next.sleepBlocker = cachedSleepBlocker ?? hands.inhibitor.map {
-            SleepBlocker(pid: $0.id, processName: $0.name, reason: "Preventing Mac sleep")
+
+        let omlxGroup = LocalModelInventory.shared.groups.first { $0.runtime == .omlx }
+        let modelFlags = LocalModelFlags(
+            omlxHasLoaded: omlxGroup?.models.contains { $0.loaded } ?? false,
+            omlxIsLoading: omlxGroup?.models.contains { $0.isLoading } ?? false,
+            museHasLoaded: LocalModelInventory.shared.groups.first { $0.runtime == .museInference }?.models.contains { $0.loaded } ?? false,
+            ollamaHasLoaded: LocalModelInventory.shared.groups.first { $0.runtime == .ollama }?.models.contains { $0.loaded } ?? false,
+            mlxHasLoaded: LocalModelInventory.shared.groups.first { $0.runtime == .mlx || $0.runtime == .hermes }?.models.contains { $0.loaded } ?? false
+        )
+
+        let inputs = SampleInputs(
+            previousCPU: previousCPUPanel,
+            previousInterfaces: previousInterfaces,
+            previousProcessTimes: previousProcessTimes,
+            lastProcessSample: lastProcessSample,
+            quickProcessSample: quickProcessSample,
+            forceProcessBaseline: forceProcessBaseline,
+            bloatTracker: bloatTracker,
+            currentSnapshot: snapshot,
+            modelFlags: modelFlags,
+            voiceStudioHasActiveBatchJob: voiceStudioHasActiveBatchJob,
+            fanRPM: FanController.shared.fans.first?.currentRPM,
+            cpuTemperature: FanController.shared.cpuTemperature,
+            cachedSleepBlocker: cachedSleepBlocker
+        )
+
+        Task.detached(priority: .utility) {
+            let output = Self.collectSampleOffMain(inputs)
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.isSamplingInFlight = false
+                self.previousCPUPanel = output.nextCPUBaseline
+                self.previousInterfaces = output.nextInterfaces
+                if output.didSampleProcesses {
+                    self.previousProcessTimes = output.nextProcessTimes
+                    self.lastProcessSample = output.nextProcessSampleAt
+                    self.quickProcessSample = false
+                    self.bloatTracker = output.nextBloatTracker
+                    self.refreshVoiceStudioBatchActivityIfNeeded(hasVoiceStudioProcess: output.hasAnyVoiceStudioProcess)
+                }
+
+                self.append(output.cpu, to: &self.cpuHistory)
+                self.append(Double(output.memory.usedBytes) / Double(max(output.memory.totalBytes, 1)), to: &self.memoryHistory)
+                self.append(min(1, (output.network.down + output.network.up) / (20 * 1024 * 1024)), to: &self.networkHistory)
+
+                var next = VitalsSnapshot()
+                next.cpu = output.cpu
+                next.cpuHistory = self.cpuHistory
+                next.memoryUsed = output.memory.usedBytes
+                next.memoryTotal = output.memory.totalBytes
+                next.memoryBreakdown = output.memory
+                next.memoryHistory = self.memoryHistory
+                next.diskUsed = output.disk.used
+                next.diskTotal = output.disk.total
+                next.diskFree = output.disk.free
+                next.externalVolumes = output.externalVolumes
+                next.downPerSecond = output.network.down
+                next.upPerSecond = output.network.up
+                next.networkHistory = self.networkHistory
+                next.gpu = output.gpu
+                next.battery = output.battery
+                next.fanRPM = FanController.shared.fans.first?.currentRPM ?? inputs.fanRPM
+                next.cpuTemperature = FanController.shared.cpuTemperature ?? inputs.cpuTemperature
+                next.thermalState = ProcessInfo.processInfo.thermalState
+                next.uptime = ProcessInfo.processInfo.systemUptime
+                next.processes = output.busy
+                next.memoryHogs = output.holding
+                next.measuredAppsMemoryTotal = output.totalMemory
+                next.zombieCandidates = output.zombies
+                next.sleepInhibitor = output.inhibitor
+                next.gpuBloatAlerts = output.bloatAlerts
+                next.sleepBlocker = self.cachedSleepBlocker ?? output.inhibitor.map {
+                    SleepBlocker(pid: $0.id, processName: $0.name, reason: "Preventing Mac sleep")
+                }
+                if self.snapshot != next {
+                    self.snapshot = next
+                }
+            }
         }
-        snapshot = next
+    }
+
+    nonisolated private static func collectSampleOffMain(_ inputs: SampleInputs) -> SampleOutput {
+        var cpuBaseline = inputs.previousCPU
+        let cpu = readCPUStatic(baseline: &cpuBaseline, fallback: inputs.currentSnapshot.cpu)
+        let memory = MemoryBreakdown.readLive()
+        let disk = readDiskStatic()
+        let externalVolumes = readExternalVolumesStatic()
+        var ifaceBaseline = inputs.previousInterfaces
+        let network = readNetworkStatic(previous: &ifaceBaseline)
+        let gpu = readGPUStatic()
+        let battery = readBatteryStatic()
+
+        let now = Date()
+        let elapsed = now.timeIntervalSince(inputs.lastProcessSample)
+        let shouldReadProcesses = inputs.forceProcessBaseline || elapsed >= (inputs.quickProcessSample ? 0.4 : 2.5)
+
+        if !shouldReadProcesses {
+            return SampleOutput(
+                cpu: cpu,
+                nextCPUBaseline: cpuBaseline,
+                memory: memory,
+                disk: disk,
+                externalVolumes: externalVolumes,
+                network: network,
+                nextInterfaces: ifaceBaseline,
+                gpu: gpu,
+                battery: battery,
+                didSampleProcesses: false,
+                nextProcessTimes: inputs.previousProcessTimes,
+                nextProcessSampleAt: inputs.lastProcessSample,
+                nextBloatTracker: inputs.bloatTracker,
+                hasAnyVoiceStudioProcess: false,
+                busy: inputs.currentSnapshot.processes,
+                holding: inputs.currentSnapshot.memoryHogs,
+                totalMemory: inputs.currentSnapshot.measuredAppsMemoryTotal,
+                zombies: inputs.currentSnapshot.zombieCandidates,
+                inhibitor: inputs.currentSnapshot.sleepInhibitor,
+                bloatAlerts: inputs.currentSnapshot.gpuBloatAlerts
+            )
+        }
+
+        var nextBloatTracker = inputs.bloatTracker
+        let hands = readProcessesStatic(
+            swapUsedBytes: memory.swapUsedBytes,
+            previousProcessTimes: inputs.previousProcessTimes,
+            elapsed: max(0.25, elapsed),
+            now: now,
+            modelFlags: inputs.modelFlags,
+            voiceStudioHasActiveBatchJob: inputs.voiceStudioHasActiveBatchJob,
+            bloatTracker: &nextBloatTracker
+        )
+
+        return SampleOutput(
+            cpu: cpu,
+            nextCPUBaseline: cpuBaseline,
+            memory: memory,
+            disk: disk,
+            externalVolumes: externalVolumes,
+            network: network,
+            nextInterfaces: ifaceBaseline,
+            gpu: gpu,
+            battery: battery,
+            didSampleProcesses: true,
+            nextProcessTimes: hands.usages,
+            nextProcessSampleAt: now,
+            nextBloatTracker: nextBloatTracker,
+            hasAnyVoiceStudioProcess: hands.hasAnyVoiceStudioProcess,
+            busy: hands.busy,
+            holding: hands.holding,
+            totalMemory: hands.totalMemory,
+            zombies: hands.zombies,
+            inhibitor: hands.inhibitor,
+            bloatAlerts: hands.bloatAlerts
+        )
     }
 
     private func append(_ value: Double, to history: inout [Double]) {
@@ -947,11 +1158,15 @@ final class SystemVitals: NSObject, ObservableObject {
     }
 
     private func readCPU(baseline: inout (busy: Double, total: Double)?) -> Double {
+        Self.readCPUStatic(baseline: &baseline, fallback: snapshot.cpu)
+    }
+
+    nonisolated private static func readCPUStatic(baseline: inout (busy: Double, total: Double)?, fallback: Double) -> Double {
         var info: processor_info_array_t?
         var count: mach_msg_type_number_t = 0
         var ncpu: natural_t = 0
         let result = host_processor_info(mach_host_self(), PROCESSOR_CPU_LOAD_INFO, &ncpu, &info, &count)
-        guard result == KERN_SUCCESS, let info else { return snapshot.cpu }
+        guard result == KERN_SUCCESS, let info else { return fallback }
         defer {
             vm_deallocate(
                 mach_task_self_,
@@ -976,15 +1191,11 @@ final class SystemVitals: NSObject, ObservableObject {
         guard let previous = baseline else { return 0 }
         let busyDelta = busy - previous.busy
         let totalDelta = total - previous.total
-        guard totalDelta > 0 else { return snapshot.cpu }
+        guard totalDelta > 0 else { return fallback }
         return min(1, max(0, busyDelta / totalDelta))
     }
 
-    private func readMemory() -> MemoryBreakdown {
-        MemoryBreakdown.readLive()
-    }
-
-    private func readDisk() -> (used: UInt64, total: UInt64, free: UInt64) {
+    nonisolated private static func readDiskStatic() -> (used: UInt64, total: UInt64, free: UInt64) {
         guard let attributes = try? FileManager.default.attributesOfFileSystem(forPath: "/"),
               let total = (attributes[.systemSize] as? NSNumber)?.uint64Value,
               let free = (attributes[.systemFreeSize] as? NSNumber)?.uint64Value,
@@ -992,7 +1203,7 @@ final class SystemVitals: NSObject, ObservableObject {
         return (total > free ? total - free : 0, total, free)
     }
 
-    private func readExternalVolumes() -> [ExternalVolume] {
+    nonisolated private static func readExternalVolumesStatic() -> [ExternalVolume] {
         let keys: [URLResourceKey] = [
             .volumeNameKey,
             .volumeIsInternalKey,
@@ -1066,7 +1277,7 @@ final class SystemVitals: NSObject, ObservableObject {
         return SleepBlocker(pid: match.pid, processName: match.processName, reason: match.reason)
     }
 
-    private func readNetwork() -> (down: Double, up: Double) {
+    nonisolated private static func readNetworkStatic(previous: inout [String: (rx: UInt32, tx: UInt32)]) -> (down: Double, up: Double) {
         var interfaces: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&interfaces) == 0, let first = interfaces else { return (0, 0) }
         defer { freeifaddrs(interfaces) }
@@ -1085,11 +1296,11 @@ final class SystemVitals: NSObject, ObservableObject {
                     let rx = stats.ifi_ibytes
                     let tx = stats.ifi_obytes
                     current[name] = (rx, tx)
-                    if let previous = previousInterfaces[name] {
+                    if let prev = previous[name] {
                         // The counters are 32-bit and wrap; wrapping subtraction is
                         // the difference, not a negative number.
-                        down += Double(rx &- previous.rx)
-                        up += Double(tx &- previous.tx)
+                        down += Double(rx &- prev.rx)
+                        up += Double(tx &- prev.tx)
                     }
                 }
             }
@@ -1097,11 +1308,11 @@ final class SystemVitals: NSObject, ObservableObject {
             pointer = next
         }
 
-        previousInterfaces = current
+        previous = current
         return (down, up)
     }
 
-    private func readGPU() -> Double? {
+    nonisolated private static func readGPUStatic() -> Double? {
         var iterator: io_iterator_t = 0
         guard IOServiceGetMatchingServices(
             kIOMainPortDefault,
@@ -1128,7 +1339,7 @@ final class SystemVitals: NSObject, ObservableObject {
         return nil
     }
 
-    private func readBattery() -> BatteryState? {
+    nonisolated private static func readBatteryStatic() -> BatteryState? {
         guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let sources = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef] else {
             return nil
@@ -1154,7 +1365,7 @@ final class SystemVitals: NSObject, ObservableObject {
     /// CPU time and memory for every process, from one rusage each. The two
     /// readings are collected together because the second is free: `phys_footprint`
     /// is already in the structure that supplies the CPU time.
-    private func readProcessUsage() -> [pid_t: (cpu: UInt64, memory: UInt64)] {
+    nonisolated private static func readProcessUsageStatic() -> [pid_t: (cpu: UInt64, memory: UInt64)] {
         let byteCount = proc_listpids(UInt32(PROC_ALL_PIDS), 0, nil, 0)
         guard byteCount > 0 else { return [:] }
 
@@ -1166,10 +1377,11 @@ final class SystemVitals: NSObject, ObservableObject {
 
         var usageByPID: [pid_t: (cpu: UInt64, memory: UInt64)] = [:]
         let count = Int(filled) / MemoryLayout<pid_t>.size
+        let selfPID = getpid()
 
         for index in 0..<count {
             let pid = pids[index]
-            guard pid > 0, pid != getpid() else { continue }
+            guard pid > 0, pid != selfPID else { continue }
 
             var usage = rusage_info_v4()
             let read = withUnsafeMutablePointer(to: &usage) { pointer in
@@ -1191,40 +1403,32 @@ final class SystemVitals: NSObject, ObservableObject {
         return usageByPID
     }
 
-    private func readProcesses(swapUsedBytes: UInt64) -> (busy: [ProcessLoad], holding: [ProcessLoad], totalMemory: UInt64, zombies: [ProcessLoad], inhibitor: ProcessLoad?, bloatAlerts: [GPUMemoryBloatAlert]) {
-        let now = Date()
-        let elapsed = now.timeIntervalSince(lastProcessSample)
-        // Every tick would mean reading a rusage for every process on the machine
-        // once a second. Nothing in this panel moves that fast. The one exception
-        // is the tick right after the panel opens, which finishes the pair the
-        // baseline left half-done.
-        guard elapsed >= (quickProcessSample ? 0.4 : 2.5) else {
-            return (snapshot.processes, snapshot.memoryHogs, snapshot.measuredAppsMemoryTotal, snapshot.zombieCandidates, snapshot.sleepInhibitor, snapshot.gpuBloatAlerts)
-        }
-        lastProcessSample = now
-        quickProcessSample = false
-
-        let usages = readProcessUsage()
+    nonisolated private static func readProcessesStatic(
+        swapUsedBytes: UInt64,
+        previousProcessTimes: [pid_t: (cpu: UInt64, memory: UInt64)],
+        elapsed: TimeInterval,
+        now: Date,
+        modelFlags: LocalModelFlags,
+        voiceStudioHasActiveBatchJob: Bool,
+        bloatTracker: inout AIMemoryBloatTracker
+    ) -> (usages: [pid_t: (cpu: UInt64, memory: UInt64)], hasAnyVoiceStudioProcess: Bool, busy: [ProcessLoad], holding: [ProcessLoad], totalMemory: UInt64, zombies: [ProcessLoad], inhibitor: ProcessLoad?, bloatAlerts: [GPUMemoryBloatAlert]) {
+        let usages = readProcessUsageStatic()
         let swapRising = bloatTracker.recordSwap(bytes: swapUsedBytes, at: now)
         bloatTracker.prune(keeping: Set(usages.keys))
 
-        // Check LocalModelInventory cached state (zero extra I/O on tick).
-        let omlxGroup = LocalModelInventory.shared.groups.first { $0.runtime == .omlx }
-        let omlxHasLoaded = omlxGroup?.models.contains { $0.loaded } ?? false
-        let omlxIsLoading = omlxGroup?.models.contains { $0.isLoading } ?? false
-        let museHasLoaded = LocalModelInventory.shared.groups.first { $0.runtime == .museInference }?.models.contains { $0.loaded } ?? false
-        let ollamaHasLoaded = LocalModelInventory.shared.groups.first { $0.runtime == .ollama }?.models.contains { $0.loaded } ?? false
-        let mlxHasLoaded = LocalModelInventory.shared.groups.first { $0.runtime == .mlx || $0.runtime == .hermes }?.models.contains { $0.loaded } ?? false
-
-        // Detect active VoiceStudio CLI/audiobook jobs from the live process table.
+        // Single pass over PIDs to collect process names and pre-detect VoiceStudio CLI/audiobook jobs.
         var voiceStudioCLIActive = voiceStudioHasActiveBatchJob
         var hasAnyVoiceStudioProcess = false
+        var rawNames: [pid_t: String] = [:]
+        rawNames.reserveCapacity(usages.count)
         var preloadedArgs: [pid_t: [String]] = [:]
 
         for (pid, usage) in usages {
             var nameBuffer = [CChar](repeating: 0, count: 128)
             let named = proc_name(pid, &nameBuffer, UInt32(nameBuffer.count))
-            let rawLower = (named > 0 ? String(cString: nameBuffer) : "").lowercased()
+            let rawName = named > 0 ? String(cString: nameBuffer) : "pid \(pid)"
+            rawNames[pid] = rawName
+            let rawLower = rawName.lowercased()
             if rawLower.contains("voicestudio") || ((rawLower.hasPrefix("python") || rawLower.contains("uvicorn")) && (usage.memory >= 12 * 1_048_576)) {
                 let args = ProcessKnowledge.commandLineArgs(for: pid)
                 preloadedArgs[pid] = args
@@ -1237,17 +1441,15 @@ final class SystemVitals: NSObject, ObservableObject {
                 }
             }
         }
-        refreshVoiceStudioBatchActivityIfNeeded(hasVoiceStudioProcess: hasAnyVoiceStudioProcess)
 
         var loads: [ProcessLoad] = []
+        loads.reserveCapacity(usages.count)
         var totalMemory: UInt64 = 0
         var sleepInhibitorCandidate: ProcessLoad?
         var bloatAlerts: [GPUMemoryBloatAlert] = []
 
         for (pid, usage) in usages {
             var effectiveMemory = usage.memory
-            // The first reading of a process only establishes a baseline. Its
-            // memory is real, though, so it still counts for the holders list.
             let share: Double
             if let previous = previousProcessTimes[pid] {
                 let seconds = Double(usage.cpu &- previous.cpu) / 1_000_000_000
@@ -1256,15 +1458,12 @@ final class SystemVitals: NSObject, ObservableObject {
                 share = 0
             }
 
-            var nameBuffer = [CChar](repeating: 0, count: 128)
-            let named = proc_name(pid, &nameBuffer, UInt32(nameBuffer.count))
-            var name = named > 0 ? String(cString: nameBuffer) : "pid \(pid)"
+            var name = rawNames[pid] ?? "pid \(pid)"
             var lowerName = name.lowercased()
             var workerState: AIWorkerActivityState? = nil
             var workerKind: AIWorkerKind? = nil
             var bloatAlert: GPUMemoryBloatAlert? = nil
 
-            // Identify heavy Python/Node/Uvicorn/VoiceStudio/AI workers clearly instead of showing opaque "python3.11" / "uvicorn".
             let isCandidateWorker = lowerName.hasPrefix("muse_glimmer")
                 || lowerName.contains("omlx")
                 || lowerName.contains("ollama")
@@ -1275,8 +1474,6 @@ final class SystemVitals: NSObject, ObservableObject {
                 var taskInfo = proc_taskinfo()
                 let infoSize = proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &taskInfo, Int32(MemoryLayout<proc_taskinfo>.stride))
                 if infoSize == Int32(MemoryLayout<proc_taskinfo>.stride) {
-                    // ExecuTorch/Metal keeps model weights in resident memory (RSS) while ri_phys_footprint
-                    // only counts the smaller private heap (~3.4 GB vs ~19.4 GB actual hold).
                     effectiveMemory = max(effectiveMemory, taskInfo.pti_resident_size)
                 }
             }
@@ -1300,19 +1497,19 @@ final class SystemVitals: NSObject, ObservableObject {
                         let hasActiveReq: Bool
                         switch kind {
                         case .omlx:
-                            hasLoaded = omlxHasLoaded
-                            hasActiveReq = omlxIsLoading
+                            hasLoaded = modelFlags.omlxHasLoaded
+                            hasActiveReq = modelFlags.omlxIsLoading
                         case .voiceStudioSidecar, .voiceStudioBackend:
                             hasLoaded = false
                             hasActiveReq = voiceStudioCLIActive
                         case .museInference:
-                            hasLoaded = museHasLoaded
+                            hasLoaded = modelFlags.museHasLoaded
                             hasActiveReq = false
                         case .ollama:
-                            hasLoaded = ollamaHasLoaded
+                            hasLoaded = modelFlags.ollamaHasLoaded
                             hasActiveReq = false
                         case .mlxLocalAI:
-                            hasLoaded = mlxHasLoaded
+                            hasLoaded = modelFlags.mlxHasLoaded
                             hasActiveReq = false
                         case .llamaServer, .speechToText:
                             hasLoaded = false
@@ -1327,8 +1524,6 @@ final class SystemVitals: NSObject, ObservableObject {
                         )
                     }
 
-                    // Track rolling phys_footprint for heavy Python / MLX / PyTorch / VoiceStudio workers
-                    // to catch silent Apple Silicon GPU memory leaks without ever auto-killing active work.
                     if worker.isAIWorker || lowerName.hasPrefix("python") {
                         let scriptHint = ProcessKnowledge.extractScriptOrModuleLabel(args: args)
                         if let alert = bloatTracker.evaluate(
@@ -1352,7 +1547,6 @@ final class SystemVitals: NSObject, ObservableObject {
 
             let totalSecs = Double(usage.cpu) / 1_000_000_000
             let isScript = ["python", "python3", "node", "ruby", "perl", "bash", "sh", "zsh", "swift"].contains { lowerName.contains($0) }
-            // A runaway task: high continuous CPU (>60% of a core for >3 min) or script interpreter pinned >75%
             let isZombie = (share > 0.60 && totalSecs > 180) || (share > 0.75 && isScript) || (totalSecs > 1800 && share > 0.50)
 
             let item = ProcessLoad(
@@ -1373,36 +1567,49 @@ final class SystemVitals: NSObject, ObservableObject {
             }
         }
 
-        previousProcessTimes = usages
-
-        // Group helper/renderer processes under their owning app so multi-tab browsers
-        // and Electron/WebKit apps don't flood TOP MEMORY or TOP CPU with duplicate rows.
+        // Deduplicate identity resolution across both CPU and Memory lists (runs off main thread).
         let rawBusy = loads.filter { $0.cpu > 0.001 }
         let rawHolding = loads.filter { $0.memory > 8 * 1_048_576 }
 
-        let busy = Self.groupProcesses(rawBusy, sortByMemory: false)
-        let holding = Self.groupProcesses(rawHolding, sortByMemory: true)
+        var resolvedCache: [pid_t: ProcessIdentity] = [:]
+        resolvedCache.reserveCapacity(rawBusy.count + rawHolding.count)
+        for item in rawBusy where resolvedCache[item.id] == nil {
+            resolvedCache[item.id] = ProcessKnowledge.resolve(pid: item.id, name: item.name)
+        }
+        for item in rawHolding where resolvedCache[item.id] == nil {
+            resolvedCache[item.id] = ProcessKnowledge.resolve(pid: item.id, name: item.name)
+        }
+
+        let busy = groupProcesses(rawBusy, sortByMemory: false, preResolved: resolvedCache)
+        let holding = groupProcesses(rawHolding, sortByMemory: true, preResolved: resolvedCache)
         let zombies = loads
             .filter { $0.isZombieCandidate }
             .sorted { $0.cpu > $1.cpu }
 
-        return (Array(busy.prefix(20)), Array(holding.prefix(35)), totalMemory, zombies, sleepInhibitorCandidate, bloatAlerts)
+        return (usages, hasAnyVoiceStudioProcess, Array(busy.prefix(20)), Array(holding.prefix(35)), totalMemory, zombies, sleepInhibitorCandidate, bloatAlerts)
     }
 
     /// Combines sibling processes that resolve to the same app display name (for example
-    /// multiple Gemini or Google Chrome helper processes) into a single summed row.
-    static func groupProcesses(_ items: [ProcessLoad], sortByMemory: Bool) -> [ProcessLoad] {
-        var buckets: [String: [ProcessLoad]] = [:]
+    /// multiple Gemini or Google Chrome helper processes) into a single summed row, attaching
+    /// pre-resolved display metadata so SwiftUI `body` renders with zero syscalls.
+    nonisolated static func groupProcesses(
+        _ items: [ProcessLoad],
+        sortByMemory: Bool,
+        preResolved: [pid_t: ProcessIdentity] = [:]
+    ) -> [ProcessLoad] {
+        var buckets: [String: [(item: ProcessLoad, identity: ProcessIdentity)]] = [:]
         for item in items {
-            let resolved = ProcessKnowledge.resolve(pid: item.id, name: item.name)
+            let resolved = preResolved[item.id] ?? ProcessKnowledge.resolve(pid: item.id, name: item.name)
             let key = resolved.displayName.lowercased()
-            buckets[key, default: []].append(item)
+            buckets[key, default: []].append((item, resolved))
         }
-        let grouped: [ProcessLoad] = buckets.values.compactMap { members in
-            let sorted = members.sorted {
-                sortByMemory ? ($0.memory > $1.memory) : ($0.cpu > $1.cpu)
+        let grouped: [ProcessLoad] = buckets.values.compactMap { entries in
+            let sorted = entries.sorted {
+                sortByMemory ? ($0.item.memory > $1.item.memory) : ($0.item.cpu > $1.item.cpu)
             }
-            guard let lead = sorted.first else { return nil }
+            guard let first = sorted.first else { return nil }
+            let lead = first.item
+            let leadIdentity = first.identity
             if sorted.count == 1 {
                 return ProcessLoad(
                     id: lead.id,
@@ -1415,19 +1622,24 @@ final class SystemVitals: NSObject, ObservableObject {
                     memberPIDs: [lead.id],
                     workerState: lead.workerState,
                     workerKind: lead.workerKind,
-                    bloatAlert: lead.bloatAlert
+                    bloatAlert: lead.bloatAlert,
+                    resolvedDisplayName: leadIdentity.displayName,
+                    resolvedCategory: leadIdentity.category,
+                    resolvedIconName: leadIdentity.icon,
+                    resolvedParentApp: leadIdentity.parentApp
                 )
             }
-            let totalCPU = sorted.reduce(0.0) { $0 + $1.cpu }
-            let totalMem = sorted.reduce(UInt64(0)) { $0 &+ $1.memory }
-            let maxTime = sorted.map(\.totalCPUTime).max() ?? lead.totalCPUTime
-            let anyZombie = sorted.contains { $0.isZombieCandidate }
-            let states = sorted.compactMap(\.workerState)
+            let members = sorted.map(\.item)
+            let totalCPU = members.reduce(0.0) { $0 + $1.cpu }
+            let totalMem = members.reduce(UInt64(0)) { $0 &+ $1.memory }
+            let maxTime = members.map(\.totalCPUTime).max() ?? lead.totalCPUTime
+            let anyZombie = members.contains { $0.isZombieCandidate }
+            let states = members.compactMap(\.workerState)
             let mergedState: AIWorkerActivityState? = states.contains(.active)
                 ? .active
                 : (states.contains(.idleModelInRAM) ? .idleModelInRAM : states.first)
-            let mergedKind = sorted.compactMap(\.workerKind).first
-            let mergedAlert = sorted.compactMap(\.bloatAlert).first
+            let mergedKind = members.compactMap(\.workerKind).first
+            let mergedAlert = members.compactMap(\.bloatAlert).first
             return ProcessLoad(
                 id: lead.id,
                 name: lead.name,
@@ -1435,11 +1647,15 @@ final class SystemVitals: NSObject, ObservableObject {
                 memory: totalMem,
                 totalCPUTime: maxTime,
                 isZombieCandidate: anyZombie,
-                memberCount: sorted.count,
-                memberPIDs: sorted.map(\.id),
+                memberCount: members.count,
+                memberPIDs: members.map(\.id),
                 workerState: mergedState,
                 workerKind: mergedKind,
-                bloatAlert: mergedAlert
+                bloatAlert: mergedAlert,
+                resolvedDisplayName: leadIdentity.displayName,
+                resolvedCategory: leadIdentity.category,
+                resolvedIconName: leadIdentity.icon,
+                resolvedParentApp: leadIdentity.parentApp
             )
         }
         return grouped.sorted {

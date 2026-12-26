@@ -4,7 +4,7 @@ import AppKit
 
 // MARK: - Process Safety Level
 
-public enum ProcessSafetyLevel: String, Equatable, Codable {
+public enum ProcessSafetyLevel: String, Equatable, Codable, Sendable {
     case safeToQuit = "Safe to Quit"
     case caution = "Caution"
     case systemProtected = "System Protected"
@@ -376,7 +376,7 @@ public enum RAMCleanupPlanner {
 
 // MARK: - Process Identity
 
-public struct ProcessIdentity: Equatable {
+public struct ProcessIdentity: Equatable, Sendable {
     public let pid: pid_t
     public let name: String
     public let displayName: String
@@ -879,25 +879,45 @@ public enum ProcessKnowledge {
         )
     ]
 
-    // MARK: - Cached lsappinfo Lookup for WebKit Owners (Zero Idle Drain)
+    // MARK: - Cached lsappinfo Lookup for WebKit Owners (Strict Off-Main-Thread)
 
     private struct CachedWebKitEntry {
         let info: WebKitOwnerInfo?
         let fetchedAt: Date
     }
 
+    private struct CachedIdentityEntry {
+        let name: String
+        let identity: ProcessIdentity
+        let fetchedAt: Date
+    }
+
     private static let webKitCacheLock = NSLock()
     private static var webKitOwnerCache: [pid_t: CachedWebKitEntry] = [:]
-    private static let webKitCacheTTL: TimeInterval = 60
+    private static var inFlightWebKitPIDs: Set<pid_t> = []
+    private static let webKitCacheTTL: TimeInterval = 180
+
+    private static let identityCacheLock = NSLock()
+    private static var identityCache: [pid_t: CachedIdentityEntry] = [:]
+    private static let identityCacheTTL: TimeInterval = 30
 
     public static func clearWebKitCache() {
         webKitCacheLock.lock()
         webKitOwnerCache.removeAll()
+        inFlightWebKitPIDs.removeAll()
         webKitCacheLock.unlock()
     }
 
+    public static func clearIdentityCache() {
+        identityCacheLock.lock()
+        identityCache.removeAll()
+        identityCacheLock.unlock()
+    }
+
     /// Resolves the true owning app of a `com.apple.WebKit.*` XPC process via
-    /// `lsappinfo`, cached briefly per PID so there is zero idle CPU drain.
+    /// `lsappinfo`, cached per PID. Never blocks the main UI thread: if called on
+    /// the main thread on a cache miss, schedules a deduplicated background fetch
+    /// and returns `nil` immediately.
     public static func webKitOwner(for pid: pid_t, processName: String) -> WebKitOwnerInfo? {
         guard pid > 0 else { return nil }
         let now = Date()
@@ -905,6 +925,32 @@ public enum ProcessKnowledge {
         if let entry = webKitOwnerCache[pid], now.timeIntervalSince(entry.fetchedAt) < webKitCacheTTL {
             webKitCacheLock.unlock()
             return entry.info
+        }
+        if Thread.isMainThread {
+            let shouldFetch = !inFlightWebKitPIDs.contains(pid)
+            if shouldFetch {
+                inFlightWebKitPIDs.insert(pid)
+            }
+            webKitCacheLock.unlock()
+            if shouldFetch {
+                DispatchQueue.global(qos: .utility).async {
+                    let output = runLSAppInfoName(for: pid)
+                    let parsed = parseLSAppInfoWebKitOwner(lsappinfoOutput: output, processName: processName)
+                    let fetchedNow = Date()
+                    webKitCacheLock.lock()
+                    if webKitOwnerCache.count > 256 {
+                        webKitOwnerCache = webKitOwnerCache.filter { fetchedNow.timeIntervalSince($0.value.fetchedAt) < webKitCacheTTL }
+                    }
+                    webKitOwnerCache[pid] = CachedWebKitEntry(info: parsed, fetchedAt: fetchedNow)
+                    inFlightWebKitPIDs.remove(pid)
+                    webKitCacheLock.unlock()
+                    // Invalidate cached identity for this PID so the next snapshot picks up the owner.
+                    identityCacheLock.lock()
+                    identityCache.removeValue(forKey: pid)
+                    identityCacheLock.unlock()
+                }
+            }
+            return nil
         }
         webKitCacheLock.unlock()
 
@@ -927,16 +973,17 @@ public enum ProcessKnowledge {
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = FileHandle.nullDevice
+        let done = DispatchSemaphore(value: 0)
+        p.terminationHandler = { _ in done.signal() }
         do {
             try p.run()
         } catch {
             return ""
         }
-        let deadline = Date().addingTimeInterval(0.35)
-        while p.isRunning && Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.01)
+        if done.wait(timeout: .now() + .milliseconds(350)) == .timedOut {
+            p.terminate()
+            _ = done.wait(timeout: .now() + .milliseconds(100))
         }
-        if p.isRunning { p.terminate() }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         return String(data: data, encoding: .utf8) ?? ""
     }
@@ -1307,6 +1354,31 @@ public enum ProcessKnowledge {
     // MARK: - Inspection & Resolution
 
     public static func resolve(pid: pid_t, name: String) -> ProcessIdentity {
+        let now = Date()
+        if pid > 0 {
+            identityCacheLock.lock()
+            if let cached = identityCache[pid],
+               cached.name == name,
+               now.timeIntervalSince(cached.fetchedAt) < identityCacheTTL {
+                identityCacheLock.unlock()
+                return cached.identity
+            }
+            identityCacheLock.unlock()
+        }
+
+        let resolved = resolveUncached(pid: pid, name: name)
+        if pid > 0 {
+            identityCacheLock.lock()
+            if identityCache.count > 512 {
+                identityCache = identityCache.filter { now.timeIntervalSince($0.value.fetchedAt) < identityCacheTTL }
+            }
+            identityCache[pid] = CachedIdentityEntry(name: name, identity: resolved, fetchedAt: now)
+            identityCacheLock.unlock()
+        }
+        return resolved
+    }
+
+    private static func resolveUncached(pid: pid_t, name: String) -> ProcessIdentity {
         let execPath = path(for: pid)
         let (parentApp, parentPid, parentName) = resolveParentHierarchy(pid: pid)
         let containingApp = extractBundleAppName(from: execPath)
