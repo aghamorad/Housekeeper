@@ -725,7 +725,7 @@ public enum ProcessKnowledge {
         ),
         "VoiceStudio Backend": Profile(
             displayName: "VoiceStudio Backend",
-            category: "VoiceStudio Speech Server",
+            category: "Speech Server",
             summary: "VoiceStudio's local FastAPI speech server handling local voice engines on port 3900.",
             safetyLevel: .safeToQuit,
             safetyAdvice: "Safe to flush or quit when Idle. Saved voices and finished audio stay untouched.",
@@ -733,7 +733,7 @@ public enum ProcessKnowledge {
         ),
         "VoiceStudio · MOSS-MLX": Profile(
             displayName: "VoiceStudio · MOSS-MLX",
-            category: "VoiceStudio Speech Engine",
+            category: "Speech Engine",
             summary: "VoiceStudio's local MOSS-MLX voice cloning sidecar running on Apple Silicon MLX.",
             safetyLevel: .safeToQuit,
             safetyAdvice: "Safe to unload when Idle. Do not quit while an audiobook or speech render is Active.",
@@ -741,7 +741,7 @@ public enum ProcessKnowledge {
         ),
         "VoiceStudio · OmniVoice": Profile(
             displayName: "VoiceStudio · OmniVoice",
-            category: "VoiceStudio Speech Engine",
+            category: "Speech Engine",
             summary: "VoiceStudio's local OmniVoice speech synthesis sidecar.",
             safetyLevel: .safeToQuit,
             safetyAdvice: "Safe to unload when Idle. Do not quit while a speech render is Active.",
@@ -749,7 +749,7 @@ public enum ProcessKnowledge {
         ),
         "VoiceStudio · Whisper": Profile(
             displayName: "VoiceStudio · Whisper",
-            category: "VoiceStudio Speech-to-Text",
+            category: "Speech-to-Text",
             summary: "VoiceStudio's local Whisper speech-to-text worker.",
             safetyLevel: .safeToQuit,
             safetyAdvice: "Safe to unload when Idle; reloads automatically on the next transcription.",
@@ -1027,7 +1027,7 @@ public enum ProcessKnowledge {
             || lowerJoined.contains("muse_inference") || lowerJoined.contains("muse_glimmer") {
             return WorkerClassification(
                 displayName: "Muse Glimmer 1.5",
-                category: "Artificial Intelligence",
+                category: "Local AI",
                 summary: "Meta’s local Muse Glimmer 1.5 model running on Apple Silicon Metal / ExecuTorch (port 8010).",
                 safetyAdvice: "Safe to unload when Idle via Clean Up RAM or Local Models.",
                 icon: "sparkles",
@@ -1042,7 +1042,7 @@ public enum ProcessKnowledge {
             || lowerJoined.contains("omlx.app") || lowerJoined.contains("/omlx/") {
             return WorkerClassification(
                 displayName: "oMLX Server",
-                category: "Artificial Intelligence",
+                category: "Local AI",
                 summary: "Serves Apple Silicon MLX AI models in unified RAM and GPU memory.",
                 safetyAdvice: "Unload idle models in Clean Up RAM or Local Models to free unified RAM safely.",
                 icon: "cpu.fill",
@@ -1056,7 +1056,7 @@ public enum ProcessKnowledge {
         if lowerJoined.contains("moss_clone_sidecar") || lowerJoined.contains("moss-mlx") || lowerJoined.contains("moss_mlx") {
             return WorkerClassification(
                 displayName: "VoiceStudio · MOSS-MLX",
-                category: "VoiceStudio Speech Engine",
+                category: "Speech Engine",
                 summary: "VoiceStudio's local MOSS-MLX voice cloning sidecar running on Apple Silicon MLX.",
                 safetyAdvice: "Safe to unload when Idle. Do not quit while an audiobook or speech render is Active.",
                 icon: "waveform",
@@ -1070,7 +1070,7 @@ public enum ProcessKnowledge {
         if lowerJoined.contains("omnivoice") {
             return WorkerClassification(
                 displayName: "VoiceStudio · OmniVoice",
-                category: "VoiceStudio Speech Engine",
+                category: "Speech Engine",
                 summary: "VoiceStudio's local OmniVoice voice cloning and speech synthesis sidecar.",
                 safetyAdvice: "Safe to unload when Idle. Do not quit while a speech render is Active.",
                 icon: "waveform",
@@ -1084,7 +1084,7 @@ public enum ProcessKnowledge {
         if lowerJoined.contains("fish_clone_sidecar") || (lowerJoined.contains("fish-clone") && lowerJoined.contains("sidecar")) {
             return WorkerClassification(
                 displayName: "VoiceStudio · Fish Speech",
-                category: "VoiceStudio Speech Engine",
+                category: "Speech Engine",
                 summary: "VoiceStudio's local Fish Speech voice cloning sidecar.",
                 safetyAdvice: "Safe to unload when Idle. Do not quit while a speech render is Active.",
                 icon: "waveform",
@@ -1108,7 +1108,7 @@ public enum ProcessKnowledge {
             }
             return WorkerClassification(
                 displayName: display,
-                category: isVoiceStudio ? "VoiceStudio Speech-to-Text" : "Speech-to-Text",
+                category: "Speech-to-Text",
                 summary: "Local speech recognition worker transcribing audio on this Mac.",
                 safetyAdvice: "Safe to unload when Idle; reloads automatically on the next transcription.",
                 icon: "waveform",
@@ -1125,7 +1125,7 @@ public enum ProcessKnowledge {
             let isSupervisor = lowerJoined.contains("--supervise")
             return WorkerClassification(
                 displayName: isSupervisor ? "VoiceStudio Supervisor" : "VoiceStudio Backend",
-                category: "VoiceStudio Speech Server",
+                category: "Speech Server",
                 summary: isSupervisor
                     ? "Supervises local VoiceStudio speech sidecar workers."
                     : "VoiceStudio's local FastAPI speech backend serving voice engines on port 3900.",
@@ -1141,7 +1141,7 @@ public enum ProcessKnowledge {
         if lowerName.contains("ollama") || lowerExec.hasSuffix("/ollama") {
             return WorkerClassification(
                 displayName: "Ollama Local AI",
-                category: "Artificial Intelligence",
+                category: "Local AI",
                 summary: "Serves local Large Language Models on Apple Silicon GPU and Neural Engine.",
                 safetyAdvice: "Unload idle models in Clean Up RAM or Local Models to free unified RAM.",
                 icon: "sparkles",
@@ -1155,7 +1155,7 @@ public enum ProcessKnowledge {
         if lowerName.contains("llama-server") || lowerExec.hasSuffix("/llama-server") {
             return WorkerClassification(
                 displayName: "llama.cpp AI Engine",
-                category: "Artificial Intelligence",
+                category: "Local AI",
                 summary: "Runs local neural network inference for chat and embeddings.",
                 safetyAdvice: "Safe to unload when Idle; restarts automatically when needed.",
                 icon: "sparkles",

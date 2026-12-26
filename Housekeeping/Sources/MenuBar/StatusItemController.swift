@@ -551,7 +551,14 @@ final class StatusItemController: NSObject {
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let buttonRect: NSRect
         if let win = button.window {
-            buttonRect = win.convertToScreen(button.convert(button.bounds, to: nil))
+            let candidate = win.convertToScreen(button.convert(button.bounds, to: nil))
+            // If the status item is currently hidden behind a crowded MacBook notch,
+            // anchor neatly near the top-right visible edge so ⇧⌘M always appears on-screen.
+            if candidate.width > 0 && candidate.maxX > visible.minX && candidate.minX < visible.maxX {
+                buttonRect = candidate
+            } else {
+                buttonRect = NSRect(x: visible.maxX - 48, y: visible.maxY, width: 28, height: 22)
+            }
         } else {
             buttonRect = NSRect(x: visible.maxX - 48, y: visible.maxY, width: 28, height: 22)
         }

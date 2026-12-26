@@ -1728,7 +1728,12 @@ enum AIWorkstationAuditor {
     nonisolated static func scanDanglingSymlinks(home: String) -> [String] {
         let fm = FileManager.default
         var dangling: [String] = []
-        let roots = ["\(home)/Desktop", "\(home)/Documents", "\(home)/Developer", "\(home)/Projects"]
+        // Only probe TCC-protected Desktop/Documents folders when Full Disk Access is granted,
+        // so opening AI Workstation never hangs behind an unexpected macOS permission sheet.
+        var roots = ["\(home)/Developer", "\(home)/Projects"]
+        if PermissionProbe.hasFullDiskAccess() {
+            roots.insert(contentsOf: ["\(home)/Desktop", "\(home)/Documents"], at: 0)
+        }
         for root in roots where fm.fileExists(atPath: root) {
             guard let items = try? fm.contentsOfDirectory(atPath: root) else { continue }
             for name in items where !name.hasPrefix(".") {
