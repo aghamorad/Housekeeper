@@ -143,7 +143,7 @@ struct AIWorkstationView: View {
     }
 
     private var tabBar: some View {
-        HStack(spacing: 8) {
+        FlowWrapLayout(spacing: 8) {
             ForEach(Tab.allCases) { tab in
                 let isActive = activeTab == tab
                 let badge = badgeCount(for: tab)
@@ -155,6 +155,7 @@ struct AIWorkstationView: View {
                             .zoomSystemFont(size: 12, weight: .semibold)
                         Text(tab.rawValue)
                             .zoomSystemFont(size: 13, weight: isActive ? .semibold : .medium)
+                            .lineLimit(1)
                         if badge > 0 {
                             Text("\(badge)")
                                 .zoomSystemFont(size: 10, weight: .bold)
@@ -164,6 +165,7 @@ struct AIWorkstationView: View {
                                 .foregroundStyle(isActive ? style.accent : style.caution)
                         }
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(isActive ? style.text : style.secondaryText)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
@@ -179,7 +181,6 @@ struct AIWorkstationView: View {
                 }
                 .buttonStyle(.plain)
             }
-            Spacer()
         }
     }
 
@@ -637,7 +638,7 @@ struct AIWorkstationView: View {
                         }
                     }
 
-                    HStack(spacing: 10) {
+                    FlowWrapLayout(spacing: 8) {
                         ThemeButton(
                             title: store.isRunningSkillAction ? "Working…" : "Check Now",
                             systemImage: "arrow.triangle.2.circlepath",
@@ -646,6 +647,7 @@ struct AIWorkstationView: View {
                         ) {
                             store.checkSkillsOnline()
                         }
+                        .fixedSize()
                         ThemeButton(
                             title: "Sync & Backup",
                             systemImage: "arrow.down.circle",
@@ -654,6 +656,7 @@ struct AIWorkstationView: View {
                         ) {
                             store.syncSkillsNow()
                         }
+                        .fixedSize()
                         ThemeButton(
                             title: "Save Backup",
                             systemImage: "externaldrive.badge.checkmark",
@@ -662,6 +665,7 @@ struct AIWorkstationView: View {
                         ) {
                             store.saveSkillsBackup()
                         }
+                        .fixedSize()
                         ThemeButton(
                             title: "Open Backup",
                             systemImage: "folder",
@@ -670,6 +674,7 @@ struct AIWorkstationView: View {
                         ) {
                             store.openSkillsBackupFolder()
                         }
+                        .fixedSize()
                     }
                 }
             }

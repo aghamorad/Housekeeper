@@ -772,8 +772,8 @@ struct ShoeboxCheckerView: View {
     }
 }
 
-/// Lightweight wrapping layout so folder pills and filter chips never clip at narrow widths.
-private struct FlowWrapLayout: Layout {
+/// Lightweight wrapping layout so folder pills, tabs, and filter chips never clip at narrow widths.
+struct FlowWrapLayout: Layout {
     var spacing: CGFloat = 8
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
