@@ -1,5 +1,5 @@
-# Public release checkpoint — Housekeeper 0.38.34
+# Public release checkpoint — Housekeeper 0.38.35
 
-See `CHANGELOG.md` for the release changes and `docs/failures/` for the regression record (22 notes). This release rebuilds **Settings** in cohesive burgundy Liquid Glass (5 color-coded tabs), adds a zero-API-quota `releases/latest` redirect + `SHA256SUMS.txt` fallback for shared/VPN IPs when `api.github.com` returns 403/429, and adds a persistent in-app **Update Available** banner.
+See `CHANGELOG.md` for the release changes and `docs/failures/` for the regression record (25 notes). This release adds **Shoebox Checker** (safe dry-run project archive & build-clutter cleanup with Symlink-First Guard, same-volume Trash, Markdown recovery journals, and 61 adversarial tests), adds the generic **AI Workstation → Skills** tab, and integrates full adversarial safety, Route Sweep, updater, and local runtime hardening.
 
 Local maintainers should keep detailed private worklogs outside the public source tree.
