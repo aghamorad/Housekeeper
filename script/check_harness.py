@@ -465,6 +465,9 @@ if (
     and "probeTCPReachable(" in aia_src
     and '"/usr/bin/nc"' not in aia_src
     and "refreshInBackgroundIfNeeded(" in ov_src
+    and "volumeAvailableCapacityForImportantUsageKey" in ov_src
+    and "volumeAvailableCapacityForImportantUsageKey" in sv_src
+    and "diskGigabytes(" in sv_src
     and "timeout: TimeInterval = 5.0" in hd_src
     and "runBounded(" in dns_src
     and "func assessAll(" in sp_src

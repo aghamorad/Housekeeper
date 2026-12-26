@@ -1197,9 +1197,19 @@ enum HousekeepingCLI {
 
     private static func vitalsPayload() -> [String: Any] {
         let mem = MemoryBreakdown.readLive()
+        let rootURL = URL(fileURLWithPath: "/")
+        let rootValues = try? rootURL.resourceValues(forKeys: [
+            .volumeTotalCapacityKey,
+            .volumeAvailableCapacityForImportantUsageKey,
+            .volumeAvailableCapacityKey
+        ])
         let attrs = try? FileManager.default.attributesOfFileSystem(forPath: "/")
-        let diskTotal = (attrs?[.systemSize] as? NSNumber)?.int64Value ?? 0
-        let diskFree = (attrs?[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
+        let diskTotal = rootValues?.volumeTotalCapacity.map(Int64.init)
+            ?? (attrs?[.systemSize] as? NSNumber)?.int64Value ?? 0
+        let diskStrictFree = rootValues?.volumeAvailableCapacity.map(Int64.init)
+            ?? (attrs?[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
+        let diskFree = rootValues?.volumeAvailableCapacityForImportantUsage ?? diskStrictFree
+        let diskPurgeable = max(0, diskFree - diskStrictFree)
         let fda = PermissionProbe.hasFullDiskAccess()
         let freeMem = mem.totalBytes > mem.usedBytes ? mem.totalBytes - mem.usedBytes : 0
         return [
@@ -1216,7 +1226,9 @@ enum HousekeepingCLI {
             ],
             "diskRoot": [
                 "totalBytes": diskTotal,
-                "freeBytes": diskFree
+                "freeBytes": diskFree,
+                "strictFreeBytes": diskStrictFree,
+                "purgeableBytes": diskPurgeable
             ],
             "fullDiskAccess": fda
         ]

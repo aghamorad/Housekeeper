@@ -144,6 +144,9 @@ struct OverviewView: View {
         .onAppear {
             mostUsedApps.refreshInBackgroundIfNeeded()
         }
+        .onDisappear {
+            mostUsedApps.cancelBackgroundRefresh()
+        }
     }
 
     private func taskRow(_ name: String, _ detail: String, _ icon: String, colors: [Color], action: @escaping () -> Void) -> some View {
@@ -857,6 +860,7 @@ private struct OverviewStorageCard: View {
         let name: String
         let total: Int64
         let available: Int64
+        let purgeable: Int64
         var used: Int64 { max(0, total - available) }
         var fraction: Double { total > 0 ? Double(used) / Double(total) : 0 }
     }
@@ -870,10 +874,10 @@ private struct OverviewStorageCard: View {
                         .foregroundStyle(.secondary)
                     if let reading {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(reading.available.humanReadable)
+                            Text(reading.available.diskReadable)
                                 .zoomSystemFont(size: 28, weight: .semibold, design: .rounded)
                                 .monospacedDigit()
-                            Text("available of \(reading.total.humanReadable)")
+                            Text("available of \(reading.total.diskReadable)")
                                 .zoomSystemFont(size: 13)
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
@@ -905,7 +909,11 @@ private struct OverviewStorageCard: View {
 
                 HStack {
                     if let reading {
-                        Text("\(reading.used.humanReadable) used")
+                        if reading.purgeable >= 1_000_000_000 {
+                            Text("\(reading.used.diskReadable) used · includes \(reading.purgeable.diskReadable) macOS purgeable")
+                        } else {
+                            Text("\(reading.used.diskReadable) used")
+                        }
                         Spacer()
                         Text("\(Int((reading.fraction * 100).rounded()))% full")
                     } else {
@@ -922,9 +930,23 @@ private struct OverviewStorageCard: View {
         .task {
             let result = await Task.detached(priority: .utility) {
                 let home = FileManager.default.homeDirectoryForCurrentUser
-                guard let values = try? home.resourceValues(forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityKey, .volumeNameKey]),
-                      let total = values.volumeTotalCapacity, let available = values.volumeAvailableCapacity else { return nil as VolumeReading? }
-                return VolumeReading(name: values.volumeName ?? "Mac Storage", total: Int64(total), available: Int64(available))
+                guard let values = try? home.resourceValues(forKeys: [
+                    .volumeTotalCapacityKey,
+                    .volumeAvailableCapacityForImportantUsageKey,
+                    .volumeAvailableCapacityKey,
+                    .volumeNameKey
+                ]),
+                      let total = values.volumeTotalCapacity else { return nil as VolumeReading? }
+                let strict = values.volumeAvailableCapacity.map(Int64.init)
+                let important = values.volumeAvailableCapacityForImportantUsage
+                guard let available = important ?? strict else { return nil as VolumeReading? }
+                let purgeable = (important != nil && strict != nil) ? max(0, important! - strict!) : 0
+                return VolumeReading(
+                    name: values.volumeName ?? "Mac Storage",
+                    total: Int64(total),
+                    available: min(Int64(total), max(0, available)),
+                    purgeable: purgeable
+                )
             }.value
             withAnimation(reduceMotion ? nil : .spring(response: 0.55, dampingFraction: 0.86)) {
                 reading = result
@@ -1306,6 +1328,7 @@ final class MostUsedAppsStore: ObservableObject {
     private var historyEpoch = UUID()
     private var lastBackgroundRefreshAt = Date.distantPast
     private var isBackgroundRefreshInFlight = false
+    private var backgroundRefreshTask: Task<Void, Never>?
 
     init(
         defaults: UserDefaults? = nil,
@@ -1332,6 +1355,12 @@ final class MostUsedAppsStore: ObservableObject {
         }
     }
 
+    func cancelBackgroundRefresh() {
+        backgroundRefreshTask?.cancel()
+        backgroundRefreshTask = nil
+        isBackgroundRefreshInFlight = false
+    }
+
     /// Non-blocking refresh for Dashboard `.onAppear` so Spotlight + `/Applications`
     /// bundle enumeration never hitches the main UI thread on launch or tab switch.
     func refreshInBackgroundIfNeeded(minInterval: TimeInterval = 60) {
@@ -1348,22 +1377,27 @@ final class MostUsedAppsStore: ObservableObject {
         let maxCount = maxDisplayCount
         let ownBundleID = Bundle.main.bundleIdentifier?.lowercased()
 
-        Task.detached(priority: .utility) {
+        backgroundRefreshTask?.cancel()
+        backgroundRefreshTask = Task.detached(priority: .utility) {
+            guard !Task.isCancelled else { return }
             var pruned = false
             let validStored = stored.filter { rec in
                 let ok = Self.matchesBundleStatic(rec.bundleID, at: rec.path)
                 if !ok { pruned = true }
                 return ok
             }
+            guard !Task.isCancelled else { return }
             let spotlightEntries = includeMacHistory
                 ? Self.scanInstalledAppsStatic(searchRoots: roots, ownBundleID: ownBundleID)
                 : []
+            guard !Task.isCancelled else { return }
             let sorted = Self.mergeAndSort(spotlight: spotlightEntries, stored: validStored, maxDisplayCount: maxCount)
             let didPrune = pruned
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.isBackgroundRefreshInFlight = false
-                guard epoch == self.historyEpoch else { return }
+                self.backgroundRefreshTask = nil
+                guard !Task.isCancelled, epoch == self.historyEpoch else { return }
                 if didPrune {
                     self.saveStoredRecords(validStored)
                 }

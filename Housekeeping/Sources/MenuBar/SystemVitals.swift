@@ -138,6 +138,8 @@ struct VitalsSnapshot: Equatable, Sendable {
     var diskUsed: UInt64 = 0
     var diskTotal: UInt64 = 0
     var diskFree: UInt64 = 0
+    /// APFS purgeable portion included inside `diskFree` (local snapshots, caches macOS frees on demand).
+    var diskPurgeable: UInt64 = 0
     var externalVolumes: [ExternalVolume] = []
 
     var downPerSecond: Double = 0
@@ -955,7 +957,7 @@ final class SystemVitals: NSObject, ObservableObject {
         let cpu: Double
         let nextCPUBaseline: (busy: Double, total: Double)?
         let memory: MemoryBreakdown
-        let disk: (used: UInt64, total: UInt64, free: UInt64)
+        let disk: (used: UInt64, total: UInt64, free: UInt64, purgeable: UInt64)
         let externalVolumes: [ExternalVolume]
         let network: (down: Double, up: Double)
         let nextInterfaces: [String: (rx: UInt32, tx: UInt32)]
@@ -1033,6 +1035,7 @@ final class SystemVitals: NSObject, ObservableObject {
                 next.diskUsed = output.disk.used
                 next.diskTotal = output.disk.total
                 next.diskFree = output.disk.free
+                next.diskPurgeable = output.disk.purgeable
                 next.externalVolumes = output.externalVolumes
                 next.downPerSecond = output.network.down
                 next.upPerSecond = output.network.up
@@ -1179,12 +1182,33 @@ final class SystemVitals: NSObject, ObservableObject {
         return min(1, max(0, busyDelta / totalDelta))
     }
 
-    nonisolated private static func readDiskStatic() -> (used: UInt64, total: UInt64, free: UInt64) {
+    /// Reads macOS Finder-matching available disk space (`volumeAvailableCapacityForImportantUsageKey`,
+    /// which includes APFS purgeable snapshots/caches macOS frees automatically) alongside the purgeable delta.
+    nonisolated private static func readDiskStatic() -> (used: UInt64, total: UInt64, free: UInt64, purgeable: UInt64) {
+        let rootURL = URL(fileURLWithPath: "/")
+        if let values = try? rootURL.resourceValues(forKeys: [
+            .volumeTotalCapacityKey,
+            .volumeAvailableCapacityForImportantUsageKey,
+            .volumeAvailableCapacityKey
+        ]),
+           let totalInt = values.volumeTotalCapacity, totalInt > 0 {
+            let total = UInt64(totalInt)
+            let strict = values.volumeAvailableCapacity.map { UInt64(max(0, $0)) }
+            let important = values.volumeAvailableCapacityForImportantUsage.map { UInt64(max(0, $0)) }
+            let free = min(total, important ?? strict ?? 0)
+            let purgeable: UInt64
+            if let important, let strict, important > strict {
+                purgeable = important - strict
+            } else {
+                purgeable = 0
+            }
+            return (total > free ? total - free : 0, total, free, purgeable)
+        }
         guard let attributes = try? FileManager.default.attributesOfFileSystem(forPath: "/"),
               let total = (attributes[.systemSize] as? NSNumber)?.uint64Value,
               let free = (attributes[.systemFreeSize] as? NSNumber)?.uint64Value,
-              total > 0 else { return (0, 0, 0) }
-        return (total > free ? total - free : 0, total, free)
+              total > 0 else { return (0, 0, 0, 0) }
+        return (total > free ? total - free : 0, total, free, 0)
     }
 
     nonisolated private static func readExternalVolumesStatic() -> [ExternalVolume] {
@@ -1686,6 +1710,16 @@ enum VitalsFormat {
 
     static func gigabytes(_ bytes: UInt64) -> String {
         let gigabytes = Double(bytes) / 1_073_741_824
+        return gigabytes >= 100 ? String(format: "%.0f GB", gigabytes) : String(format: "%.1f GB", gigabytes)
+    }
+
+    /// Disk storage formatted in decimal gigabytes (1 GB = 1,000,000,000 bytes)
+    /// to match macOS Finder and System Settings -> Storage.
+    static func diskGigabytes(_ bytes: UInt64) -> String {
+        let gigabytes = Double(bytes) / 1_000_000_000
+        if gigabytes >= 1000 {
+            return String(format: "%.2f TB", gigabytes / 1000)
+        }
         return gigabytes >= 100 ? String(format: "%.0f GB", gigabytes) : String(format: "%.1f GB", gigabytes)
     }
 

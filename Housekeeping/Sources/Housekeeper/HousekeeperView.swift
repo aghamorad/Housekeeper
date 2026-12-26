@@ -479,9 +479,18 @@ struct HousekeeperView: View {
         // in a view and never reaches the model, so old Disk Browser snapshots used
         // to be quoted as if they were current. Read the volume at question time.
         let home = FileManager.default.homeDirectoryForCurrentUser
-        if let values = try? home.resourceValues(forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityKey, .volumeNameKey]),
-           let total = values.volumeTotalCapacity, let available = values.volumeAvailableCapacity {
-            lines.append("Fresh reading right now: \(Int64(available).humanReadable) free of \(Int64(total).humanReadable) on \(values.volumeName ?? "the home volume"). Treat older Disk Browser or scan sizes as dated.")
+        if let values = try? home.resourceValues(forKeys: [
+            .volumeTotalCapacityKey,
+            .volumeAvailableCapacityForImportantUsageKey,
+            .volumeAvailableCapacityKey,
+            .volumeNameKey
+        ]),
+           let total = values.volumeTotalCapacity,
+           let available = values.volumeAvailableCapacityForImportantUsage ?? values.volumeAvailableCapacity.map(Int64.init) {
+            let strict = values.volumeAvailableCapacity.map(Int64.init) ?? available
+            let purgeable = max(0, available - strict)
+            let purgeNote = purgeable >= 1_000_000_000 ? " (including \(purgeable.diskReadable) macOS purgeable)" : ""
+            lines.append("Fresh reading right now: \(available.diskReadable) available\(purgeNote) of \(Int64(total).diskReadable) on \(values.volumeName ?? "the home volume"). Treat older Disk Browser or scan sizes as dated.")
         }
         lines.append("Screen behind this panel: " + (appState.workspace?.rawValue ?? (appState.showOverview ? "Overview" : "Scan results")))
         switch appState.scanState {

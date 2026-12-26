@@ -727,7 +727,7 @@ struct MenuBarPanel: View {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 reading(VitalsFormat.percent(snapshot.diskFraction))
                 Spacer(minLength: 2)
-                Text("\(VitalsFormat.gigabytes(snapshot.diskFree)) free")
+                Text("\(VitalsFormat.diskGigabytes(snapshot.diskFree)) free")
                     .zoomSystemFont(size: 10, design: .monospaced)
                     .foregroundStyle(HousekeepingInk.secondaryText)
                     .lineLimit(1)
@@ -1609,12 +1609,19 @@ struct MenuBarPanel: View {
             case .disk:
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     reading(VitalsFormat.percent(snapshot.diskFraction))
-                    Text("\(VitalsFormat.gigabytes(snapshot.diskFree)) free of \(VitalsFormat.gigabytes(snapshot.diskTotal))")
+                    Text("\(VitalsFormat.diskGigabytes(snapshot.diskFree)) free of \(VitalsFormat.diskGigabytes(snapshot.diskTotal))")
                         .zoomSystemFont(size: 10.5, design: .monospaced)
                         .foregroundStyle(HousekeepingInk.secondaryText)
                     Spacer(minLength: 2)
                 }
                 MeterBar(fraction: snapshot.diskFraction, color: diskColor)
+                if snapshot.diskPurgeable >= 1_000_000_000 {
+                    Text("Includes \(VitalsFormat.diskGigabytes(snapshot.diskPurgeable)) macOS purgeable space (freed automatically)")
+                        .zoomSystemFont(size: 10)
+                        .foregroundStyle(HousekeepingInk.secondaryText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
 
             case .network:
                 HStack(spacing: 12) {
@@ -1906,7 +1913,7 @@ struct MenuBarPanel: View {
                                         .zoomSystemFont(size: 12, weight: .semibold)
                                         .foregroundStyle(HousekeepingInk.text)
                                         .lineLimit(1)
-                                    Text("\(VitalsFormat.gigabytes(volume.freeBytes)) free of \(VitalsFormat.gigabytes(volume.totalBytes))")
+                                    Text("\(VitalsFormat.diskGigabytes(volume.freeBytes)) free of \(VitalsFormat.diskGigabytes(volume.totalBytes))")
                                         .zoomSystemFont(size: 10, design: .monospaced)
                                         .foregroundStyle(HousekeepingInk.secondaryText)
                                 }

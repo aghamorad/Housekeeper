@@ -220,10 +220,13 @@ extension HousekeeperTopic {
     }
 
     static func disk(_ snapshot: VitalsSnapshot) -> HousekeeperTopic {
+        let purgeableLine = snapshot.diskPurgeable >= 1_000_000_000
+            ? " (including \(VitalsFormat.diskGigabytes(snapshot.diskPurgeable)) of macOS purgeable space)"
+            : ""
         let facts: [String] = [
             "This is the volume macOS started from, not every disk attached to the Mac.",
             "macOS wants roughly a tenth of a volume free. Below about 5%, caches, updates and the sleep image start failing, and the machine slows down.",
-            "At the last reading \(VitalsFormat.gigabytes(snapshot.diskUsed)) of \(VitalsFormat.gigabytes(snapshot.diskTotal)) was in use, leaving \(VitalsFormat.gigabytes(snapshot.diskFree)) free.",
+            "At the last reading \(VitalsFormat.diskGigabytes(snapshot.diskUsed)) of \(VitalsFormat.diskGigabytes(snapshot.diskTotal)) was in use, leaving \(VitalsFormat.diskGigabytes(snapshot.diskFree)) available\(purgeableLine).",
             "This panel can say how full the volume is. It does not know which folders are taking the room — the disk browser on the main window measures them when you ask it to.",
         ]
 
@@ -233,7 +236,7 @@ extension HousekeeperTopic {
             label: VitalsFormat.percent(snapshot.diskFraction),
             tone: snapshot.diskFraction > 0.92 ? .broken : (snapshot.diskFraction > 0.85 ? .caution : .plain),
             facts: facts,
-            opener: "My disk is \(VitalsFormat.percent(snapshot.diskFraction)) full with \(VitalsFormat.gigabytes(snapshot.diskFree)) free. What is taking the space, and what is safe to do about it?"
+            opener: "My disk is \(VitalsFormat.percent(snapshot.diskFraction)) full with \(VitalsFormat.diskGigabytes(snapshot.diskFree)) available. What is taking the space, and what is safe to do about it?"
         )
     }
 

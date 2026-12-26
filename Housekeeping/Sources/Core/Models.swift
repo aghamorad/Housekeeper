@@ -372,6 +372,12 @@ extension Int64 {
         }
     }
 
+    /// Decimal disk capacity formatted the way macOS Finder and System Settings
+    /// report drives (1 GB = 1,000,000,000 bytes, matching `ByteCountFormatter.countStyle = .file`).
+    var diskReadable: String {
+        ByteCountFormatter.string(fromByteCount: self, countStyle: .file)
+    }
+
     /// The same size, except that nothing at all is not reported as "0 B".
     ///
     /// Zero is what the scanner leaves behind when it could not read a size, and

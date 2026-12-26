@@ -1863,6 +1863,10 @@ struct SafetyTests {
         try expect(hfCacheItem.readerGuide.whatItIs.contains("Hugging Face") && hfCacheItem.readerGuide.whatItIs.contains("NOT junk"),
                    "~/.cache/huggingface readerGuide must explain it stores downloaded AI/voice models and is NOT junk.")
 
+        let disk491 = Int64(491_330_000_000).diskReadable
+        try expect(disk491.contains("491") && disk491.contains("GB"),
+                   "Int64.diskReadable must format disk capacities in decimal GB matching macOS Finder (got '\(disk491)').")
+
         let batchEval = policy.assessAll([eligible, mislabeledDocument, omlxModelsItem])
         try expect(batchEval.assessments.count == 3
                    && batchEval.assessments[eligible.id]?.isEligible == true
