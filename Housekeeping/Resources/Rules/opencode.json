@@ -1,0 +1,32 @@
+{
+  "name": "OpenCode",
+  "bundleIdentifier": null,
+  "executableName": "opencode",
+  "knownPaths": [
+    {
+      "relativePath": ".config/opencode",
+      "category": "preferences",
+      "description": "OpenCode AI coding CLI configuration, providers, and skills."
+    },
+    {
+      "relativePath": ".local/share/opencode",
+      "category": "applicationData",
+      "description": "OpenCode session data and local state."
+    },
+    {
+      "relativePath": ".cache/opencode",
+      "category": "cache",
+      "description": "OpenCode temporary cache. Rebuildable on demand."
+    }
+  ],
+  "filePatterns": [],
+  "keywords": [
+    "opencode"
+  ],
+  "confidenceBoosters": [
+    "executableMatch"
+  ],
+  "installMethod": "directDownload",
+  "category": "ai",
+  "description": "OpenCode — terminal-based AI coding assistant."
+}

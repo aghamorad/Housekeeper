@@ -474,8 +474,12 @@ if (
     and "scanResultsRevision" in as_src
     and "assessmentCache" in as_src
     and "recomputeListCache(" in content_src
+    and "Identify & Remember" in content_src
     and '".cache", ".omlx"' in bs_src
+    and (ROOT / "Housekeeping/Sources/Cleanup/LearnedPathMemory.swift").is_file()
     and (ROOT / "Housekeeping/Resources/Rules/omlx.json").is_file()
+    and (ROOT / "Housekeeping/Resources/Rules/hermes.json").is_file()
+    and (ROOT / "Housekeeping/Resources/Rules/voicestudio.json").is_file()
     and (ROOT / "script/test_runtime_perf.py").is_file()
 ):
     ok("Lean runtime guards (off-main-thread sampling, O(1) Findings selection cache, LazyVStack popover, parallel AI Workstation + POSIX TCP probes, async Dashboard Spotlight, bounded CLI timeouts, on-demand FanController, oMLX/.cache rules, no background drag-region thrash) verified")

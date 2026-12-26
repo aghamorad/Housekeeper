@@ -1867,6 +1867,57 @@ struct SafetyTests {
         try expect(disk491.contains("491") && disk491.contains("GB"),
                    "Int64.diskReadable must format disk capacities in decimal GB matching macOS Finder (got '\(disk491)').")
 
+        // LearnedPathMemory persistence, O(1) lookup, secret-safe clues, and new AI/dev rules
+        for ruleFile in ["hermes.json", "cursor.json", "rust.json", "opencode.json", "dsh.json", "voicestudio.json"] {
+            let rURL = repoRoot.appendingPathComponent("Housekeeping/Resources/Rules/\(ruleFile)")
+            let rData = try Data(contentsOf: rURL)
+            let decoded = try JSONDecoder().decode(ApplicationRule.self, from: rData)
+            try expect(!decoded.name.isEmpty && !decoded.knownPaths.isEmpty,
+                       "Rule \(ruleFile) must decode cleanly with name and knownPaths.")
+        }
+
+        let learnedFile = quarantine.deletingLastPathComponent().appendingPathComponent("LearnedPaths.json")
+        let learnedMem = LearnedPathMemory(fileURL: learnedFile, homeDirectory: home)
+        let customFolder = home.appendingPathComponent(".custom-agent", isDirectory: true)
+        try fileManager.createDirectory(at: customFolder, withIntermediateDirectories: true)
+        try writeFile("secret=123", at: ".custom-agent/.env", in: home, modified: Date(), fileManager: fileManager)
+        try writeFile("{\"name\":\"custom-agent\",\"description\":\"A local helper tool\"}", at: ".custom-agent/package.json", in: home, modified: Date(), fileManager: fileManager)
+        try writeFile("ok", at: ".custom-agent/models/weights.safetensors", in: home, modified: Date(), fileManager: fileManager)
+
+        let safeClues = PathIdentifier.collectSafeClues(at: customFolder, fileManager: fileManager)
+        try expect(!safeClues.topEntries.contains(".env") && safeClues.packageName == "custom-agent" && safeClues.hasModelWeights,
+                   "PathIdentifier.collectSafeClues must redact .env secrets while reading safe package.json and model clues.")
+        try expect(PathIdentifier.isSensitiveFilename("oauth_token.json") && PathIdentifier.isSensitiveFilename("id_rsa") && !PathIdentifier.isSensitiveFilename("README.md"),
+                   "PathIdentifier.isSensitiveFilename must filter secrets/keys while allowing ordinary docs.")
+
+        let searchURL = PathIdentifier.safeWebSearchURL(folderName: ".hermes", parentName: "Users")
+        try expect(searchURL?.absoluteString.contains("duckduckgo.com") == true
+                   && searchURL?.absoluteString.contains("Users") == false
+                   && searchURL?.absoluteString.contains(".hermes") == true,
+                   "safeWebSearchURL must sanitize folder names and never leak user paths.")
+
+        let parsedAI = PathIdentifier.parseAIJSON(
+            "Here is the JSON: {\"displayName\":\"Hermes\",\"whatItIs\":\"Local AI agent home.\",\"whyItExists\":\"Stores profiles and skills.\",\"safetyNote\":\"Keep it if you use Hermes.\"}",
+            defaultName: ".hermes",
+            source: .localOMLX
+        )
+        try expect(parsedAI?.displayName == "Hermes" && parsedAI?.source == .localOMLX,
+                   "PathIdentifier.parseAIJSON must extract valid JSON from local AI replies.")
+
+        learnedMem.remember(
+            url: customFolder,
+            displayName: "Custom Agent",
+            whatItIs: "Stores Custom Agent state.",
+            whyItExists: "Created by Custom Agent.",
+            safetyNote: "Keep while using Custom Agent.",
+            source: .localInspection
+        )
+        let reloadedMem = LearnedPathMemory(fileURL: learnedFile, homeDirectory: home)
+        try expect(reloadedMem.lookup(url: customFolder)?.displayName == "Custom Agent",
+                   "LearnedPathMemory must persist and reload entries with O(1) lookup.")
+        try expect(reloadedMem.forget(url: customFolder) && reloadedMem.lookup(url: customFolder) == nil,
+                   "LearnedPathMemory.forget must remove the entry cleanly.")
+
         let batchEval = policy.assessAll([eligible, mislabeledDocument, omlxModelsItem])
         try expect(batchEval.assessments.count == 3
                    && batchEval.assessments[eligible.id]?.isEligible == true

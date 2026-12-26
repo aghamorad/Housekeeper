@@ -1,0 +1,23 @@
+{
+  "name": "DeepSeek Harness (DSH)",
+  "bundleIdentifier": null,
+  "executableName": "dsh",
+  "knownPaths": [
+    {
+      "relativePath": ".dsh",
+      "category": "applicationData",
+      "description": "DeepSeek Harness local plugins, skills, session history, and configuration. Persistent tool state, not junk."
+    }
+  ],
+  "filePatterns": [],
+  "keywords": [
+    "dsh",
+    "deepseek-harness"
+  ],
+  "confidenceBoosters": [
+    "executableMatch"
+  ],
+  "installMethod": "directDownload",
+  "category": "ai",
+  "description": "DeepSeek Harness — local AI CLI and plugin harness."
+}

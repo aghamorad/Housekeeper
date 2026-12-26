@@ -3579,6 +3579,11 @@ private struct DetailPane: View {
     @Environment(\.uiStyle) private var style
     let item: FoundItem?
 
+    @State private var isIdentifying = false
+    @State private var pendingIdentification: PathIdentifier.Identification?
+    @State private var pendingItemID: UUID?
+    @State private var identifyTask: Task<Void, Never>?
+
     var body: some View {
         Group {
             if let item {
@@ -3595,12 +3600,51 @@ private struct DetailPane: View {
             }
         }
         .frame(minWidth: 400, idealWidth: 460)
+        .onChange(of: item?.id) { newID in
+            if pendingItemID != newID {
+                identifyTask?.cancel()
+                identifyTask = nil
+                isIdentifying = false
+                pendingIdentification = nil
+                pendingItemID = nil
+            }
+        }
+        .onDisappear {
+            identifyTask?.cancel()
+            identifyTask = nil
+            isIdentifying = false
+        }
+    }
+
+    private func startIdentification(for item: FoundItem) {
+        identifyTask?.cancel()
+        isIdentifying = true
+        pendingIdentification = nil
+        pendingItemID = item.id
+        let targetURL = item.path
+        let category = item.category
+        let appName = item.primaryApplication?.name
+        let itemID = item.id
+
+        identifyTask = Task.detached(priority: .userInitiated) {
+            let result = await PathIdentifier.identify(url: targetURL, category: category, appName: appName)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard pendingItemID == itemID else { return }
+                isIdentifying = false
+                pendingIdentification = result
+                identifyTask = nil
+            }
+        }
     }
 
     private func content(for item: FoundItem) -> some View {
+        let _ = appState.learnedPathsRevision
         let assessment = appState.cleanupAssessment(for: item)
         let verdict = Verdict.of(assessment.decision)
         let guide = item.readerGuide
+        let learned = appState.learnedInfo(for: item.path)
+        let preview = (pendingItemID == item.id) ? pendingIdentification : nil
 
         return VStack(spacing: 0) {
             ScrollView {
@@ -3639,32 +3683,117 @@ private struct DetailPane: View {
                     // answers is "why", which is the question the verdict has just
                     // raised. It belongs here rather than in the footer below,
                     // which is already carrying three buttons in a narrow pane.
-                    ThemeButton(
-                        title: "Ask the Housekeeper About This",
-                        systemImage: "bubble.left.and.text.bubble.right",
-                        help: "Opens the housekeeper on this item. It explains the verdict above in plain English; it does not make one, and it cannot clean anything."
-                    ) {
-                        appState.showHousekeeper = true
+                    HStack(spacing: 8) {
+                        ThemeButton(
+                            title: "Ask the Housekeeper About This",
+                            systemImage: "bubble.left.and.text.bubble.right",
+                            help: "Opens the housekeeper on this item. It explains the verdict above in plain English; it does not make one, and it cannot clean anything."
+                        ) {
+                            appState.showHousekeeper = true
+                        }
+                    }
+
+                    HStack(spacing: 8) {
+                        ThemeButton(
+                            title: isIdentifying && pendingItemID == item.id
+                                ? "Identifying…"
+                                : (learned == nil ? "Identify & Remember" : "Re-Identify"),
+                            systemImage: "sparkles",
+                            isEnabled: !(isIdentifying && pendingItemID == item.id),
+                            help: "On-demand only: inspects safe non-secret folder clues (never reads keys/secrets) and uses Apple Intelligence or an already-loaded local AI model (never loads extra RAM) so Housekeeper can remember what this folder is."
+                        ) {
+                            startIdentification(for: item)
+                        }
+
+                        if let searchURL = PathIdentifier.safeWebSearchURL(
+                            folderName: item.path.lastPathComponent,
+                            parentName: item.path.deletingLastPathComponent().lastPathComponent
+                        ) {
+                            ThemeButton(
+                                title: "Look Up Online",
+                                systemImage: "globe",
+                                help: "Searches DuckDuckGo for the folder name only (never sends your username or full path)."
+                            ) {
+                                NSWorkspace.shared.open(searchURL)
+                            }
+                        }
+                    }
+
+                    if let preview {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "sparkles")
+                                    .zoomSystemFont(size: 12, weight: .semibold)
+                                    .foregroundStyle(style.accent)
+                                Text("Identified · \(preview.source.rawValue)")
+                                    .font(style.labelFont)
+                                    .foregroundStyle(style.accent)
+                                Spacer()
+                            }
+                            Text(preview.whatItIs)
+                                .font(style.bodyFont)
+                                .foregroundStyle(style.text)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text(preview.safetyNote)
+                                .font(style.bodyFont)
+                                .foregroundStyle(style.secondaryText)
+                                .fixedSize(horizontal: false, vertical: true)
+                            HStack(spacing: 8) {
+                                ThemeButton(
+                                    title: "Remember for Next Time",
+                                    systemImage: "bookmark.fill",
+                                    isPrimary: true,
+                                    help: "Saves this plain-English note locally in Housekeeper's LearnedPaths.json so future scans recognize this folder automatically."
+                                ) {
+                                    appState.rememberPath(url: item.path, identification: preview)
+                                    pendingIdentification = nil
+                                    pendingItemID = nil
+                                }
+                                ThemeButton(title: "Dismiss", help: "Close this suggestion without saving.") {
+                                    pendingIdentification = nil
+                                    pendingItemID = nil
+                                }
+                            }
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(style.rowSelection.opacity(0.55))
                     }
 
                     section("What this is") {
-                        Text(guide.whatItIs)
+                        if let learned {
+                            HStack(spacing: 8) {
+                                Text("Remembered · \(learned.source.rawValue)")
+                                    .font(style.labelFont)
+                                    .foregroundStyle(style.positive)
+                                Spacer()
+                                ThemeButton(
+                                    title: "Forget",
+                                    help: "Removes your saved note for this folder from LearnedPaths.json."
+                                ) {
+                                    appState.forgetLearnedPath(url: item.path)
+                                }
+                            }
+                            Text(learned.whatItIs)
+                        } else {
+                            Text(guide.whatItIs)
+                        }
                         Text("Housekeeping grouped it as: \(item.findingKind.tagline.lowercased()).")
                             .foregroundStyle(style.secondaryText)
-                        if item.isUndeclared {
-                            Text("Housekeeping has no entry that says what this path is. It measured it because it lives where unclaimed data collects. That says something about what Housekeeping knows, not about whether the contents matter.")
+                        if item.isUndeclared && learned == nil {
+                            Text("Housekeeping has no entry that says what this path is. Click \"Identify & Remember\" above to inspect safe folder clues and teach Housekeeper what it is for future scans.")
                                 .foregroundStyle(style.caution)
                         }
                     }
 
                     section("Why it is here") {
-                        Text(guide.whyItExists)
+                        Text(learned?.whyItExists ?? guide.whyItExists)
                         Text(item.findingKind.explanation)
                             .foregroundStyle(style.secondaryText)
                     }
 
                     section("Your data in it") {
-                        Text(guide.necessity)
+                        Text(learned?.safetyNote ?? guide.necessity)
                     }
 
                     section("If it is cleaned") {

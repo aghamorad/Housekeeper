@@ -1,0 +1,35 @@
+{
+  "name": "Cursor",
+  "bundleIdentifier": "com.todesktop.230313mzl4w4u92",
+  "executableName": "cursor",
+  "knownPaths": [
+    {
+      "relativePath": ".cursor",
+      "category": "applicationData",
+      "description": "Cursor AI editor extensions, MCP settings, and local agent state. Persistent editor state, not junk."
+    },
+    {
+      "relativePath": "Library/Application Support/Cursor",
+      "category": "applicationData",
+      "description": "Cursor editor profiles, workspace history, and extensions."
+    },
+    {
+      "relativePath": "Library/Caches/Cursor",
+      "category": "cache",
+      "description": "Cursor editor rebuildable caches."
+    }
+  ],
+  "filePatterns": [],
+  "keywords": [
+    "cursor",
+    "todesktop.230313mzl4w4u92"
+  ],
+  "confidenceBoosters": [
+    "bundleIdMatch",
+    "appNameMatch"
+  ],
+  "installMethod": "directDownload",
+  "homepageURL": "https://www.cursor.com/",
+  "category": "ai",
+  "description": "Cursor — AI-powered code editor."
+}

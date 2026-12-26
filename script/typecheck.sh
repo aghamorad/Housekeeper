@@ -40,6 +40,7 @@ mkdir -p "$BUILD_DIR/ModuleCache"
   "$ROOT_DIR/Housekeeping/Sources/Cleanup/CleanupModels.swift" \
   "$ROOT_DIR/Housekeeping/Sources/Cleanup/SafetyPolicy.swift" \
   "$ROOT_DIR/Housekeeping/Sources/Cleanup/ProtectionList.swift" \
+  "$ROOT_DIR/Housekeeping/Sources/Cleanup/LearnedPathMemory.swift" \
   "$ROOT_DIR/Housekeeping/Sources/Cleanup/SafeCleanupEngine.swift" \
   "$ROOT_DIR/Housekeeping/Sources/Cleanup/ProtectedDataPolicy.swift" \
   "$ROOT_DIR"/Housekeeping/Sources/Cleaner/*.swift \

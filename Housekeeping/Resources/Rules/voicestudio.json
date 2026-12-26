@@ -1,0 +1,33 @@
+{
+  "name": "VoiceStudio",
+  "bundleIdentifier": "com.voicestudio.app",
+  "executableName": "VoiceStudio",
+  "knownPaths": [
+    {
+      "relativePath": "Library/Application Support/VoiceStudio",
+      "category": "applicationData",
+      "description": "VoiceStudio voice profiles, cloned speaker clips, speech engines, and local audio studio data. Persistent user & studio data, not junk."
+    },
+    {
+      "relativePath": "Library/Caches/VoiceStudio",
+      "category": "cache",
+      "description": "VoiceStudio temporary audio/UI cache."
+    },
+    {
+      "relativePath": "Library/Logs/VoiceStudio",
+      "category": "logs",
+      "description": "VoiceStudio server and render logs."
+    }
+  ],
+  "filePatterns": [],
+  "keywords": [
+    "voicestudio"
+  ],
+  "confidenceBoosters": [
+    "bundleIdMatch",
+    "appNameMatch"
+  ],
+  "installMethod": "directDownload",
+  "category": "ai",
+  "description": "VoiceStudio — local Apple Silicon speech synthesis and voice cloning studio."
+}

@@ -505,6 +505,8 @@ final class AppState: ObservableObject {
     private var sweepTask: Task<Void, Never>?
 
     let protectionList: ProtectionList
+    let learnedPathMemory: LearnedPathMemory
+    @Published private(set) var learnedPathsRevision: Int = 0
     /// Rebuilt only when the list changes, and only ever read. Caching it here
     /// keeps a per-row assessment from re-deriving the whole list on every redraw.
     private var cleanupSafetyPolicy = CleanupSafetyPolicy()
@@ -532,6 +534,7 @@ final class AppState: ObservableObject {
 
         protectionList = ProtectionList()
         protectionEntries = protectionList.entries
+        learnedPathMemory = LearnedPathMemory()
 
         // The update feature's own left-alone list. Read once here so the Settings
         // section that offers things again shows the real list from the start.
@@ -568,6 +571,28 @@ final class AppState: ObservableObject {
         if scanState != .scanning && flowStep == .summary {
             guidedCleanupItems.removeAll(keepingCapacity: false)
         }
+    }
+
+    /// O(1) lookup for a path previously identified and remembered by Housekeeper.
+    func learnedInfo(for url: URL) -> LearnedPathMemory.Entry? {
+        learnedPathMemory.lookup(url: url)
+    }
+
+    func rememberPath(url: URL, identification: PathIdentifier.Identification) {
+        learnedPathMemory.remember(
+            url: url,
+            displayName: identification.displayName,
+            whatItIs: identification.whatItIs,
+            whyItExists: identification.whyItExists,
+            safetyNote: identification.safetyNote,
+            source: identification.source
+        )
+        learnedPathsRevision &+= 1
+    }
+
+    func forgetLearnedPath(url: URL) {
+        guard learnedPathMemory.forget(url: url) else { return }
+        learnedPathsRevision &+= 1
     }
 
     // MARK: - Leaving things alone

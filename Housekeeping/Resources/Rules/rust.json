@@ -1,0 +1,35 @@
+{
+  "name": "Rust / Cargo",
+  "bundleIdentifier": null,
+  "executableName": "cargo",
+  "knownPaths": [
+    {
+      "relativePath": ".cargo",
+      "category": "applicationData",
+      "description": "Rust Cargo home — holds installed Rust CLI binaries (~/.cargo/bin) and downloaded crate registry caches (~/.cargo/registry)."
+    },
+    {
+      "relativePath": ".cargo/registry",
+      "category": "cache",
+      "description": "Downloaded Rust Cargo crate source archives and index cache. Rebuildable on next cargo build."
+    },
+    {
+      "relativePath": ".rustup",
+      "category": "applicationData",
+      "description": "Rustup compiler toolchains and components (rustc, stdlib, targets)."
+    }
+  ],
+  "filePatterns": [],
+  "keywords": [
+    "cargo",
+    "rustup",
+    "rustc"
+  ],
+  "confidenceBoosters": [
+    "executableMatch"
+  ],
+  "installMethod": "directDownload",
+  "homepageURL": "https://www.rust-lang.org/",
+  "category": "development",
+  "description": "Rust programming language toolchain (rustup) and Cargo package manager."
+}

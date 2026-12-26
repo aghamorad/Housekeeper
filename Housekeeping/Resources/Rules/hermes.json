@@ -1,0 +1,35 @@
+{
+  "name": "Hermes Agent",
+  "bundleIdentifier": null,
+  "executableName": "hermes",
+  "knownPaths": [
+    {
+      "relativePath": ".hermes",
+      "category": "applicationData",
+      "description": "Hermes AI agent home — stores agent profiles, skills, session state, and local configuration. Persistent tool state, not junk.",
+      "inventoryDepth": 1
+    },
+    {
+      "relativePath": ".hermes/logs",
+      "category": "logs",
+      "description": "Hermes AI agent log files."
+    },
+    {
+      "relativePath": ".hermes/cache",
+      "category": "cache",
+      "description": "Hermes AI agent temporary cache."
+    }
+  ],
+  "filePatterns": [],
+  "keywords": [
+    "hermes",
+    "hermes-agent"
+  ],
+  "confidenceBoosters": [
+    "executableMatch",
+    "appNameMatch"
+  ],
+  "installMethod": "directDownload",
+  "category": "ai",
+  "description": "Hermes — local & routed AI agent runtime with profiles, skills, and MCP connectors."
+}

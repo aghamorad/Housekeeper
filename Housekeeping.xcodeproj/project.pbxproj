@@ -156,6 +156,7 @@
 		F10000C2 /* BookkeepingParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000C2; };
 		F10000C3 /* BookkeepingEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000C3; };
 		F10000C4 /* BookkeepingAIOrganizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000C4; };
+		F10000C7 /* LearnedPathMemory.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000C7; };
 		F10000C5 /* BookkeepingModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000C5; };
 		F10000C6 /* BookkeepingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000C6; };
 		F1000010 /* BackgroundItemsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000010; };
@@ -362,6 +363,7 @@
 		F20000C2 /* BookkeepingParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Bookkeeping/BookkeepingParser.swift; sourceTree = "<group>"; };
 		F20000C3 /* BookkeepingEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Bookkeeping/BookkeepingEngine.swift; sourceTree = "<group>"; };
 		F20000C4 /* BookkeepingAIOrganizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Bookkeeping/BookkeepingAIOrganizer.swift; sourceTree = "<group>"; };
+		F20000C7 /* LearnedPathMemory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Cleanup/LearnedPathMemory.swift; sourceTree = "<group>"; };
 		F20000C5 /* BookkeepingModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Bookkeeping/BookkeepingModel.swift; sourceTree = "<group>"; };
 		F20000C6 /* BookkeepingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UI/BookkeepingView.swift; sourceTree = "<group>"; };
 		F2000010 /* BackgroundItemsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UI/BackgroundItemsView.swift; sourceTree = "<group>"; };
@@ -465,6 +467,7 @@
 				F20000C2,
 				F20000C3,
 				F20000C4,
+				F20000C7,
 				F20000C5,
 				F20000C6,
 				F200020F,
@@ -741,6 +744,7 @@
 				F10000C2,
 				F10000C3,
 				F10000C4,
+				F10000C7,
 				F10000C5,
 				F10000C6,
 				F100000E,
