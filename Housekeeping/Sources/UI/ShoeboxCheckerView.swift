@@ -210,26 +210,28 @@ struct ShoeboxCheckerView: View {
                         ForEach(ShoeboxCategory.allCases.filter(\.isOptionalReviewCategory)) { category in
                             let enabled = store.config.includeOptionalCategories.contains(category)
                             HStack(alignment: .top, spacing: 10) {
-                                Toggle(isOn: Binding(
-                                    get: { enabled },
-                                    set: { _ in store.toggleOptionalCategory(category) }
-                                )) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        HStack(spacing: 6) {
-                                            Image(systemName: category.systemImage)
-                                                .zoomSystemFont(size: 12, weight: .semibold)
-                                                .foregroundStyle(style.accent)
-                                            Text(category.title)
-                                                .zoomSystemFont(size: 13, weight: .semibold)
-                                                .foregroundStyle(style.text)
-                                        }
-                                        Text(category.plainExplanation)
-                                            .font(style.smallFont)
-                                            .foregroundStyle(style.secondaryText)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                    }
+                                ThemeCheckbox(
+                                    isChecked: enabled,
+                                    help: "Include \(category.title) in read-only scan"
+                                ) {
+                                    store.toggleOptionalCategory(category)
                                 }
-                                .toggleStyle(.checkbox)
+                                .padding(.top, 2)
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: category.systemImage)
+                                            .zoomSystemFont(size: 12, weight: .semibold)
+                                            .foregroundStyle(style.accent)
+                                        Text(category.title)
+                                            .zoomSystemFont(size: 13, weight: .semibold)
+                                            .foregroundStyle(style.text)
+                                    }
+                                    Text(category.plainExplanation)
+                                        .font(style.smallFont)
+                                        .foregroundStyle(style.secondaryText)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
                             }
                         }
                     }
@@ -396,15 +398,13 @@ struct ShoeboxCheckerView: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
                 if item.canMoveToTrash {
-                    Toggle(isOn: Binding(
-                        get: { isSelected },
-                        set: { _ in store.toggleSelection(for: item) }
-                    )) {
-                        EmptyView()
+                    ThemeCheckbox(
+                        isChecked: isSelected,
+                        help: "Select \(item.displayName)"
+                    ) {
+                        store.toggleSelection(for: item)
                     }
-                    .toggleStyle(.checkbox)
                     .padding(.top, 2)
-                    .accessibilityLabel("Select \(item.displayName)")
                 } else {
                     Image(systemName: item.disposition.systemImage)
                         .zoomSystemFont(size: 14, weight: .semibold)
@@ -659,6 +659,7 @@ struct ShoeboxCheckerView: View {
                     store.addFolderViaPanel()
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -677,7 +678,9 @@ struct ShoeboxCheckerView: View {
                         .foregroundStyle(style.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                Spacer(minLength: 0)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -698,6 +701,7 @@ struct ShoeboxCheckerView: View {
                         .foregroundStyle(style.secondaryText)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
