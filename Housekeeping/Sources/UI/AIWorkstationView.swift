@@ -5,7 +5,8 @@
 //   2. Services     — Running MCP servers grouped by owning app + stuck LaunchAgents
 //   3. Permissions  — macOS 26/27 Accessibility / Screen Recording / Full Disk Access split
 //   4. Leftovers    — Orphaned uv archives, old emergency DB backups, stale .bak files
-//   5. Health       — Skill symlink parity, local AI endpoints, RAM fit, external-drive links
+//   5. Skills       — GitHub sync status, Desktop backup, connected apps, rollback & web tracker
+//   6. Health       — Local AI endpoints, RAM fit, external-drive links
 
 import SwiftUI
 import AppKit
@@ -16,6 +17,7 @@ struct AIWorkstationView: View {
         case services = "Services"
         case permissions = "Permissions"
         case leftovers = "Leftovers"
+        case skills = "Skills"
         case health = "Health"
 
         var id: String { rawValue }
@@ -26,6 +28,7 @@ struct AIWorkstationView: View {
             case .services: return "cpu"
             case .permissions: return "lock.shield"
             case .leftovers: return "trash"
+            case .skills: return "books.vertical"
             case .health: return "heart.text.square"
             }
         }
@@ -38,6 +41,8 @@ struct AIWorkstationView: View {
     @State private var previewProposal: AIWiringFixProposal? = nil
     @State private var confirmHermesRestart = false
     @State private var confirmTrashLeftovers = false
+    @State private var skillSearchQuery = ""
+    @State private var restoreTargetSkill: AISkillCatalogItem? = nil
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: true) {
@@ -64,6 +69,7 @@ struct AIWorkstationView: View {
                     case .services: servicesSection
                     case .permissions: permissionsSection
                     case .leftovers: leftoversSection
+                    case .skills: skillsSection
                     case .health: healthSection
                     }
                 }
@@ -90,6 +96,11 @@ struct AIWorkstationView: View {
             Button("Cancel", role: .cancel) { confirmTrashLeftovers = false }
         } message: {
             Text("Selected items are moved to macOS Trash — nothing is permanently deleted, so you can restore anything later.")
+        }
+        .sheet(item: $restoreTargetSkill) { skill in
+            restoreSkillSheet(skill)
+                .environment(\.uiStyle, style)
+                .housekeepingSurface(style)
         }
     }
 
@@ -172,6 +183,7 @@ struct AIWorkstationView: View {
         case .services: return store.snapshot.stuckAgents.count
         case .permissions: return store.snapshot.permissions.filter { $0.accessibility == .missing || $0.screenRecording == .missing || $0.fullDiskAccess == .missing }.count
         case .leftovers: return store.snapshot.leftovers.count
+        case .skills: return store.snapshot.skillsSync.needsAttention ? 1 : 0
         case .health: return store.snapshot.danglingSymlinks.count + store.snapshot.skillStores.filter { !$0.isHealthy }.count
         }
     }
@@ -546,7 +558,302 @@ struct AIWorkstationView: View {
         }
     }
 
-    // MARK: - Tab 5: Health
+    // MARK: - Tab 5: Skills
+
+    private var skillsSection: some View {
+        let sync = store.snapshot.skillsSync
+        let dotColor: Color = {
+            switch sync.syncState {
+            case "synced": return style.positive
+            case "offline", "behind", "diverged", "dirty", "ahead": return style.caution
+            default: return style.secondaryText
+            }
+        }()
+        let filteredSkills = sync.skills.filter { item in
+            let q = skillSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if q.isEmpty { return true }
+            return item.name.lowercased().contains(q) || item.description.lowercased().contains(q)
+        }
+
+        return VStack(alignment: .leading, spacing: 16) {
+            // Sync status hero card
+            ThemePanel(padding: 16) {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .top, spacing: 12) {
+                        Circle()
+                            .fill(dotColor)
+                            .frame(width: 11, height: 11)
+                            .padding(.top, 5)
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 8) {
+                                Text(sync.statusLabel)
+                                    .font(style.labelFont)
+                                    .foregroundStyle(style.text)
+                                if !sync.localCommit.isEmpty {
+                                    Text(sync.localCommit)
+                                        .zoomSystemFont(size: 11, weight: .semibold, design: .monospaced)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(Capsule().fill(style.groupingBackground))
+                                        .foregroundStyle(style.secondaryText)
+                                }
+                            }
+                            Text(sync.statusDetail.isEmpty ? "Local backup stays ready even when offline." : sync.statusDetail)
+                                .font(style.smallFont)
+                                .foregroundStyle(style.secondaryText)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer()
+                        Text("\(sync.canonicalSkillCount) skills")
+                            .zoomSystemFont(size: 12, weight: .semibold, design: .rounded)
+                            .foregroundStyle(style.accent)
+                    }
+
+                    HStack(spacing: 18) {
+                        Text("Last verified: \(AIWorkstationAuditor.formatFriendlyTimestamp(sync.lastSuccessfulCheckAt))")
+                            .font(style.smallFont)
+                            .foregroundStyle(style.secondaryText)
+                        Text("Desktop backup: \(AIWorkstationAuditor.formatFriendlyTimestamp(sync.lastBackupAt))")
+                            .font(style.smallFont)
+                            .foregroundStyle(style.secondaryText)
+                    }
+
+                    if !sync.dirtyFiles.isEmpty {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Uncommitted local files (\(sync.dirtyFiles.count)):")
+                                .zoomSystemFont(size: 11, weight: .semibold)
+                                .foregroundStyle(style.caution)
+                            ForEach(sync.dirtyFiles.prefix(6), id: \.self) { rel in
+                                Text(rel)
+                                    .zoomSystemFont(size: 11, design: .monospaced)
+                                    .foregroundStyle(style.secondaryText)
+                            }
+                        }
+                    }
+
+                    HStack(spacing: 10) {
+                        ThemeButton(
+                            title: store.isRunningSkillAction ? "Working…" : "Check Now",
+                            systemImage: "arrow.triangle.2.circlepath",
+                            isEnabled: !store.isRunningSkillAction && sync.hasSyncHelper,
+                            help: "Compare local skills against GitHub without overwriting changes"
+                        ) {
+                            store.checkSkillsOnline()
+                        }
+                        ThemeButton(
+                            title: "Sync & Backup",
+                            systemImage: "arrow.down.circle",
+                            isEnabled: !store.isRunningSkillAction && sync.hasSyncHelper,
+                            help: "Safely fast-forward if clean and update the Desktop backup folder"
+                        ) {
+                            store.syncSkillsNow()
+                        }
+                        ThemeButton(
+                            title: "Save Backup",
+                            systemImage: "externaldrive.badge.checkmark",
+                            isEnabled: !store.isRunningSkillAction && sync.hasSyncHelper,
+                            help: "Refresh the Desktop backup snapshot without touching the network"
+                        ) {
+                            store.saveSkillsBackup()
+                        }
+                        ThemeButton(
+                            title: "Open Backup",
+                            systemImage: "folder",
+                            isEnabled: true,
+                            help: "Reveal the backup folder and BACKUP_STATUS.md in Finder"
+                        ) {
+                            store.openSkillsBackupFolder()
+                        }
+                    }
+                }
+            }
+
+            // Connected local apps (symbolic links)
+            if !sync.stores.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Connected Apps (\(sync.stores.filter(\.isHealthy).count)/\(sync.stores.count) healthy)")
+                        .font(style.labelFont)
+                        .foregroundStyle(style.text)
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                        ForEach(sync.stores) { s in
+                            ThemePanel(padding: 10) {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(s.storeName)
+                                            .font(style.labelFont)
+                                            .foregroundStyle(style.text)
+                                        Text(s.displayPath)
+                                            .zoomSystemFont(size: 10, design: .monospaced)
+                                            .foregroundStyle(style.secondaryText)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer()
+                                    Text(s.isHealthy ? "\(s.linkedCount)/\(s.canonicalCount)" : "\(s.missingCount) missing")
+                                        .zoomSystemFont(size: 11, weight: .semibold, design: .rounded)
+                                        .foregroundStyle(s.isHealthy ? style.positive : style.caution)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Cloud web app tracker (separate uploaded copies)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Web App Copies (Manual Uploads)")
+                    .font(style.labelFont)
+                    .foregroundStyle(style.text)
+                ForEach(["ChatGPT Web", "Claude Web", "Gemini Gems"], id: \.self) { service in
+                    let rec = store.cloudUploads[service]
+                    let isCurrent = rec != nil && !sync.localCommit.isEmpty && rec?.uploadedCommit == sync.localCommit
+                    ThemePanel(padding: 12) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(service)
+                                    .font(style.labelFont)
+                                    .foregroundStyle(style.text)
+                                if let rec {
+                                    Text("Last uploaded: \(rec.uploadedCommit) · \(AIWorkstationAuditor.formatFriendlyTimestamp(rec.uploadedAt))")
+                                        .font(style.smallFont)
+                                        .foregroundStyle(style.secondaryText)
+                                } else {
+                                    Text("Not recorded yet. Track which revision you uploaded here.")
+                                        .font(style.smallFont)
+                                        .foregroundStyle(style.secondaryText)
+                                }
+                            }
+                            Spacer()
+                            if let _ = rec {
+                                Text(isCurrent ? "Up to date" : "Newer copy ready")
+                                    .zoomSystemFont(size: 11, weight: .semibold)
+                                    .foregroundStyle(isCurrent ? style.positive : style.caution)
+                            }
+                            ThemeButton(
+                                title: "Mark Uploaded",
+                                systemImage: "checkmark.circle",
+                                isEnabled: true,
+                                help: "Record that you uploaded the current revision to \(service)"
+                            ) {
+                                store.markCloudServiceUploaded(service)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Skills list & rollback
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Installed Skills (\(filteredSkills.count))")
+                        .font(style.labelFont)
+                        .foregroundStyle(style.text)
+                    Spacer()
+                    TextField("Search skills…", text: $skillSearchQuery)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(maxWidth: 260)
+                }
+
+                if filteredSkills.isEmpty {
+                    cleanStateCard(
+                        title: sync.skills.isEmpty ? "No skill list saved yet" : "No matching skills",
+                        detail: sync.skills.isEmpty ? "Click Check Now or Save Backup to catalog every skill in ~/Skills." : "Try a different search word."
+                    )
+                } else {
+                    ForEach(filteredSkills) { item in
+                        ThemePanel(padding: 12) {
+                            HStack(alignment: .top, spacing: 12) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 8) {
+                                        Text(item.name)
+                                            .font(style.labelFont)
+                                            .foregroundStyle(style.text)
+                                        if !item.sha256Short.isEmpty {
+                                            Text(item.sha256Short)
+                                                .zoomSystemFont(size: 10, design: .monospaced)
+                                                .foregroundStyle(style.secondaryText)
+                                        }
+                                    }
+                                    if !item.description.isEmpty {
+                                        Text(item.description)
+                                            .font(style.smallFont)
+                                            .foregroundStyle(style.secondaryText)
+                                            .lineLimit(2)
+                                    }
+                                }
+                                Spacer()
+                                ThemeButton(
+                                    title: "Restore…",
+                                    systemImage: "clock.arrow.circlepath",
+                                    isEnabled: !sync.recentCommits.isEmpty && sync.hasSyncHelper && !store.isRunningSkillAction,
+                                    help: "Restore an earlier saved revision of \(item.name) (backs up current copy to Trash first)"
+                                ) {
+                                    restoreTargetSkill = item
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func restoreSkillSheet(_ skill: AISkillCatalogItem) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text("Restore \(skill.name)")
+                    .font(style.titleFont)
+                    .foregroundStyle(style.text)
+                Spacer()
+                ThemeButton(title: "Close", systemImage: "xmark", isEnabled: true) {
+                    restoreTargetSkill = nil
+                }
+            }
+            Text("Pick a saved revision below. Your current copy is safely moved to macOS Trash before replacing it.")
+                .font(style.smallFont)
+                .foregroundStyle(style.secondaryText)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(store.snapshot.skillsSync.recentCommits) { commit in
+                        ThemePanel(padding: 12) {
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 8) {
+                                        Text(commit.shortSHA)
+                                            .zoomSystemFont(size: 12, weight: .semibold, design: .monospaced)
+                                            .foregroundStyle(style.accent)
+                                        Text(String(commit.date.prefix(10)))
+                                            .zoomSystemFont(size: 11)
+                                            .foregroundStyle(style.secondaryText)
+                                    }
+                                    Text(commit.subject)
+                                        .font(style.smallFont)
+                                        .foregroundStyle(style.text)
+                                        .lineLimit(2)
+                                }
+                                Spacer()
+                                ThemeButton(
+                                    title: "Restore",
+                                    systemImage: "arrow.uturn.backward",
+                                    isEnabled: !store.isRunningSkillAction
+                                ) {
+                                    let name = skill.name
+                                    let sha = commit.sha
+                                    restoreTargetSkill = nil
+                                    store.restoreSkill(name, toCommit: sha)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .frame(minHeight: 240, maxHeight: 380)
+        }
+        .padding(24)
+        .frame(width: 580)
+    }
+
+    // MARK: - Tab 6: Health
 
     private var healthSection: some View {
         VStack(alignment: .leading, spacing: 16) {

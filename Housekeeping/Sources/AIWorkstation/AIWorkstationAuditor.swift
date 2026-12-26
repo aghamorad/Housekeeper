@@ -118,6 +118,76 @@ struct AISkillStoreHealth: Identifiable, Equatable, Sendable {
     var isHealthy: Bool { brokenLinks.isEmpty && missingCount == 0 }
 }
 
+struct AISkillCommitEntry: Identifiable, Equatable, Codable, Sendable {
+    var id: String { sha }
+    let sha: String
+    let shortSHA: String
+    let date: String
+    let subject: String
+
+    enum CodingKeys: String, CodingKey {
+        case sha
+        case shortSHA = "short_sha"
+        case date
+        case subject
+    }
+}
+
+struct AISkillCatalogItem: Identifiable, Equatable, Codable, Sendable {
+    var id: String { name }
+    let name: String
+    let description: String
+    let sha256Short: String
+    let modifiedAt: String
+    let sizeBytes: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case name
+        case description
+        case sha256Short = "sha256_short"
+        case modifiedAt = "modified_at"
+        case sizeBytes = "size_bytes"
+    }
+}
+
+struct AISkillCloudUploadEntry: Equatable, Codable, Sendable {
+    let service: String
+    let uploadedCommit: String
+    let uploadedAt: String
+}
+
+struct AISkillsSyncSnapshot: Equatable, Sendable {
+    var syncState: String = "local_only"
+    var statusLabel: String = "Not checked online yet"
+    var statusDetail: String = "Click Check Now to compare your local skills with GitHub."
+    var role: String = "publisher"
+    var repoPath: String = ""
+    var canonicalPath: String = ""
+    var backupDir: String = ""
+    var remoteBranch: String = "origin/main"
+    var lastCheckAt: String? = nil
+    var lastSuccessfulCheckAt: String? = nil
+    var lastBackupAt: String? = nil
+    var localCommit: String = ""
+    var localCommitSubject: String = ""
+    var remoteCommit: String = ""
+    var aheadCount: Int = 0
+    var behindCount: Int = 0
+    var dirtyFiles: [String] = []
+    var canonicalSkillCount: Int = 0
+    var stores: [AISkillStoreHealth] = []
+    var recentCommits: [AISkillCommitEntry] = []
+    var skills: [AISkillCatalogItem] = []
+    var hasSyncHelper: Bool = false
+
+    static let empty = AISkillsSyncSnapshot()
+
+    var needsAttention: Bool {
+        syncState == "offline" || syncState == "behind" || syncState == "diverged"
+            || stores.contains { !$0.isHealthy }
+    }
+}
+
 struct AIEndpointStatus: Identifiable, Equatable, Sendable {
     let id: String
     let label: String
@@ -147,6 +217,7 @@ struct AIWorkstationSnapshot: Equatable, Sendable {
     var leftovers: [AILeftoverItem] = []
     var canonicalSkillCount: Int = 0
     var skillStores: [AISkillStoreHealth] = []
+    var skillsSync: AISkillsSyncSnapshot = .empty
     var danglingSymlinks: [String] = []
     var mountedExternalVolumes: [String] = []
     var awdlPresent: Bool = false
@@ -170,8 +241,12 @@ final class AIWorkstationStore: ObservableObject {
     @Published var lastError: String? = nil
     @Published var selectedLeftoverIDs: Set<String> = []
     @Published var customEndpointInput: String = ""
+    @Published var cloudUploads: [String: AISkillCloudUploadEntry] = [:]
+    @Published private(set) var isRunningSkillAction = false
 
-    private init() {}
+    private init() {
+        cloudUploads = AIWorkstationAuditor.loadCloudUploads()
+    }
 
     func refreshIfEmpty() {
         guard snapshot.scannedConfigCount == 0 && !isScanning else { return }
@@ -275,6 +350,70 @@ final class AIWorkstationStore: ObservableObject {
     func loadCustomEndpoints() -> [String] {
         UserDefaults.standard.stringArray(forKey: Self.customEndpointsKey) ?? []
     }
+
+    func checkSkillsOnline() {
+        runSkillHelper(args: ["--check"], workingMessage: "Checking GitHub for skill updates…")
+    }
+
+    func syncSkillsNow() {
+        runSkillHelper(args: ["--sync"], workingMessage: "Syncing skills and updating Desktop backup…")
+    }
+
+    func saveSkillsBackup() {
+        runSkillHelper(args: ["--backup-only"], workingMessage: "Updating Desktop backup…")
+    }
+
+    func restoreSkill(_ skillName: String, toCommit sha: String) {
+        runSkillHelper(args: ["--restore", skillName, sha], workingMessage: "Restoring \(skillName) from \(String(sha.prefix(7)))…")
+    }
+
+    func markCloudServiceUploaded(_ service: String) {
+        let rev = snapshot.skillsSync.localCommit.isEmpty ? "local" : snapshot.skillsSync.localCommit
+        let now = ISO8601DateFormatter().string(from: Date())
+        cloudUploads[service] = AISkillCloudUploadEntry(service: service, uploadedCommit: rev, uploadedAt: now)
+        AIWorkstationAuditor.saveCloudUploads(cloudUploads)
+        statusMessage = "Recorded \(service) as uploaded at revision \(rev)."
+        lastError = nil
+    }
+
+    func openSkillsBackupFolder() {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let raw = snapshot.skillsSync.backupDir.isEmpty ? "\(home)/Desktop/AI Skills Backup" : snapshot.skillsSync.backupDir
+        let target = FileManager.default.fileExists(atPath: raw) ? raw : "\(home)/Skills"
+        NSWorkspace.shared.open(URL(fileURLWithPath: target))
+    }
+
+    private func runSkillHelper(args: [String], workingMessage: String) {
+        guard !isRunningSkillAction else { return }
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        guard let helper = AIWorkstationAuditor.resolveSkillsSyncHelper(home: home) else {
+            lastError = "No automatic sync helper script was found on this Mac. Local skill links are still shown below."
+            return
+        }
+        isRunningSkillAction = true
+        statusMessage = workingMessage
+        lastError = nil
+        Task.detached(priority: .userInitiated) {
+            let result = HousekeeperDiagnostics.runCommand("/usr/bin/python3", arguments: [helper] + args)
+            let updatedSync = AIWorkstationAuditor.loadSkillsSyncSnapshot(home: home)
+            await MainActor.run {
+                self.snapshot.skillsSync = updatedSync
+                if !updatedSync.stores.isEmpty {
+                    self.snapshot.canonicalSkillCount = updatedSync.canonicalSkillCount
+                    self.snapshot.skillStores = updatedSync.stores
+                }
+                self.isRunningSkillAction = false
+                if result.status == 0 {
+                    let trimmed = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
+                    self.statusMessage = trimmed.isEmpty ? updatedSync.statusLabel : trimmed
+                } else {
+                    let trimmed = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
+                    self.lastError = trimmed.isEmpty ? "Skill sync action did not finish cleanly." : trimmed
+                    self.statusMessage = nil
+                }
+            }
+        }
+    }
 }
 
 // MARK: - Pure & IO Auditor Engine
@@ -336,10 +475,11 @@ enum AIWorkstationAuditor {
         // 5. Leftovers
         snap.leftovers = scanLeftovers(home: homeDirectory)
 
-        // 6. Skills sync parity
+        // 6. Skills sync parity & online/backup status
         let skillResult = scanSkillsParity(home: homeDirectory)
         snap.canonicalSkillCount = skillResult.canonicalCount
         snap.skillStores = skillResult.stores
+        snap.skillsSync = loadSkillsSyncSnapshot(home: homeDirectory, fallbackCount: skillResult.canonicalCount, fallbackStores: skillResult.stores)
 
         // 7. External drives & dangling symlinks
         snap.mountedExternalVolumes = scanMountedExternalVolumes()
@@ -1072,6 +1212,140 @@ enum AIWorkstationAuditor {
             ))
         }
         return (canonical.count, stores)
+    }
+
+    // MARK: Skills Sync Status, Backup & Cloud Tracker
+
+    nonisolated static func skillsSyncConfigDir(home: String = FileManager.default.homeDirectoryForCurrentUser.path) -> String {
+        "\(home)/.config/c3po-skills-sync"
+    }
+
+    nonisolated static func resolveSkillsSyncHelper(home: String) -> String? {
+        let fm = FileManager.default
+        let configPath = "\(skillsSyncConfigDir(home: home))/config.json"
+        if let data = fm.contents(atPath: configPath),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let configured = obj["helper_path"] as? String,
+           !configured.isEmpty,
+           fm.fileExists(atPath: configured) {
+            return configured
+        }
+        let candidates = [
+            "\(home)/C3PO/Tools/skills-cloud-sync.py",
+            "\(home)/Skills/auto-skill-learning/scripts/skills-cloud-sync.py"
+        ]
+        return candidates.first { fm.fileExists(atPath: $0) }
+    }
+
+    nonisolated static func loadCloudUploads(home: String = FileManager.default.homeDirectoryForCurrentUser.path) -> [String: AISkillCloudUploadEntry] {
+        let path = "\(skillsSyncConfigDir(home: home))/cloud-uploads.json"
+        guard let data = FileManager.default.contents(atPath: path),
+              let decoded = try? JSONDecoder().decode([String: AISkillCloudUploadEntry].self, from: data) else {
+            return [:]
+        }
+        return decoded
+    }
+
+    nonisolated static func saveCloudUploads(_ entries: [String: AISkillCloudUploadEntry], home: String = FileManager.default.homeDirectoryForCurrentUser.path) {
+        let dir = skillsSyncConfigDir(home: home)
+        let fm = FileManager.default
+        try? fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let path = "\(dir)/cloud-uploads.json"
+        guard let data = try? JSONEncoder().encode(entries) else { return }
+        try? data.write(to: URL(fileURLWithPath: path), options: .atomic)
+    }
+
+    nonisolated static func loadSkillsSyncSnapshot(
+        home: String,
+        fallbackCount: Int = 0,
+        fallbackStores: [AISkillStoreHealth] = []
+    ) -> AISkillsSyncSnapshot {
+        let fm = FileManager.default
+        let hasHelper = resolveSkillsSyncHelper(home: home) != nil
+        let statusPath = "\(skillsSyncConfigDir(home: home))/status.json"
+
+        var snap = AISkillsSyncSnapshot()
+        snap.canonicalPath = "\(home)/Skills"
+        snap.backupDir = "\(home)/Desktop/AI Skills Backup"
+        snap.canonicalSkillCount = fallbackCount
+        snap.stores = fallbackStores
+        snap.hasSyncHelper = hasHelper
+
+        if let data = fm.contents(atPath: statusPath),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            snap.syncState = (obj["sync_state"] as? String) ?? "local_only"
+            snap.statusLabel = (obj["status_label"] as? String) ?? "Not checked online yet"
+            snap.statusDetail = (obj["status_detail"] as? String) ?? ""
+            snap.role = (obj["role"] as? String) ?? "publisher"
+            snap.repoPath = (obj["repo_path"] as? String) ?? ""
+            snap.canonicalPath = (obj["canonical_path"] as? String) ?? snap.canonicalPath
+            snap.backupDir = (obj["backup_dir"] as? String) ?? snap.backupDir
+            snap.remoteBranch = (obj["remote_branch"] as? String) ?? "origin/main"
+            snap.lastCheckAt = obj["last_check_at"] as? String
+            snap.lastSuccessfulCheckAt = obj["last_successful_check_at"] as? String
+            snap.lastBackupAt = obj["last_backup_at"] as? String
+            snap.localCommit = (obj["local_commit"] as? String) ?? ""
+            snap.localCommitSubject = (obj["local_commit_subject"] as? String) ?? ""
+            snap.remoteCommit = (obj["remote_commit"] as? String) ?? ""
+            snap.aheadCount = (obj["ahead_count"] as? Int) ?? 0
+            snap.behindCount = (obj["behind_count"] as? Int) ?? 0
+            snap.dirtyFiles = (obj["dirty_files"] as? [String]) ?? []
+            if let count = obj["canonical_skill_count"] as? Int {
+                snap.canonicalSkillCount = count
+            }
+            if let rawStores = obj["stores"] as? [[String: Any]] {
+                let parsed: [AISkillStoreHealth] = rawStores.compactMap { row in
+                    guard let name = row["name"] as? String,
+                          let path = row["path"] as? String else { return nil }
+                    let linked = (row["linked"] as? Int) ?? 0
+                    let canonical = (row["canonical"] as? Int) ?? snap.canonicalSkillCount
+                    let broken = (row["broken"] as? [String]) ?? []
+                    let missing = (row["missing"] as? Int) ?? 0
+                    return AISkillStoreHealth(
+                        id: path,
+                        storeName: name,
+                        displayPath: path,
+                        linkedCount: linked,
+                        canonicalCount: canonical,
+                        brokenLinks: broken,
+                        missingCount: missing
+                    )
+                }
+                if !parsed.isEmpty { snap.stores = parsed }
+            }
+            if let rawCommits = obj["recent_commits"] as? [[String: Any]],
+               let cData = try? JSONSerialization.data(withJSONObject: rawCommits),
+               let decoded = try? JSONDecoder().decode([AISkillCommitEntry].self, from: cData) {
+                snap.recentCommits = decoded
+            }
+            if let rawSkills = obj["skills"] as? [[String: Any]],
+               let sData = try? JSONSerialization.data(withJSONObject: rawSkills),
+               let decoded = try? JSONDecoder().decode([AISkillCatalogItem].self, from: sData) {
+                snap.skills = decoded
+            }
+        } else if fallbackCount > 0 {
+            snap.syncState = "local_only"
+            snap.statusLabel = hasHelper ? "Not checked online yet" : "Local skills only"
+            snap.statusDetail = hasHelper
+                ? "Click Check Now to compare your \(fallbackCount) local skills with GitHub."
+                : "Found \(fallbackCount) local skills. Add a sync helper to check GitHub automatically."
+        }
+        return snap
+    }
+
+    nonisolated static func formatFriendlyTimestamp(_ iso: String?) -> String {
+        guard let iso, !iso.isEmpty else { return "Never" }
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        var date = parser.date(from: iso)
+        if date == nil {
+            parser.formatOptions = [.withInternetDateTime]
+            date = parser.date(from: iso)
+        }
+        guard let resolved = date else { return iso }
+        let fmt = DateFormatter()
+        fmt.dateFormat = "MMM d, yyyy — HH:mm"
+        return fmt.string(from: resolved)
     }
 
     // MARK: External Drives & Dangling Symlinks
