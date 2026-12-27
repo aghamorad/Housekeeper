@@ -1984,6 +1984,16 @@ struct SafetyTests {
         try expect(cost(".gradle/caches").isDownload, "Gradle's cache has to come back over the network.")
         try expect(cost(".cache/uv").isDownload, "uv's cache has to come back over the network.")
         try expect(cost(".cache/codex-runtimes").isDownload, "Codex's runtime is downloaded again.")
+        try expect(cost(".nuget/packages").isDownload, "NuGet's package cache is downloaded again.")
+        try expect(cost(".local/share/NuGet/http-cache").isDownload, "NuGet's HTTP cache is downloaded again.")
+        try expect(cost(".hermes/cache/pnpm").isDownload, "Hermes's pnpm cache is downloaded again.")
+        try expect(cost(".hermes/cache/uv").isDownload, "Hermes's uv cache is downloaded again.")
+        try expect(ModelStorageGuard.isDisposableAIJunk(home.appendingPathComponent(".hermes/cache/pnpm"), home: home),
+                   "Hermes pnpm cache is disposable AI junk.")
+        try expect(ModelStorageGuard.isDisposableAIJunk(home.appendingPathComponent(".hermes/cache/uv"), home: home),
+                   "Hermes uv cache is disposable AI junk.")
+        try expect(!ModelStorageGuard.isDisposableAIJunk(home.appendingPathComponent(".hermes/profiles/default/config.yaml"), home: home),
+                   "Hermes user profiles are never disposable AI junk.")
         try expect(!cost("Library/Caches/com.example.app").isDownload, "An ordinary app cache is rebuilt on this Mac.")
         try expect(!cost("Library/Developer/Xcode/DerivedData").isDownload, "DerivedData is built again locally.")
         try expect(refusal(home.appendingPathComponent("Library/Containers/com.example.app")) != nil, "A sandboxed container is never swept.")
@@ -2005,6 +2015,68 @@ struct SafetyTests {
             refusal(home.appendingPathComponent("Library/Application Support/Caches/com.example.app")) == nil,
             "The Caches folder inside Application Support is a cache in all but name."
         )
+        try expect(
+            refusal(URL(fileURLWithPath: "/private/tmp")) != nil,
+            "The /private/tmp root itself is never swept."
+        )
+        try expect(
+            refusal(URL(fileURLWithPath: "/private/var/folders/7z/test/X/com.google.Chrome.code_sign_clone")) != nil,
+            "APFS clone bucket X/ under /private/var/folders is never swept."
+        )
+        try expect(
+            refusal(URL(fileURLWithPath: "/private/var/folders/7z/test/T")) != nil,
+            "The per-user temp root T/ itself is never swept."
+        )
+        try expect(
+            refusal(URL(fileURLWithPath: "/private/tmp/stale-build-dir")) == nil,
+            "An individual stale item inside /private/tmp is eligible for sweep."
+        )
+        try expect(
+            refusal(URL(fileURLWithPath: "/private/var/folders/7z/test/C/clang")) == nil,
+            "A rebuildable compiler cache inside per-user C/ is eligible for sweep."
+        )
+
+        // Stale user-owned temp leftovers scanner: catches old items, skips active ones,
+        // skips system UI caches in C/, and never touches X/ APFS clones.
+        let fakeTmp = testRoot.appendingPathComponent("fake-tmp", isDirectory: true)
+        let fakeDarwinRoot = testRoot.appendingPathComponent("fake-darwin", isDirectory: true)
+        let fakeT = fakeDarwinRoot.appendingPathComponent("T", isDirectory: true)
+        let fakeC = fakeDarwinRoot.appendingPathComponent("C", isDirectory: true)
+        let fakeX = fakeDarwinRoot.appendingPathComponent("X", isDirectory: true)
+        for dir in [fakeTmp, fakeT, fakeC, fakeX] {
+            try fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        let oldDate = Date().addingTimeInterval(-12 * 60 * 60)
+        let staleTmpDir = fakeTmp.appendingPathComponent("stale-agent-build", isDirectory: true)
+        let freshTmpDir = fakeTmp.appendingPathComponent("active-agent-build", isDirectory: true)
+        let clangCacheDir = fakeC.appendingPathComponent("clang", isDirectory: true)
+        let dockCacheDir = fakeC.appendingPathComponent("com.apple.dock.iconcache", isDirectory: true)
+        let chromeCloneDir = fakeX.appendingPathComponent("com.google.Chrome.code_sign_clone", isDirectory: true)
+        for dir in [staleTmpDir, freshTmpDir, clangCacheDir, dockCacheDir, chromeCloneDir] {
+            try fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        let twoMB = Data(repeating: 0x41, count: 2 * 1024 * 1024)
+        let elevenMB = Data(repeating: 0x42, count: 11 * 1024 * 1024)
+        try twoMB.write(to: staleTmpDir.appendingPathComponent("artifact.bin"))
+        try twoMB.write(to: freshTmpDir.appendingPathComponent("artifact.bin"))
+        try elevenMB.write(to: clangCacheDir.appendingPathComponent("module.pcm"))
+        try elevenMB.write(to: dockCacheDir.appendingPathComponent("icons.bin"))
+        try elevenMB.write(to: chromeCloneDir.appendingPathComponent("clone.bin"))
+        for dir in [staleTmpDir, clangCacheDir, dockCacheDir, chromeCloneDir] {
+            try fileManager.setAttributes([.modificationDate: oldDate], ofItemAtPath: dir.path)
+        }
+        let tempScanner = CleanerScanner(
+            home: home,
+            tempRoot: fakeTmp,
+            userTempRoot: fakeT,
+            minTempAge: 6 * 60 * 60
+        )
+        let tempFound = Set(tempScanner.userTempLeftovers().map(\.name))
+        try expect(tempFound.contains("stale-agent-build"), "Stale user-owned /private/tmp folder >= 1 MB must be caught.")
+        try expect(!tempFound.contains("active-agent-build"), "Active /private/tmp folder newer than grace window must be skipped.")
+        try expect(tempFound.contains("clang"), "Stale per-user C/clang cache >= 10 MB must be caught.")
+        try expect(!tempFound.contains("com.apple.dock.iconcache"), "System UI icon cache in C/ must be skipped.")
+        try expect(!tempFound.contains("com.google.Chrome.code_sign_clone"), "APFS clone bucket X/ must never be scanned.")
 
         // A folder of recordings outside a cache is not junk, whatever it is called.
         let recordings = home.appendingPathComponent("Downloads/recordings", isDirectory: true)

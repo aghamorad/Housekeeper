@@ -11,12 +11,24 @@ import Foundation
 struct CleanerScanner {
     let home: URL
     let quarantine: URL
+    let tempRoot: URL
+    let userTempRoot: URL
+    let minTempAge: TimeInterval
     let progress: @Sendable (String) -> Void
 
-    init(home: URL = FileManager.default.homeDirectoryForCurrentUser, progress: @escaping @Sendable (String) -> Void = { _ in }) {
+    init(
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        tempRoot: URL = URL(fileURLWithPath: "/private/tmp", isDirectory: true),
+        userTempRoot: URL = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true),
+        minTempAge: TimeInterval = 6 * 60 * 60,
+        progress: @escaping @Sendable (String) -> Void = { _ in }
+    ) {
         self.progress = progress
         self.home = home.standardizedFileURL
         self.quarantine = CleanupEngine.quarantineURL(homeDirectory: home.standardizedFileURL)
+        self.tempRoot = tempRoot.standardizedFileURL
+        self.userTempRoot = userTempRoot.standardizedFileURL
+        self.minTempAge = minTempAge
     }
 
     // MARK: - The whole reading
@@ -204,7 +216,9 @@ struct CleanerScanner {
             (".cache/triton", "Triton Kernel Cache", "Compiled GPU kernels cached by Triton. Rebuilds automatically on demand.", 1_048_576),
             (".cache/torch/inductor", "PyTorch Inductor Cache", "Compiled PyTorch Inductor graph cache. Rebuilds automatically.", 1_048_576),
             (".cache/torch/kernels", "PyTorch Kernel Cache", "Compiled PyTorch runtime kernels.", 1_048_576),
-            (".cache/mlx", "MLX Runtime Cache", "Apple Silicon MLX temporary runtime cache.", 1_048_576)
+            (".cache/mlx", "MLX Runtime Cache", "Apple Silicon MLX temporary runtime cache.", 1_048_576),
+            (".hermes/cache/pnpm", "Hermes pnpm Package Cache", "Rebuildable pnpm package store cached by Hermes. Your Hermes profiles, settings, and sessions stay untouched.", 1_048_576),
+            (".hermes/cache/uv", "Hermes uv Python Cache", "Rebuildable uv package download cache for Hermes. Your Hermes profiles and sessions stay untouched.", 1_048_576)
         ]
 
         for entry in fixedLocations {
@@ -390,6 +404,85 @@ struct CleanerScanner {
                 ))
             }
         }
+        found += userTempLeftovers()
+        return found
+    }
+
+    /// Stale, user-owned temporary leftovers outside `~/` that macOS otherwise
+    /// leaves on disk until a reboot: `/private/tmp` and the current user's
+    /// Darwin `T/` (temp) and `C/` (cache) folders under `/private/var/folders`.
+    ///
+    /// Strictly 1 level deep, strictly owned by `getuid()`, skips symlinks,
+    /// sockets, active items newer than `minTempAge`, system UI caches, and
+    /// `X/` APFS clone directories (e.g. Chrome `code_sign_clone`).
+    func userTempLeftovers() -> [CleanCandidate] {
+        let fm = FileManager.default
+        let currentUID = NSNumber(value: getuid())
+        let cutoff = Date().addingTimeInterval(-minTempAge)
+        let skippedDarwinCaches: Set<String> = [
+            "com.apple.dock.iconcache",
+            "com.apple.iconservicesagent",
+            "com.apple.FontRegistry",
+            "com.apple.Safari.SafeBrowsing"
+        ]
+
+        var roots: [(url: URL, label: String, minSize: Int64, skipNames: Set<String>)] = [
+            (tempRoot, "Stale temporary item in /private/tmp. macOS wipes /tmp on reboot; safe to quarantine.", 1_048_576, [])
+        ]
+
+        let resolvedUserTemp = userTempRoot.resolvingSymlinksInPath().standardizedFileURL
+        roots.append((resolvedUserTemp, "Stale per-user temporary folder in macOS temporary storage. Rebuilds automatically if needed.", 10_485_760, []))
+
+        // Sibling `C/` directory next to `T/` holds per-user rebuildable caches
+        // such as `clang` module caches and Blender/Metal shader caches. Never
+        // touch `X/` (APFS code-sign clones) or `0/`.
+        if resolvedUserTemp.lastPathComponent == "T" {
+            let userCacheDir = resolvedUserTemp.deletingLastPathComponent().appendingPathComponent("C", isDirectory: true)
+            if fm.fileExists(atPath: userCacheDir.path) {
+                roots.append((userCacheDir, "Rebuildable per-user system/compiler cache (e.g. clang or GPU shaders). Rebuilds automatically when needed.", 10_485_760, skippedDarwinCaches))
+            }
+        }
+
+        var found: [CleanCandidate] = []
+        var seen = Set<String>()
+        let keys: [URLResourceKey] = [.isSymbolicLinkKey, .isDirectoryKey, .isRegularFileKey, .contentModificationDateKey]
+
+        for entry in roots {
+            if Task.isCancelled { break }
+            let dir = entry.url.resolvingSymlinksInPath().standardizedFileURL
+            guard fm.fileExists(atPath: dir.path) else { continue }
+            let children = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys, options: [])) ?? []
+            for child in children {
+                if Task.isCancelled { break }
+                let name = child.lastPathComponent
+                guard !name.hasPrefix("."), !entry.skipNames.contains(name) else { continue }
+                guard let vals = try? child.resourceValues(forKeys: Set(keys)) else { continue }
+                guard vals.isSymbolicLink != true else { continue }
+                guard vals.isDirectory == true || vals.isRegularFile == true else { continue }
+
+                // Only touch items owned by the current user; never touch root/daemon files.
+                guard let attrs = try? fm.attributesOfItem(atPath: child.path),
+                      let ownerID = attrs[.ownerAccountID] as? NSNumber,
+                      ownerID == currentUID else { continue }
+
+                let modified = vals.contentModificationDate ?? (attrs[.modificationDate] as? Date)
+                if minTempAge > 0, let modified, modified > cutoff { continue }
+
+                let std = child.standardizedFileURL
+                guard seen.insert(std.path).inserted else { continue }
+                let size = measure(std)
+                guard size >= entry.minSize else { continue }
+
+                found.append(CleanCandidate(
+                    url: std,
+                    size: size,
+                    modified: modified,
+                    category: .everydayJunk,
+                    name: name,
+                    detail: entry.label
+                ))
+            }
+        }
         return found
     }
 
@@ -410,6 +503,8 @@ struct CleanerScanner {
             (".cargo/git", "Rust crates fetched from git by Cargo."),
             (".gradle/caches", "Gradle's download cache. The next build fetches what it needs."),
             (".m2/repository", "Java libraries downloaded by Maven."),
+            (".nuget/packages", "NuGet's .NET package download cache. Re-downloaded automatically on restore."),
+            (".local/share/NuGet/http-cache", "NuGet's HTTP package metadata cache. Re-downloaded automatically on restore."),
             (".cache/go-build", "Go's build cache."),
             ("go/pkg/mod/cache/download", "Go module downloads."),
             (".cache/codex-runtimes", "Codex Python and local environment runtimes."),
@@ -754,6 +849,10 @@ struct CleanerScanner {
             (".cargo/registry", "Cargo re-downloads these crates on your next build"),
             (".cargo/git", "Cargo re-fetches these repositories on your next build"),
             (".m2/repository", "Maven re-downloads these on your next build"),
+            (".nuget/packages", "NuGet re-downloads these .NET packages on your next restore"),
+            (".local/share/NuGet/http-cache", "NuGet re-fetches package metadata on your next restore"),
+            (".hermes/cache/pnpm", "Hermes re-downloads pnpm packages when needed"),
+            (".hermes/cache/uv", "Hermes re-downloads uv Python packages when needed"),
             ("Library/Caches/Homebrew", "Homebrew re-downloads the bottles"),
             ("Library/Caches/@deepseek-aidsh-desktop-updater", "the update payload is downloaded again when the app next updates")
         ]

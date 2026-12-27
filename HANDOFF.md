@@ -1,5 +1,5 @@
-# Public release checkpoint — Housekeeper 0.38.39
+# Public release checkpoint — Housekeeper 0.38.40
 
-See `CHANGELOG.md` for the release changes and `docs/failures/` for the regression record (27 notes). This release adds zero-idle-overhead folder learning on top of `0.38.38`: 6 new public AI/dev rules (`hermes.json`, `cursor.json`, `rust.json`, `opencode.json`, `dsh.json`, `voicestudio.json`), O(1) local `LearnedPathMemory` (`LearnedPaths.json`, strictly informational), and strictly on-demand **Identify & Remember** + **Look Up Online** in Findings' `DetailPane` (bounded secret-safe clue collector, Apple Foundation Models / already-loaded oMLX / already-running Ollama without ever cold-loading models into RAM, plus instant 0-RAM local fallback).
+See `CHANGELOG.md` for the release changes and `docs/failures/` for the regression record (27 notes). This release extends Clean Up (`CleanerScanner.swift`, `ModelStorageGuard.swift`, `ProtectedDataPolicy.swift`) with zero-idle-overhead scanning for stale (≥ 6h), user-owned leftovers in `/private/tmp` and macOS per-user `T/` & `C/` temp/compiler caches (strictly skipping active files, system UI caches, and `X/` APFS clone buckets), plus `~/.hermes/cache/pnpm`, `~/.hermes/cache/uv`, `~/.nuget/packages`, and `~/.local/share/NuGet/http-cache`, with full regression coverage in `SafetyTests.swift`.
 
 Local maintainers should keep detailed private worklogs outside the public source tree.

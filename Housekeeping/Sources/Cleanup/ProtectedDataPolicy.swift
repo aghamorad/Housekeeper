@@ -110,6 +110,21 @@ enum ProtectedDataPolicy {
         for root in ["/Applications/", "/System/", "/Library/", "/usr/", "/bin/", "/sbin/"] where path.hasPrefix(root) {
             return .refused("it is part of the system or an installed application — Uninstall Apps is where an application is removed")
         }
+        if path == "/private/tmp" || path == "/tmp" || path == "/private/var" || path == "/private/var/folders" {
+            return .refused("it is a macOS temporary storage root folder — only individual stale items inside it may be cleaned")
+        }
+        if path.hasPrefix("/private/var/folders/") {
+            let parts = path.split(separator: "/")
+            // `/private/var/folders/<p1>/<p2>/<bucket>/<item...>` has at least 7 components.
+            // Refuse bucket roots (`C`, `T`, `X`, `0`) and anything inside `X/` (APFS clones) or `0/`.
+            if parts.count < 7 {
+                return .refused("it is a macOS per-user temporary storage root folder")
+            }
+            let bucket = parts[5]
+            if bucket != "T" && bucket != "C" {
+                return .refused("it is inside a protected macOS per-user folder (\(bucket)/)")
+            }
+        }
         guard path.hasPrefix(homePath + "/") else { return .allowed }
         let relative = String(path.dropFirst(homePath.count + 1))
 

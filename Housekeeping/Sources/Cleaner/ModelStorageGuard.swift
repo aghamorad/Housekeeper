@@ -53,7 +53,9 @@ enum ModelStorageGuard {
         ".cache/triton",
         ".cache/torch/inductor",
         ".cache/torch/kernels",
-        ".cache/mlx"
+        ".cache/mlx",
+        ".hermes/cache/pnpm",
+        ".hermes/cache/uv"
     ]
 
     /// Known AI desktop apps whose Electron/Chromium cache folders inside
