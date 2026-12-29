@@ -1,0 +1,234 @@
+{
+  "bookbind": {
+    "exact_embedded_source_sha256": {
+      "app.py": "443da5685e78b27d05fd8ba1234d7ca1f3372e16e6939b97d5ccaa7a06279672",
+      "bookbind_cli.py": "9cde7dd5abb9b2a76e757e856f373bd0f19d8bbaed3d99bc1cea6060b4fa5b32",
+      "static/icon.png": "8a21600b287dcd80442b1879c2c79a2ea8afcf777c42d55649f33ebeb666fdf6",
+      "static/index.html": "7558dd053fba94501522955c50f472e3ce1fb4d6c2f57a3e955d98ff965f5c2c"
+    },
+    "freeze": "single universal2 onedir using extracted official Python, exact offline hashed wheels and matching source distributions, matching official PyInstaller wheel/sdist bootloader bytes; verified one Python.framework resource seal repaired ad-hoc; no separately frozen executable lipo",
+    "native": {
+      "openssl": "3.5.9",
+      "other_static_components": "identify and retain notices/source correspondence before publication",
+      "zstd": "1.5.7"
+    },
+    "packages": [
+      {
+        "name": "pyinstaller",
+        "official_metadata": "https://pypi.org/pypi/pyinstaller/6.22.3/json",
+        "sdist": {
+          "filename": "pyinstaller-6.22.3.tar.gz",
+          "sha256": "05eb2f5615503e72939a7224d68b4aff572c6b0438ee4a17d0a4b481f399362d",
+          "url": "https://files.pythonhosted.org/packages/63/41/f90302845945abd4ed647933ff5ee7c6ac93983187be67f897b6cb613331/pyinstaller-6.22.3.tar.gz"
+        },
+        "version": "6.22.3",
+        "wheel": {
+          "filename": "pyinstaller-6.22.3-py3-none-macosx_10_13_universal2.whl",
+          "sha256": "052f4a1cd4f81092ccb7a18fe8ebc9ecf832a5917317e39fb3775af4e959b253",
+          "url": "https://files.pythonhosted.org/packages/ec/af/898f70947e27f8e65d55183c780e77112e023c0b4a6fba6255d4d563a27d/pyinstaller-6.22.3-py3-none-macosx_10_13_universal2.whl"
+        }
+      },
+      {
+        "name": "pyinstaller-hooks-contrib",
+        "official_metadata": "https://pypi.org/pypi/pyinstaller-hooks-contrib/2026.9/json",
+        "sdist": {
+          "filename": "pyinstaller_hooks_contrib-2026.9.tar.gz",
+          "sha256": "2748767901acb5cecd1304652b6c7add5bffcff1d71d01207fe24a5d42942a56",
+          "url": "https://files.pythonhosted.org/packages/96/25/e47c6188228281372be7e9911a93931e01ec8798c02c93abd680b9b9521f/pyinstaller_hooks_contrib-2026.9.tar.gz"
+        },
+        "version": "2026.9",
+        "wheel": {
+          "filename": "pyinstaller_hooks_contrib-2026.9-py3-none-any.whl",
+          "sha256": "fb3e67dd64122561724c48ad0366ac9e8c16e638b63bf7d85de03bf3fdbf06c3",
+          "url": "https://files.pythonhosted.org/packages/93/fe/ded0e20de0580257d97dbabb4db7ab4d96ad8ade7d41149e66308057cf52/pyinstaller_hooks_contrib-2026.9-py3-none-any.whl"
+        }
+      },
+      {
+        "name": "mutagen",
+        "official_metadata": "https://pypi.org/pypi/mutagen/1.47.0/json",
+        "sdist": {
+          "filename": "mutagen-1.47.0.tar.gz",
+          "sha256": "719fadef0a978c31b4cf3c956261b3c58b6948b32023078a2117b1de09f0fc99",
+          "url": "https://files.pythonhosted.org/packages/81/e6/64bc71b74eef4b68e61eb921dcf72dabd9e4ec4af1e11891bbd312ccbb77/mutagen-1.47.0.tar.gz"
+        },
+        "version": "1.47.0",
+        "wheel": {
+          "filename": "mutagen-1.47.0-py3-none-any.whl",
+          "sha256": "edd96f50c5907a9539d8e5bba7245f62c9f520aef333d13392a79a4f70aca719",
+          "url": "https://files.pythonhosted.org/packages/b0/7a/620f945b96be1f6ee357d211d5bf74ab1b7fe72a9f1525aafbfe3aee6875/mutagen-1.47.0-py3-none-any.whl"
+        }
+      },
+      {
+        "name": "certifi",
+        "official_metadata": "https://pypi.org/pypi/certifi/2026.10.23/json",
+        "sdist": {
+          "filename": "certifi-2026.10.23.tar.gz",
+          "sha256": "a9895e6e2758b371e0545e321a3a8fd1fcfd9829ada8824a936dfb16aaaf36cd",
+          "url": "https://files.pythonhosted.org/packages/fd/11/b524cbd9bbdaca58608e4cf4053fd463417549e1959fa8d3aa18319f9555/certifi-2026.10.23.tar.gz"
+        },
+        "version": "2026.10.23",
+        "wheel": {
+          "filename": "certifi-2026.10.23-py3-none-any.whl",
+          "sha256": "e9b54de76e530bb6cf0ccd036787103acb58fd42ba930ea8bf948ddbaa2f61d1",
+          "url": "https://files.pythonhosted.org/packages/32/d1/a3652fe2c19134d0d15922177821d863cbd7e842d53a21bbe7e8e3a1b5ac/certifi-2026.10.23-py3-none-any.whl"
+        }
+      },
+      {
+        "name": "altgraph",
+        "official_metadata": "https://pypi.org/pypi/altgraph/0.17.5/json",
+        "sdist": {
+          "filename": "altgraph-0.17.5.tar.gz",
+          "sha256": "c87b395dd12fabde9c99573a9749d67da8d29ef9de0125c7f536699b4a9bc9e7",
+          "url": "https://files.pythonhosted.org/packages/7e/f8/97fdf103f38fed6792a1601dbc16cc8aac56e7459a9fff08c812d8ae177a/altgraph-0.17.5.tar.gz"
+        },
+        "version": "0.17.5",
+        "wheel": {
+          "filename": "altgraph-0.17.5-py2.py3-none-any.whl",
+          "sha256": "f3a22400bce1b0c701683820ac4f3b159cd301acab067c51c653e06961600597",
+          "url": "https://files.pythonhosted.org/packages/a9/ba/000a1996d4308bc65120167c21241a3b205464a2e0b58deda26ae8ac21d1/altgraph-0.17.5-py2.py3-none-any.whl"
+        }
+      },
+      {
+        "name": "macholib",
+        "official_metadata": "https://pypi.org/pypi/macholib/1.16.4/json",
+        "sdist": {
+          "filename": "macholib-1.16.4.tar.gz",
+          "sha256": "f408c93ab2e995cd2c46e34fe328b130404be143469e41bc366c807448979362",
+          "url": "https://files.pythonhosted.org/packages/10/2f/97589876ea967487978071c9042518d28b958d87b17dceb7cdc1d881f963/macholib-1.16.4.tar.gz"
+        },
+        "version": "1.16.4",
+        "wheel": {
+          "filename": "macholib-1.16.4-py2.py3-none-any.whl",
+          "sha256": "da1a3fa8266e30f0ce7e97c6a54eefaae8edd1e5f86f3eb8b95457cae90265ea",
+          "url": "https://files.pythonhosted.org/packages/c7/d1/a9f36f8ecdf0fb7c9b1e78c8d7af12b8c8754e74851ac7b94a8305540fc7/macholib-1.16.4-py2.py3-none-any.whl"
+        }
+      },
+      {
+        "name": "packaging",
+        "official_metadata": "https://pypi.org/pypi/packaging/26.3/json",
+        "sdist": {
+          "filename": "packaging-26.3.tar.gz",
+          "sha256": "94edc256424af38762eb31306eed28beb9f0efc50a8837492c9d6fd6004aed79",
+          "url": "https://files.pythonhosted.org/packages/7d/fa/3944b40b07da9ce895c0e6303a5ab7d53da063554f534556b134a54d6093/packaging-26.3.tar.gz"
+        },
+        "version": "26.3",
+        "wheel": {
+          "filename": "packaging-26.3-py3-none-any.whl",
+          "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+          "url": "https://files.pythonhosted.org/packages/63/34/ba1c580383c9eada3711951fef0795c80b829a078d72188184bcab9dd527/packaging-26.3-py3-none-any.whl"
+        }
+      },
+      {
+        "name": "setuptools",
+        "official_metadata": "https://pypi.org/pypi/setuptools/84.2.1/json",
+        "sdist": {
+          "filename": "setuptools-84.2.1.tar.gz",
+          "sha256": "3ff8b3b5492a0aa66960f4419365a86b84e013070d4313e4d4a6894f5d64d6bc",
+          "url": "https://files.pythonhosted.org/packages/70/b3/c19426f783614d625699a4b247faf628ea9ab1db228674491767b417f9e1/setuptools-84.2.1.tar.gz"
+        },
+        "version": "84.2.1",
+        "wheel": {
+          "filename": "setuptools-84.2.1-py3-none-any.whl",
+          "sha256": "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2",
+          "url": "https://files.pythonhosted.org/packages/ef/55/6dc6d6bb953bdfc52519a0059592c52b6e3b8ad51cf8256dffceb55b0610/setuptools-84.2.1-py3-none-any.whl"
+        }
+      }
+    ],
+    "portable_output_inventory_sha256": "fd4a08583bc82f68f6ac1473edd6ce370185a0a5789dd777c2c38ecaf038f4e0",
+    "python": {
+      "official_installer_sha256": "2c6104475535b720b45774c68b0dfc9fcca2235353cf9ff81e05488f89845396",
+      "official_installer_url": "https://www.python.org/ftp/python/3.15.2/python-3.15.2-macos11.pkg",
+      "official_source_sha256": "8b5536d280142ecf6cdfe15d12a21ba1c65e300bbf7b28a8d0cdb849575797de",
+      "official_source_url": "https://www.python.org/ftp/python/3.15.2/Python-3.15.2.tar.xz",
+      "upstream_source_commit": "5e58eaad7c58df58dfa8ea549c87996e01dd1077",
+      "verified_publisher": "Developer ID Installer: Python Software Foundation (BMM5U3QVKW), Apple notarization trusted",
+      "version": "3.15.2"
+    },
+    "server_sha256": "7f37dbcbf61a347cba3162452f73d4da6ec63f6f292215b120d9cbd15129fdee",
+    "source_manifest_sha256": "39e39a9bb8eb7a1a05d71035f007744c746bfda39afb70c65474c9435538c92d",
+    "verified_scope": "50 native universal Mach-O strict signature/loader checks; four generated audio transcode/copy jobs across both arch, 2 chapters/metadata and original SHA restoration; full app not compiled",
+    "version": "1.5.5"
+  },
+  "candidate": {
+    "build": "118",
+    "executable": "Housekeeper",
+    "full_desktop_bundle_id": "com.housekeeping.app",
+    "integration_parent": "d1b794a11765beaedb6928dcc06da3360625e948",
+    "minimum_macos": "13.0",
+    "status": "prospective_source_only_not_released",
+    "version": "0.38.42"
+  },
+  "ffmpeg": {
+    "arm64_additional": [
+      "--arch=aarch64"
+    ],
+    "binary_sha256": {
+      "ffmpeg": "0703b004c4ec257d7973f135d096366e13cd2c3b7951c2fc7bf83369b186a251",
+      "ffprobe": "0190a0c29ecf8c98aa6b1ba2c690787384db3e5057ae84b146469b1d20362f19"
+    },
+    "common_config_flags": [
+      "--target-os=darwin",
+      "--disable-gpl",
+      "--disable-nonfree",
+      "--disable-version3",
+      "--disable-autodetect",
+      "--disable-network",
+      "--enable-zlib",
+      "--enable-static",
+      "--disable-shared",
+      "--disable-doc",
+      "--disable-debug",
+      "--disable-ffplay"
+    ],
+    "configuration_note": "Both slices macOS13 deployment target, Apple CLT SDK/clang, Apple system zlib only; Intel assembler unavailable so x86asm disabled; no performance parity claim.",
+    "license_actual": "LGPL-2.1-or-later",
+    "source_commit": "d32b387f2b0a484599d4587d651891f0c63c4238",
+    "source_sha256": "8a830a34bfaf98514b5d45cf6c01b1fe78b38d5e4c10eab0de2531b783c15f90",
+    "source_url": "https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/d32b387f2b0a484599d4587d651891f0c63c4238",
+    "tag_object": "5b9252abfe2fda0ccb71ed45cd7a954cc45d2b6f",
+    "verified_scope": "both architectures version/license/loader/signature and synthetic native AAC/FLAC/copy/probe/PNG cover",
+    "version": "9.0",
+    "x86_64_additional": [
+      "--arch=x86_64",
+      "--enable-cross-compile",
+      "--disable-x86asm"
+    ]
+  },
+  "llama_cpp": {
+    "binary_sha256": "670076285eae0fa751cb632c158907ea370027fc7e9200a1f2b457f1fe376c03",
+    "config": {
+      "ARM_GGML_METAL": "ON",
+      "ARM_GGML_METAL_EMBED_LIBRARY": "ON",
+      "BUILD_SHARED_LIBS": "OFF",
+      "GGML_ACCELERATE": "ON",
+      "GGML_BACKEND_DL": "OFF",
+      "GGML_BLAS": "ON",
+      "GGML_BLAS_VENDOR": "Apple",
+      "GGML_NATIVE": "OFF",
+      "LLAMA_BUILD_APP": "OFF",
+      "LLAMA_BUILD_COMMON": "ON",
+      "LLAMA_BUILD_EXAMPLES": "OFF",
+      "LLAMA_BUILD_SERVER": "ON",
+      "LLAMA_BUILD_TESTS": "OFF",
+      "LLAMA_BUILD_TOOLS": "ON",
+      "LLAMA_BUILD_UI": "OFF",
+      "LLAMA_OPENSSL": "OFF",
+      "LLAMA_USE_PREBUILT_UI": "OFF",
+      "X86_GGML_METAL": "OFF",
+      "X86_GGML_METAL_EMBED_LIBRARY": "OFF"
+    },
+    "license": "MIT",
+    "source_commit": "bdeb855b30dfe7f6e695cba98445a7ba09e6416e",
+    "source_sha256": "c44b41db18da55328761e6ea7a8d585602b5adb1f5675604fa82bd6ae66bda2e",
+    "source_tree": "228fea9453b27fcf7465ef6a58e2cffa5458b5c7",
+    "source_url": "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/bdeb855b30dfe7f6e695cba98445a7ba09e6416e",
+    "verified_scope": "both architectures version/device/system loader/signature, network-denied server bind refusal, exact linked API absent synthetic model returns null. No actual server post-bind model or protocol/inference test; no model weights.",
+    "version": "0.5.0-dev (build 1)"
+  },
+  "redistribution": {
+    "approved": false,
+    "legacy_packaging_routes": "held fail-closed; replacement reviewed recipe required before promotion",
+    "reason": "Full native application not compiled/verified; exact corresponding source/relink/source-license obligations including actual static/transitive libs and lawful/private scope need explicit complete review; no public release or source offer claimed."
+  },
+  "schema": 1
+}

@@ -6,7 +6,7 @@ on:
         description: Existing release tag to build and attach assets to
         required: true
 permissions:
-  contents: write
+  contents: read
 jobs:
   package:
     runs-on: macos-26
@@ -15,6 +15,10 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ inputs.tag }}
     steps:
+      - name: Hold retired runtime packaging route
+        run: |
+          echo "::error::Legacy vendor/release dependency restoration is retired for this source candidate. A reviewed fresh-runtime recipe and release clearance are required."
+          exit 78
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0

@@ -21,6 +21,10 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
+      - name: Hold retired runtime packaging route
+        run: |
+          echo "::error::Legacy vendor/release dependency restoration is retired for this source candidate. A reviewed fresh-runtime recipe and release clearance are required."
+          exit 78
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0

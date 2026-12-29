@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Retired for the prospective 0.38.42 dependency transition.
+# Do not remove this hold until the reviewed fresh-runtime packaging recipe is ready.
+printf "%s\n" "HOLD: legacy vendor/runtime restoration and packaging route retired; see docs/full-desktop-runtime-provenance.md." >&2
+exit 78
+
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 OUTPUT_DIR="${1:-$ROOT_DIR/dist}"
 if [[ -d "${XCODE_APP:-/Applications/Xcode.app}" ]]; then

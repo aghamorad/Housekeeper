@@ -82,7 +82,7 @@ The project also provides these checks:
 ./script/build_and_run.sh --verify
 ```
 
-To build a universal release package, use `./script/package_release.sh /path/to/output-directory`. The bundled engines have their own architecture and runtime requirements; see [Runtime/README.md](Runtime/README.md).
+The prospective full-desktop runtime transition deliberately holds the historical packaging and runtime restoration commands. Use only a reviewed fresh-runtime build recipe, exact dependency lock and completed verification gates before producing any distributable package; see [Runtime/README.md](Runtime/README.md) and [runtime provenance](docs/full-desktop-runtime-provenance.md).
 
 The application rules are in [Housekeeping/Resources/Rules](Housekeeping/Resources/Rules). The implementation is in [Housekeeping/Sources](Housekeeping/Sources), and regression coverage is in [HousekeepingTests](HousekeepingTests). Keep the [changelog](CHANGELOG.md) handy for version-specific features and changes.
 

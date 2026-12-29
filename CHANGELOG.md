@@ -1,3 +1,9 @@
+## 0.38.42 (build 118) — prospective full desktop update, not released
+
+- Source integration: embedded Bookbind 1.5.5 version/source ownership and generic local processing, conservative Media Studio subprocess/output/recovery handling, isolated acceptance path guard.
+- Fresh exact universal FFmpeg/ffprobe, llama.cpp and frozen Bookbind dependency checks completed separately; see the [runtime dependency lock](docs/runtime-dependency-lock.json) and [provenance](docs/full-desktop-runtime-provenance.md). No old vendor runtime is eligible for this candidate.
+- Retired legacy package/CI restoration routes are held pending the reviewed fresh-runtime recipe. The complete native application, public release, helper/runtime interoperability and redistribution clearance remain unverified. This entry is a source candidate, not a downloadable release announcement.
+
 ## 0.38.40 — Stale `/private/tmp` & Per-User Compiler Cache Sweeping + Hermes & NuGet Caches
 
 - **Stale User-Owned Temp & Compiler Cache Scanning (`CleanerScanner.swift`, `ProtectedDataPolicy.swift`):** Clean Up now detects stale (≥ 6h old), user-owned (`uid == getuid()`) leftovers in `/private/tmp` (≥ 1 MB) and macOS's per-user Darwin temp/cache folders (`T/` and `C/`, ≥ 10 MB — e.g. `clang` module caches, Blender/Metal shader caches, and stale `siriactionsd`/agent build dirs). Strictly 1 level deep, zero idle overhead, skips active recent items, sockets, symlinks, system UI caches (`com.apple.dock.iconcache`, `com.apple.iconservicesagent`, `com.apple.FontRegistry`, `com.apple.Safari.SafeBrowsing`), and APFS clone buckets (`X/` such as `com.google.Chrome.code_sign_clone`). `ProtectedDataPolicy` explicitly refuses moving `/private/tmp`, `/private/var/folders`, or `T/`/`C/`/`X/`/`0/` root buckets themselves.
