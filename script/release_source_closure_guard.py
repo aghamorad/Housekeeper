@@ -90,7 +90,7 @@ def collect_notice_pins(root, lock=None):
         ff["known_source_notice_projection"],
         bb["core_license_text_sha256"],
         bb["corresponding_source_candidates"]["notice_text_sha256"],
-        bb["proposed_combined_executable_license_review"],
+        bb["combined_executable_distribution_terms"],
     )
     for group in groups:
         need(type(group) is dict and group, "empty notice projection group")
@@ -106,7 +106,7 @@ def collect_notice_pins(root, lock=None):
         "FFmpeg-IJG-ACKNOWLEDGEMENT.md", "FFmpeg-IJG-jfdctfst-header.txt",
         "FFmpeg-IJG-jfdctint-template-header.txt", "FFmpeg-IJG-jrevdct-header.txt",
         "Mutagen-COPYING.txt", "PyInstaller-COPYING.txt",
-        "Bookbind-COMBINED-GPLv3-license-text-for-proposed-distribution.txt",
+        "BookbindServer-GPL-3.0.txt", "BookbindServer-DISTRIBUTION-TERMS.md",
         "CPython-PSF.txt", "Expat-2.11.0-COPYING.txt", "OpenSSL-3.5.10-LICENSE.txt",
         "MPL-2.0.txt", "certifi-2026.10.23-LICENSE.txt",
     }

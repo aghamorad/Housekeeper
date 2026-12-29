@@ -7,7 +7,7 @@
   },
   "fresh_lease": {
     "actual_release_authorized": false,
-    "combined_license_review": "pending qualified review of GPLv3-compatible terms for distinct combined frozen Bookbind executable; original own source MIT unchanged",
+    "combined_license_review": "separate combined frozen BookbindServer GPL-3.0 terms selected; original own source MIT unchanged; publish actual corresponding-source access alongside actual matching binary only",
     "final_binary_zip_sha256": null,
     "fresh_minimal_compression_full_transfer_sha256": "e1c41ffe5a651628376294e27db95d30ec028c5f3b650e0c995606e5e5d05140",
     "fresh_minimal_compression_output_manifest_sha256": "01fe85021cde6433fc875108109f44e0e8920894e2b5c29239584a5ab9b085bd",

@@ -95,8 +95,8 @@ complete, including optional source code.
 
 Preserve Morad's MIT on owned Swift/Bookbind source, separate FFmpeg
 LGPL-2.1-or-later component, and actual original upstream terms and notices.
-Conservatively review separate frozen executable under combined GPLv3-
-compatible terms due to Mutagen plus Apache2 OpenSSL, without relicensing
+Distribute separate frozen executable under GPL-3.0 combined work
+terms due to Mutagen plus Apache2 OpenSSL, without relicensing
 Morad's source/the entire Swift executable. The portable source attachment
 must contain actual relevant source, configuration/necessary scripts and
 modification/relink/replacement instructions as described in the final

@@ -1,5 +1,15 @@
 {
   "bookbind": {
+    "combined_executable_distribution_terms": {
+      "BookbindServer-DISTRIBUTION-TERMS.md": {
+        "scope": "operative combined executable terms and source access notice",
+        "sha256": "6df71262f3e2e3511fcba22c9377b472b7c7212f6dcf0b19483ec308fb070adf"
+      },
+      "BookbindServer-GPL-3.0.txt": {
+        "scope": "GPL-3.0 election for distinct combined frozen BookbindServer; original owned source MIT unchanged",
+        "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+      }
+    },
     "core_license_text_sha256": {
       "Mutagen-COPYING.txt": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
       "PyInstaller-COPYING.txt": "0598064c7d2718e38d7914a7d08343b2fa008e3bea9ebba2aa7a6ffa5900dd64"
@@ -241,12 +251,6 @@
       }
     ],
     "portable_output_inventory_sha256": "01fe85021cde6433fc875108109f44e0e8920894e2b5c29239584a5ab9b085bd",
-    "proposed_combined_executable_license_review": {
-      "Bookbind-COMBINED-GPLv3-license-text-for-proposed-distribution.txt": {
-        "scope": "proposed review-only combined-work terms, not approved election",
-        "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
-      }
-    },
     "python": {
       "official_installer_sha256": "b3a4851cd0153c630116a22fd61ecf1821778960b518ac1a3c88e3e309c03b39",
       "official_installer_url": "https://www.python.org/ftp/python/3.15.3/python-3.15.3-macos11.pkg",
@@ -493,8 +497,9 @@
   },
   "redistribution": {
     "approved": false,
+    "combined_bookbind_terms": "GPL-3.0 for distinct frozen combined executable; original MIT rights unchanged; no publication authorization implied by metadata.",
     "legacy_packaging_routes": "held fail-closed; replacement reviewed recipe required before promotion",
-    "reason": "Private prior .42 native build exists, old frozen runtime ineligible. Exact new minimal-compression runtime privately verified with limited bootstrap/source CLI only, official zstd/XZ build-input libraries not delivered. Require actual fresh successor native package, exact corresponding source attachment and scoped combined-work terms, actual native GUI/helper/extracted package/isolated loopback acceptance, minimum-OS claim qualification and exact final source/tag/archive parity. No public release yet."
+    "reason": "Exact separate Bookbind combined GPL-3.0 distribution terms selected; owner MIT and distinct component terms retained. This metadata records pre-publication validation state, not a restriction on license rights. Actual fresh app package, exact source/download access and matching tag/asset and acceptance disclosures still required."
   },
   "schema": 1
 }

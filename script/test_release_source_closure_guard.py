@@ -34,7 +34,7 @@ class HeldSourceTests(unittest.TestCase):
             guard.validate_held_source(self.r)
     def test_exact_source_plan_checked_but_held(self):
         v=guard.validate_held_source(self.r)
-        self.assertEqual(v["notice_files"],40)
+        self.assertEqual(v["notice_files"],41)
         self.assertEqual(v["source_input_descriptors"],23)
         self.assertFalse(v["release_clearance"])
     def test_tampered_notice_and_owner_mit_refused(self):
