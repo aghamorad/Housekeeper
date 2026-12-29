@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Retired for the prospective 0.38.42 dependency transition.
-# Do not remove this hold until the reviewed fresh-runtime packaging recipe is ready.
-printf "%s\n" "HOLD: legacy vendor/runtime restoration and packaging route retired; see docs/full-desktop-runtime-provenance.md." >&2
+# Retired legacy vendor/runtime restoration. Source-only closure metadata
+# validation cannot authorize a build or change local signing/keychain state.
+GUARD_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+/usr/bin/python3 -B "$GUARD_DIR/release_source_closure_guard.py" --require-release || exit 78
+# Defense in depth: even an accidental future success of that preflight must
+# not fall through into the archived vendor/runtime recipes below.
+printf "%s\n" "HOLD: legacy route disabled; implement independently reviewed fresh package recipe." >&2
 exit 78
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"

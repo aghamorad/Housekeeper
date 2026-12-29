@@ -61,7 +61,7 @@ Housekeeper itself is a native SwiftUI/AppKit application, with a burgundy Liqui
 
 ## Installing
 
-Housekeeper is free to download. The [latest release](https://github.com/aghamorad/Housekeeper/releases/latest) contains a universal package for Apple silicon and Intel Macs, targeting macOS 13 and newer. Some features, including Apple Intelligence chat and native Liquid Glass, require newer systems and compatible hardware.
+Housekeeper is free to download. The [latest published release](https://github.com/aghamorad/Housekeeper/releases/latest) contains a universal package for Apple silicon and Intel Macs. Check the release-specific supported macOS versions. The prospective full-desktop source candidate is held, not a new public binary: its declared 13.0 target is unresolved because the actual llama BLAS path references a 13.3 API. No minimum OS runtime for that candidate is certified; see [source closure](docs/full-desktop-source-closure.md). Some features, including Apple Intelligence chat and native Liquid Glass, require newer systems and compatible hardware.
 
 1. Download `Housekeeper-macOS-universal.zip` from the release page.
 2. Extract the ZIP and move the app to Applications.

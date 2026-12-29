@@ -1,0 +1,286 @@
+{
+  "final_release_source_required": {
+    "commit": null,
+    "relative_output": "housekeeper-source-from-final-tag.tar.gz",
+    "requirement": "exact final approved tracked Git tree with same app build identity and final notices, original MIT retained, no user/private files; source commit changes require matching rebuild/package receipt",
+    "sha256": null
+  },
+  "fresh_lease": {
+    "actual_release_authorized": false,
+    "combined_license_review": "pending qualified review of GPLv3-compatible terms for distinct combined frozen Bookbind executable; original own source MIT unchanged",
+    "final_binary_zip_sha256": null,
+    "fresh_no_lzma_full_transfer_sha256": "11dbddd658dce3071b5dcde6c7a34b3aa69e8cb3695e54d5579a7a0daf5b1c31",
+    "fresh_no_lzma_output_manifest_sha256": "5a9a33dd677532a4227e137d64ea2804babe62d5523e58e1bfb7395082f2b979",
+    "fresh_no_lzma_runtime_transfer_manifest_sha256": "87092874acf12ba4637b169f5b558b08d92fb6ea560af61427c7891eb2567300",
+    "fresh_no_lzma_scope": "Exact verified private new-runtime transfer; no HTTP listener/protocol/GUI recertified, no release authorization. No automatic fallback or stale app reuse.",
+    "source_bundle_sha256": null
+  },
+  "llvm_minimum": "13.0 Info.plist and LC_BUILD_VERSION are not runtime proof; actual llama dependency has weak 13.3-only BLAS, fix guarded path/rebuild or restrict support to at least 13.3 after actual minimum review; do not promise 13.3 runtime tested.",
+  "native_notice_projection": [
+    {
+      "archive": "c44b41db18da55328761e6ea7a8d585602b5adb1f5675604fa82bd6ae66bda2e",
+      "component": "llamafile MIT",
+      "member": "ggml/src/ggml-cpu/llamafile/sgemm.cpp",
+      "member_sha256": "be36584586fe05b4a046ae1e149a3800d34744f87a63140c80d7c9811419f506",
+      "projection_path": "docs/dependency-notices/llama-llamafile-Mozilla-MIT-header.txt",
+      "projection_sha256": "7a5e15a60e6fbbf30c2e376d904dcda5e02fffe6473ecb465819393f3a547a0f",
+      "source_line_count": 21
+    },
+    {
+      "archive": "8a830a34bfaf98514b5d45cf6c01b1fe78b38d5e4c10eab0de2531b783c15f90",
+      "component": "FFmpeg IJG",
+      "member": "libavcodec/jfdctfst.c",
+      "member_sha256": "ead72c605ae80a82034ed59f84f41c7b501968798c9f0b4b39161c31a0c01deb",
+      "projection_path": "docs/dependency-notices/FFmpeg-IJG-jfdctfst-header.txt",
+      "projection_sha256": "9608a1781393c906ac6254ee965f19a599608428eaf84efdd8c7ba198f14e877",
+      "source_line_count": 62
+    },
+    {
+      "archive": "8a830a34bfaf98514b5d45cf6c01b1fe78b38d5e4c10eab0de2531b783c15f90",
+      "component": "FFmpeg IJG",
+      "member": "libavcodec/jfdctint_template.c",
+      "member_sha256": "09920f49711889af8d0ae166c57b22b9451985e619ae887c72fae22df105bd99",
+      "projection_path": "docs/dependency-notices/FFmpeg-IJG-jfdctint-template-header.txt",
+      "projection_sha256": "7469382cb23a47a033113c2c00d8e02e5071d76cb420d804f078527a906da679",
+      "source_line_count": 55
+    },
+    {
+      "archive": "8a830a34bfaf98514b5d45cf6c01b1fe78b38d5e4c10eab0de2531b783c15f90",
+      "component": "FFmpeg IJG",
+      "member": "libavcodec/jrevdct.c",
+      "member_sha256": "7e8d6215664de8f620e94a7d6304f19675bc5174a9db4cb86611749e188c35bc",
+      "projection_path": "docs/dependency-notices/FFmpeg-IJG-jrevdct-header.txt",
+      "projection_sha256": "c5d96aa8ff9e78b9214a1bec3d2dd5d65e3196eae08fa7c6ba7466a5a793ba0f",
+      "source_line_count": 58
+    }
+  ],
+  "owner_mit": "unchanged; combined Bookbind output license proposal separately under review",
+  "reference_installer_input": {
+    "distribution": "not preferred source, build recipe should verify official installer; include exact vendor pkg only if independently useful and redistribution permitted, otherwise pinned publisher retrieval",
+    "expected_sha256": "b3a4851cd0153c630116a22fd61ecf1821778960b518ac1a3c88e3e309c03b39",
+    "filename": "python-3.15.3-macos11.pkg",
+    "source_url": "https://www.python.org/ftp/python/3.15.3/python-3.15.3-macos11.pkg"
+  },
+  "reference_scope": "Earlier exact candidate base used for review. Final release tag, exact source archive and complete checks all pending. Do not equate any previous build with this source successor.",
+  "reference_source": "94be625cc418e7b455b3fbcac6cac32ca1de4783",
+  "reference_source_tree": "6efaadda930b92839d680923d76e6e747e422340",
+  "required_build_inputs_not_yet_public_complete": [
+    "FFmpeg both arch compiler wrappers, exact configure flags, source patch status, safe relative config files, make/lipo/ad-hoc sequence, complete source/relink instructions (provide object files if needed). Rebuild test from source bundle. No private raw config paths or SDK binaries.",
+    "llama exact pinned CMake args both architectures, source patch status, build/lipo/sign recipe and complete vendor notices; no UI claim beyond evidence, no weights.",
+    "CPython original exact official pkg URL and checksum, source/official recipe, actual zstd build recipe/patch/source mapping, actual XZ/mpdecimal native version evidence, HACL/Expat sources and all applicable notices; resolve security and provenance; do not mirror proprietary SDK.",
+    "Bookbind exact four source/static files from final Git tree, Python extraction and relocation script, exact wheel/sdist, requirements hashes, offline PyInstaller universal2 invocation, framework output seal repair/reassembly and installation script, source-form certifi PEM, actual functional and dependency evidence. No private path receipts.",
+    "Exact final source lock, relative notice map and fresh release build recipe, no legacy CI bypass, actual source offer in same release with stable verified downloads and no release despite pending gates. Verify source asset bytes and checksums from clean fetched copies."
+  ],
+  "schema": 1,
+  "source_archive_inventory": [
+    {
+      "component": "FFmpeg",
+      "expected_sha256": "8a830a34bfaf98514b5d45cf6c01b1fe78b38d5e4c10eab0de2531b783c15f90",
+      "purpose": "exact corresponding source; include build/config/patch status and relink/replacement instructions",
+      "relative_output": "upstream/ffmpeg/n9.0-d32b387-source.tar.gz",
+      "size": 17322287,
+      "source_url": "https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/d32b387f2b0a484599d4587d651891f0c63c4238",
+      "verification": "existing exact lock/transfer receipt plus actual file presence/size; rehash payload at final assembly"
+    },
+    {
+      "component": "llama.cpp",
+      "expected_sha256": "c44b41db18da55328761e6ea7a8d585602b5adb1f5675604fa82bd6ae66bda2e",
+      "purpose": "exact vendored source and build flags, notice provenance",
+      "relative_output": "upstream/llama/bdeb855-source.tar.gz",
+      "size": 37714918,
+      "source_url": "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/bdeb855b30dfe7f6e695cba98445a7ba09e6416e",
+      "verification": "existing exact lock/transfer receipt plus actual file presence/size; rehash payload at final assembly"
+    },
+    {
+      "component": "CPython",
+      "expected_sha256": "56662f9aa410e0477977b21dcda5f81884e5e0083c915e7259d2f4ccde4fb1a8",
+      "purpose": "preferred source for bundled framework and native vendored code; official pkg build provenance separately needed",
+      "relative_output": "upstream/python/Python-3.15.3.tar.xz",
+      "size": 26246652,
+      "source_url": "https://www.python.org/ftp/python/3.15.3/Python-3.15.3.tar.xz",
+      "verification": "existing exact lock/transfer receipt plus actual file presence/size; rehash payload at final assembly"
+    },
+    {
+      "component": "OpenSSL",
+      "expected_sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
+      "purpose": "exact source candidate for official CPython macOS runtime; actual build recipe closure still held",
+      "relative_output": "upstream/python/native/openssl-3.5.10.tar.gz",
+      "size": 53337293,
+      "source_url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz",
+      "verification": "existing exact lock/transfer receipt plus actual file presence/size; rehash payload at final assembly"
+    },
+    {
+      "component": "Zstandard",
+      "expected_sha256": "2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8",
+      "purpose": "exact source candidate for official CPython macOS runtime; actual build recipe closure still held",
+      "relative_output": "upstream/python/native/zstd-1.6.0.tar.gz",
+      "size": 2564432,
+      "source_url": "https://github.com/meta/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz",
+      "verification": "existing exact lock/transfer receipt plus actual file presence/size; rehash payload at final assembly"
+    },
+    {
+      "component": "XZ/liblzma",
+      "expected_sha256": "71928b357d0a09a12a4b4c5fafca8c31c19b0e7d3b8ebb19622e96f26dbf28cb",
+      "purpose": "exact source candidate for official CPython macOS runtime; actual build recipe closure still held",
+      "relative_output": "upstream/python/native/xz-5.2.3.tar.gz",
+      "size": 1490665,
+      "source_url": "https://tukaani.org/xz/xz-5.2.3.tar.gz",
+      "verification": "existing exact lock/transfer receipt plus actual file presence/size; rehash payload at final assembly"
+    },
+    {
+      "component": "libmpdec",
+      "expected_sha256": "96d33abb4bb0070c7be0fed4246cd38416188325f820468214471938545b1ac8",
+      "purpose": "exact source candidate for official CPython macOS runtime; actual build recipe closure still held",
+      "relative_output": "upstream/python/native/mpdecimal-4.0.1.tar.gz",
+      "size": 316268,
+      "source_url": "https://www.bytereef.org/software/mpdecimal/releases/mpdecimal-4.0.1.tar.gz",
+      "verification": "existing exact lock/transfer receipt plus actual file presence/size; rehash payload at final assembly"
+    },
+    {
+      "component": "pyinstaller",
+      "expected_sha256": "05eb2f5615503e72939a7224d68b4aff572c6b0438ee4a17d0a4b481f399362d",
+      "purpose": "preferred source",
+      "relative_output": "upstream/python/sources/pyinstaller-6.22.3.tar.gz",
+      "size": 4437180,
+      "source_url": "https://files.pythonhosted.org/packages/63/41/f90302845945abd4ed647933ff5ee7c6ac93983187be67f897b6cb613331/pyinstaller-6.22.3.tar.gz",
+      "verification": "existing exact lock/transfer receipt plus actual file presence/size; rehash payload at final assembly"
+    },
+    {
+      "component": "pyinstaller",
+      "expected_sha256": "052f4a1cd4f81092ccb7a18fe8ebc9ecf832a5917317e39fb3775af4e959b253",
+      "purpose": "exact offline build input (wheels do not replace sdist)",
+      "relative_output": "upstream/python/wheels/pyinstaller-6.22.3-py3-none-macosx_10_13_universal2.whl",
+      "size": 1071847,
+      "source_url": "https://files.pythonhosted.org/packages/ec/af/898f70947e27f8e65d55183c780e77112e023c0b4a6fba6255d4d563a27d/pyinstaller-6.22.3-py3-none-macosx_10_13_universal2.whl",
+      "verification": "existing exact lock/transfer receipt plus actual file presence/size; rehash payload at final assembly"
+    },
+    {
+      "component": "pyinstaller-hooks-contrib",
+      "expected_sha256": "2748767901acb5cecd1304652b6c7add5bffcff1d71d01207fe24a5d42942a56",
+      "purpose": "preferred source",
+      "relative_output": "upstream/python/sources/pyinstaller_hooks_contrib-2026.9.tar.gz",
+      "size": 180783,
+      "source_url": "https://files.pythonhosted.org/packages/96/25/e47c6188228281372be7e9911a93931e01ec8798c02c93abd680b9b9521f/pyinstaller_hooks_contrib-2026.9.tar.gz",
+      "verification": "existing exact lock/transfer receipt plus actual file presence/size; rehash payload at final assembly"
+    },
+    {
+      "component": "pyinstaller-hooks-contrib",
+      "expected_sha256": "fb3e67dd64122561724c48ad0366ac9e8c16e638b63bf7d85de03bf3fdbf06c3",
+      "purpose": "exact offline build input (wheels do not replace sdist)",
+      "relative_output": "upstream/python/wheels/pyinstaller_hooks_contrib-2026.9-py3-none-any.whl",
+      "size": 462931,
+      "source_url": "https://files.pythonhosted.org/packages/93/fe/ded0e20de0580257d97dbabb4db7ab4d96ad8ade7d41149e66308057cf52/pyinstaller_hooks_contrib-2026.9-py3-none-any.whl",
+      "verification": "existing exact lock/transfer receipt plus actual file presence/size; rehash payload at final assembly"
+    },
+    {
+      "component": "mutagen",
+      "expected_sha256": "719fadef0a978c31b4cf3c956261b3c58b6948b32023078a2117b1de09f0fc99",
+      "purpose": "preferred source",
+      "relative_output": "upstream/python/sources/mutagen-1.47.0.tar.gz",
+      "size": 1274186,
+      "source_url": "https://files.pythonhosted.org/packages/81/e6/64bc71b74eef4b68e61eb921dcf72dabd9e4ec4af1e11891bbd312ccbb77/mutagen-1.47.0.tar.gz",
+      "verification": "existing exact lock/transfer receipt plus actual file presence/size; rehash payload at final assembly"
+    },
+    {
+      "component": "mutagen",
+      "expected_sha256": "edd96f50c5907a9539d8e5bba7245f62c9f520aef333d13392a79a4f70aca719",
+      "purpose": "exact offline build input (wheels do not replace sdist)",
+      "relative_output": "upstream/python/wheels/mutagen-1.47.0-py3-none-any.whl",
+      "size": 194391,
+      "source_url": "https://files.pythonhosted.org/packages/b0/7a/620f945b96be1f6ee357d211d5bf74ab1b7fe72a9f1525aafbfe3aee6875/mutagen-1.47.0-py3-none-any.whl",
+      "verification": "existing exact lock/transfer receipt plus actual file presence/size; rehash payload at final assembly"
+    },
+    {
+      "component": "certifi",
+      "expected_sha256": "a9895e6e2758b371e0545e321a3a8fd1fcfd9829ada8824a936dfb16aaaf36cd",
+      "purpose": "preferred source",
+      "relative_output": "upstream/python/sources/certifi-2026.10.23.tar.gz",
+      "size": 136225,
+      "source_url": "https://files.pythonhosted.org/packages/fd/11/b524cbd9bbdaca58608e4cf4053fd463417549e1959fa8d3aa18319f9555/certifi-2026.10.23.tar.gz",
+      "verification": "existing exact lock/transfer receipt plus actual file presence/size; rehash payload at final assembly"
+    },
+    {
+      "component": "certifi",
+      "expected_sha256": "e9b54de76e530bb6cf0ccd036787103acb58fd42ba930ea8bf948ddbaa2f61d1",
+      "purpose": "exact offline build input (wheels do not replace sdist)",
+      "relative_output": "upstream/python/wheels/certifi-2026.10.23-py3-none-any.whl",
+      "size": 135082,
+      "source_url": "https://files.pythonhosted.org/packages/32/d1/a3652fe2c19134d0d15922177821d863cbd7e842d53a21bbe7e8e3a1b5ac/certifi-2026.10.23-py3-none-any.whl",
+      "verification": "existing exact lock/transfer receipt plus actual file presence/size; rehash payload at final assembly"
+    },
+    {
+      "component": "altgraph",
+      "expected_sha256": "c87b395dd12fabde9c99573a9749d67da8d29ef9de0125c7f536699b4a9bc9e7",
+      "purpose": "preferred source",
+      "relative_output": "upstream/python/sources/altgraph-0.17.5.tar.gz",
+      "size": 48428,
+      "source_url": "https://files.pythonhosted.org/packages/7e/f8/97fdf103f38fed6792a1601dbc16cc8aac56e7459a9fff08c812d8ae177a/altgraph-0.17.5.tar.gz",
+      "verification": "existing exact lock/transfer receipt plus actual file presence/size; rehash payload at final assembly"
+    },
+    {
+      "component": "altgraph",
+      "expected_sha256": "f3a22400bce1b0c701683820ac4f3b159cd301acab067c51c653e06961600597",
+      "purpose": "exact offline build input (wheels do not replace sdist)",
+      "relative_output": "upstream/python/wheels/altgraph-0.17.5-py2.py3-none-any.whl",
+      "size": 21228,
+      "source_url": "https://files.pythonhosted.org/packages/a9/ba/000a1996d4308bc65120167c21241a3b205464a2e0b58deda26ae8ac21d1/altgraph-0.17.5-py2.py3-none-any.whl",
+      "verification": "existing exact lock/transfer receipt plus actual file presence/size; rehash payload at final assembly"
+    },
+    {
+      "component": "macholib",
+      "expected_sha256": "f408c93ab2e995cd2c46e34fe328b130404be143469e41bc366c807448979362",
+      "purpose": "preferred source",
+      "relative_output": "upstream/python/sources/macholib-1.16.4.tar.gz",
+      "size": 59427,
+      "source_url": "https://files.pythonhosted.org/packages/10/2f/97589876ea967487978071c9042518d28b958d87b17dceb7cdc1d881f963/macholib-1.16.4.tar.gz",
+      "verification": "existing exact lock/transfer receipt plus actual file presence/size; rehash payload at final assembly"
+    },
+    {
+      "component": "macholib",
+      "expected_sha256": "da1a3fa8266e30f0ce7e97c6a54eefaae8edd1e5f86f3eb8b95457cae90265ea",
+      "purpose": "exact offline build input (wheels do not replace sdist)",
+      "relative_output": "upstream/python/wheels/macholib-1.16.4-py2.py3-none-any.whl",
+      "size": 38117,
+      "source_url": "https://files.pythonhosted.org/packages/c7/d1/a9f36f8ecdf0fb7c9b1e78c8d7af12b8c8754e74851ac7b94a8305540fc7/macholib-1.16.4-py2.py3-none-any.whl",
+      "verification": "existing exact lock/transfer receipt plus actual file presence/size; rehash payload at final assembly"
+    },
+    {
+      "component": "packaging",
+      "expected_sha256": "94edc256424af38762eb31306eed28beb9f0efc50a8837492c9d6fd6004aed79",
+      "purpose": "preferred source",
+      "relative_output": "upstream/python/sources/packaging-26.3.tar.gz",
+      "size": 313412,
+      "source_url": "https://files.pythonhosted.org/packages/7d/fa/3944b40b07da9ce895c0e6303a5ab7d53da063554f534556b134a54d6093/packaging-26.3.tar.gz",
+      "verification": "existing exact lock/transfer receipt plus actual file presence/size; rehash payload at final assembly"
+    },
+    {
+      "component": "packaging",
+      "expected_sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+      "purpose": "exact offline build input (wheels do not replace sdist)",
+      "relative_output": "upstream/python/wheels/packaging-26.3-py3-none-any.whl",
+      "size": 129956,
+      "source_url": "https://files.pythonhosted.org/packages/63/34/ba1c580383c9eada3711951fef0795c80b829a078d72188184bcab9dd527/packaging-26.3-py3-none-any.whl",
+      "verification": "existing exact lock/transfer receipt plus actual file presence/size; rehash payload at final assembly"
+    },
+    {
+      "component": "setuptools",
+      "expected_sha256": "3ff8b3b5492a0aa66960f4419365a86b84e013070d4313e4d4a6894f5d64d6bc",
+      "purpose": "preferred source",
+      "relative_output": "upstream/python/sources/setuptools-84.2.1.tar.gz",
+      "size": 1230289,
+      "source_url": "https://files.pythonhosted.org/packages/70/b3/c19426f783614d625699a4b247faf628ea9ab1db228674491767b417f9e1/setuptools-84.2.1.tar.gz",
+      "verification": "existing exact lock/transfer receipt plus actual file presence/size; rehash payload at final assembly"
+    },
+    {
+      "component": "setuptools",
+      "expected_sha256": "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2",
+      "purpose": "exact offline build input (wheels do not replace sdist)",
+      "relative_output": "upstream/python/wheels/setuptools-84.2.1-py3-none-any.whl",
+      "size": 876263,
+      "source_url": "https://files.pythonhosted.org/packages/ef/55/6dc6d6bb953bdfc52519a0059592c52b6e3b8ad51cf8256dffceb55b0610/setuptools-84.2.1-py3-none-any.whl",
+      "verification": "existing exact lock/transfer receipt plus actual file presence/size; rehash payload at final assembly"
+    }
+  ],
+  "source_archive_total_bytes": 149602260,
+  "status": "held_source_inventory_proposal_not_source_offer"
+}

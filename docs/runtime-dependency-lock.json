@@ -1,5 +1,9 @@
 {
   "bookbind": {
+    "core_license_text_sha256": {
+      "Mutagen-COPYING.txt": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+      "PyInstaller-COPYING.txt": "0598064c7d2718e38d7914a7d08343b2fa008e3bea9ebba2aa7a6ffa5900dd64"
+    },
     "corresponding_source_candidates": {
       "certifi_exact_frozen_pem_source_form_sha256": "2ef52ad56b4803e264045c915e55c236cbfa045b84b81efefc218a19eb44bd2b",
       "expat_2.11.0": {
@@ -64,7 +68,35 @@
       "static/icon.png": "8a21600b287dcd80442b1879c2c79a2ea8afcf777c42d55649f33ebeb666fdf6",
       "static/index.html": "7558dd053fba94501522955c50f472e3ce1fb4d6c2f57a3e955d98ff965f5c2c"
     },
-    "freeze": "Single universal2 onedir freshly built under exact official signed Python3.15.3; same 8 exact official pinned wheel/sdist hashes and matching bootloader bytes, same four Bookbind source files; no prior frozen output reused. Known nested Python.framework resource seal repaired only on separate generated copy, raw preserved.",
+    "freeze": "Single actual fresh universal2 onedir with Python3.15.3 exact official framework and PyInstaller6.22.3 using explicit excludes lzma, _lzma, compression.lzma. Exact source/other inputs unchanged. Original raw and separate corrected framework seal retained; no old frozen output reused. Independent new/old manifest comparison and archive module read confirms only _lzma extension, PYZ lzma absent; base ZIP entries same content and names, order changed. Native source and HTTP evidence kept distinct.",
+    "fresh_no_lzma_transition": {
+      "actual_removed_relative_path": "_internal/python3.15/lib-dynload/_lzma.cpython-315-darwin.so",
+      "actual_verified_transfer_sha256": "11dbddd658dce3071b5dcde6c7a34b3aa69e8cb3695e54d5579a7a0daf5b1c31",
+      "base_library_zip_sha256": "674bad2f9da81d778325f4e2569903122e577c3a2c0dcd8c7b812289695eccd7",
+      "bootstrap_negative_no_network_sha256": "b8cd31169523e55955a8aca478ef90c2d1806b8d586740cfbcd2545cabbeb06b",
+      "closure_sha256": "1033b49b9b77adb7902418f46f96cf96642510841839e2bd24cade72e86225d7",
+      "full_transfer_bytes": 138315793,
+      "full_transfer_paths": 138,
+      "new_output_manifest_sha256": "5a9a33dd677532a4227e137d64ea2804babe62d5523e58e1bfb7395082f2b979",
+      "new_runtime_bytes": 137976029,
+      "new_runtime_native_files": 49,
+      "new_runtime_paths": 91,
+      "new_runtime_symlinks": 4,
+      "new_server_sha256": "eb2907a7cdfd6d4a9bf6c116e1f22616efbbb1c708df247aaf25b3da38bd264d",
+      "prior_frozen_output_pins_are_reference_only": true,
+      "prior_full_transfer_paths": 208,
+      "prior_runtime_paths": 92,
+      "private_qa_receipt_sha256": "0655e23267034c71ed260f920ad3fc4f788d22e87f38bf160173a6bce79ea56d",
+      "required_exclusions": [
+        "lzma",
+        "_lzma",
+        "compression.lzma"
+      ],
+      "runtime_only_transfer_manifest_sha256": "87092874acf12ba4637b169f5b558b08d92fb6ea560af61427c7891eb2567300",
+      "scope": "Exact verified private new-runtime transfer; no HTTP listener/protocol/GUI recertified, no release authorization. No automatic fallback or stale app reuse.",
+      "source_cli_receipt_sha256": "9c790d068324bced78d72b0b33dc6acfd5bcd07931f24f82bfd2e27d10a093a9",
+      "state": "exact_verified_private_no_lzma_transfer_registered_release_held"
+    },
     "frozen_component_floor_receipt_sha256": "ea799b8d971a4e44f320274969c3a3a436975f64fd9fda1e77d90b90fadd031d",
     "native": {
       "expat": "2.11.0",
@@ -194,7 +226,13 @@
         }
       }
     ],
-    "portable_output_inventory_sha256": "7e48ddac04d27c5d9a1dadc61f375f356525f66865be47952d074e03fecbbc86",
+    "portable_output_inventory_sha256": "5a9a33dd677532a4227e137d64ea2804babe62d5523e58e1bfb7395082f2b979",
+    "proposed_combined_executable_license_review": {
+      "Bookbind-COMBINED-GPLv3-license-text-for-proposed-distribution.txt": {
+        "scope": "proposed review-only combined-work terms, not approved election",
+        "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+      }
+    },
     "python": {
       "official_installer_sha256": "b3a4851cd0153c630116a22fd61ecf1821778960b518ac1a3c88e3e309c03b39",
       "official_installer_url": "https://www.python.org/ftp/python/3.15.3/python-3.15.3-macos11.pkg",
@@ -207,10 +245,21 @@
       "verified_publisher": "Developer ID Installer: Python Software Foundation (BMM5U3QVKW), Apple notarization trusted",
       "version": "3.15.3"
     },
-    "server_sha256": "bb0b793d6ff44e76a1a1bc14499f3809924d1f9d4d004b6d048155ef987592d2",
+    "server_sha256": "eb2907a7cdfd6d4a9bf6c116e1f22616efbbb1c708df247aaf25b3da38bd264d",
     "source_manifest_sha256": "25b9f76b897710810596051b4fef2b94d37578b8d84e6cfdf8dda631403d0ba5",
-    "synthetic_runtime_receipt_sha256": "2c62fc2dda217008ce82073dd3bcef8a636d5238ef6ffeb2fd6b8de01e278909",
-    "verified_scope": "Actual fresh frozen output: 50 universal native Mach-O strict signatures/loader, actual frozen Python3.15.3 and exact component version/image proof both arch, four real synthetic generated transcode/AAC-copy jobs both arch, two chapters/metadata/duration and exact restored originals. Still not whole native app, install/helper or public release.",
+    "superseded_private_lzma_freeze_reference": {
+      "freeze": "Single universal2 onedir freshly built under exact official signed Python3.15.3; same 8 exact official pinned wheel/sdist hashes and matching bootloader bytes, same four Bookbind source files; no prior frozen output reused. Known nested Python.framework resource seal repaired only on separate generated copy, raw preserved.",
+      "full_transfer_manifest_sha256": "46fb75a41965e8be6713afc3b21a25e7d6f1e111fcbd42d358bda17e1380a39f",
+      "native_files": 50,
+      "portable_output_inventory_sha256": "7e48ddac04d27c5d9a1dadc61f375f356525f66865be47952d074e03fecbbc86",
+      "runtime_paths": 92,
+      "scope": "Prior private runtime reference with XZ 5.2.3; its HTTP/loopback evidence and output bytes are not inherited by the new runtime.",
+      "server_sha256": "bb0b793d6ff44e76a1a1bc14499f3809924d1f9d4d004b6d048155ef987592d2",
+      "synthetic_runtime_receipt_sha256": "2c62fc2dda217008ce82073dd3bcef8a636d5238ef6ffeb2fd6b8de01e278909",
+      "verified_scope": "Actual fresh frozen output: 50 universal native Mach-O strict signatures/loader, actual frozen Python3.15.3 and exact component version/image proof both arch, four real synthetic generated transcode/AAC-copy jobs both arch, two chapters/metadata/duration and exact restored originals. Still not whole native app, install/helper or public release."
+    },
+    "synthetic_source_cli_receipt_sha256": "9c790d068324bced78d72b0b33dc6acfd5bcd07931f24f82bfd2e27d10a093a9",
+    "verified_scope": "New actual native no-LZMA PyInstaller server artifact and universal runtime: 49 native strict signed files; both slices reached denied socket bind under network-deny sandbox with no missing imports and no listener; actual four exact source CLI generated jobs under LZMA-masked import machinery and fresh output FFmpeg (two per arch); direct candidate engine source tests are not frozen HTTP, app GUI, native library post-bind or full runtime protocol verification. Prior native component proof applies unchanged dependency bytes verified by exact manifest parity; source correspondence and release remain held.",
     "version": "1.5.5"
   },
   "candidate": {
@@ -219,9 +268,16 @@
     "full_desktop_bundle_id": "com.housekeeping.app",
     "integration_parent": "d1b794a11765beaedb6928dcc06da3360625e948",
     "minimum_macos": "13.0",
-    "security_refresh_note": "Supersedes the earlier private Python3.15.2/frozen dependency version proof; that input is intentionally ineligible for this candidate, version/build and application code/resources unchanged.",
+    "minimum_macos_evidence": {
+      "actual_llama_blas_weak_import": "cblas_sgemm$NEWLAPACK$ILP64 introduced in macOS13.3, both architectures actual private package",
+      "complete_runtime_minimum_verified": false,
+      "declared_existing_private_candidate": "13.0",
+      "scope": "Retain existing metadata for historical private source only; minimum compatibility unresolved, no promise of 13.0 or 13.3 runtime. Fix or reconcile and verify before public promotion."
+    },
+    "owner_mit_sha256": "48d1a184bcd2b3634b96a28d265c193e018b791e8166933f36a045820f1a9f58",
+    "security_refresh_note": "Supersedes earlier private Python3.15.2 and previous 3.15.3 freeze containing liblzma 5.2.3. Candidate source closure now records a newly verified private no-LZMA runtime reference; app not rebuilt for successor source and no approval to publish.",
     "security_refresh_parent": "5d2027440a80831049cc88ed79097f782737d089",
-    "status": "prospective_source_only_not_released",
+    "status": "prospective_source_closure_no_lzma_verified_private_runtime_not_released",
     "version": "0.38.42"
   },
   "ffmpeg": {
@@ -247,6 +303,37 @@
       "--disable-ffplay"
     ],
     "configuration_note": "Both slices macOS13 deployment target, Apple CLT SDK/clang, Apple system zlib only; Intel assembler unavailable so x86asm disabled; no performance parity claim.",
+    "core_license_text_sha256": {
+      "FFmpeg-LGPL-2.1.txt": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30",
+      "FFmpeg-LGPL-3.txt": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768"
+    },
+    "known_source_notice_projection": {
+      "FFmpeg-IJG-ACKNOWLEDGEMENT.md": {
+        "scope": "explicit IJG acknowledgement and downstream change-scope statement; complete upstream source/change correspondence separately required",
+        "sha256": "cec5b3cba8e6ce76234bd68d45b4060f084c6b914fe159b46aaf5ce61644c1ff"
+      },
+      "FFmpeg-IJG-jfdctfst-header.txt": {
+        "scope": "actual compiled component, exact notice header",
+        "sha256": "9608a1781393c906ac6254ee965f19a599608428eaf84efdd8c7ba198f14e877",
+        "source_archive_sha256": "8a830a34bfaf98514b5d45cf6c01b1fe78b38d5e4c10eab0de2531b783c15f90",
+        "source_member": "libavcodec/jfdctfst.c",
+        "source_member_sha256": "ead72c605ae80a82034ed59f84f41c7b501968798c9f0b4b39161c31a0c01deb"
+      },
+      "FFmpeg-IJG-jfdctint-template-header.txt": {
+        "scope": "actual compiled component, exact notice header",
+        "sha256": "7469382cb23a47a033113c2c00d8e02e5071d76cb420d804f078527a906da679",
+        "source_archive_sha256": "8a830a34bfaf98514b5d45cf6c01b1fe78b38d5e4c10eab0de2531b783c15f90",
+        "source_member": "libavcodec/jfdctint_template.c",
+        "source_member_sha256": "09920f49711889af8d0ae166c57b22b9451985e619ae887c72fae22df105bd99"
+      },
+      "FFmpeg-IJG-jrevdct-header.txt": {
+        "scope": "actual compiled component, exact notice header",
+        "sha256": "c5d96aa8ff9e78b9214a1bec3d2dd5d65e3196eae08fa7c6ba7466a5a793ba0f",
+        "source_archive_sha256": "8a830a34bfaf98514b5d45cf6c01b1fe78b38d5e4c10eab0de2531b783c15f90",
+        "source_member": "libavcodec/jrevdct.c",
+        "source_member_sha256": "7e8d6215664de8f620e94a7d6304f19675bc5174a9db4cb86611749e188c35bc"
+      }
+    },
     "license_actual": "LGPL-2.1-or-later",
     "source_commit": "d32b387f2b0a484599d4587d651891f0c63c4238",
     "source_sha256": "8a830a34bfaf98514b5d45cf6c01b1fe78b38d5e4c10eab0de2531b783c15f90",
@@ -293,6 +380,13 @@
         "scope": "compiled/linked server library",
         "sha256": "4b45cbe16d7b71b89ae6127e26e0d90a029198ca5e958ad8e3d0b8bbed364d8b",
         "source_member": "vendor/cpp-httplib/LICENSE"
+      },
+      "llama-llamafile-Mozilla-MIT-header.txt": {
+        "scope": "actual compiled component, exact notice header",
+        "sha256": "7a5e15a60e6fbbf30c2e376d904dcda5e02fffe6473ecb465819393f3a547a0f",
+        "source_archive_sha256": "c44b41db18da55328761e6ea7a8d585602b5adb1f5675604fa82bd6ae66bda2e",
+        "source_member": "ggml/src/ggml-cpu/llamafile/sgemm.cpp",
+        "source_member_sha256": "be36584586fe05b4a046ae1e149a3800d34744f87a63140c80d7c9811419f506"
       },
       "llama-miniaudio-license-header.txt": {
         "scope": "mtmd audio vendor, conservative include; exact header excerpt",
@@ -356,7 +450,7 @@
   "redistribution": {
     "approved": false,
     "legacy_packaging_routes": "held fail-closed; replacement reviewed recipe required before promotion",
-    "reason": "Actual patched component version and frozen runtime proof passed; exact candidate corresponding-source archives and selected notices retained. Full native application, actual bundled-component/source/rebuild/notice and lawful/private scope, signature/legacy XZ source authentication limitations and review still pending; no public release or complete source offer claimed."
+    "reason": "Private prior .42 native build exists, old frozen runtime ineligible. Exact new no-LZMA runtime privately verified with limited bootstrap/source CLI evidence only. Require actual fresh successor native package and corresponding source, combined-work terms and XZ/build-source provenance scope, minimum macOS compatibility, full native GUI/helper/extracted package/isolated loopback acceptance, exact final source/tag/archive parity. No license election, release approval or complete source offer yet."
   },
   "schema": 1
 }

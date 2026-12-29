@@ -1,0 +1,6 @@
+#!/bin/bash
+set -e
+r="$(cd "$(dirname "$0")" && pwd -P)"
+arch="$(basename "$0" | sed 's/^cc-//')"
+# Prefix map strips source/build path strings from emitted objects; exact configure flags recorded separately.
+exec /usr/bin/clang -arch "$arch" "-ffile-prefix-map=$r=." "-fdebug-prefix-map=$r=." "-fmacro-prefix-map=$r=." "$@"

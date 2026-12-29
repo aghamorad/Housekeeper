@@ -1,0 +1,49 @@
+{
+  "bookbind": [
+    "exact current pinned Python3.15.3 pkg retrieval/verification/extraction/relocation, official source and dependency source candidates; explicit unresolved official zstd recipe",
+    "exact requirements-hashes.txt and official locked wheel/sdist, no network wheel fallback",
+    "one native PyInstaller universal2 --onedir build using exact source; proposed exclusion flags for separate fresh candidate; verify actual runtime no lzma, component versions, tests, and output-only framework resource seal as required",
+    "actual static liblzma/mpdecimal/HACL evidence included in private proof; no complete public source-build scripts yet"
+  ],
+  "ffmpeg": {
+    "arm64": {
+      "cc_wrapper_sha256": "c84ce8b18bf139a416e047ebc72d7f2dbd2f42bf2f2dc2f9c5d991960d4d29fe",
+      "exact_configure_command": "../source/configure --arch=aarch64 --target-os=darwin --cc=../cc-arm64 --ld=../cc-arm64 --extra-cflags=-isysroot\\ /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk\\ -mmacosx-version-min=13.0 --extra-ldflags=-isysroot\\ /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk\\ -mmacosx-version-min=13.0 --disable-gpl --disable-nonfree --disable-version3 --disable-autodetect --disable-network --enable-zlib --enable-static --disable-shared --disable-doc --disable-debug --disable-ffplay",
+      "original_receipt_sha256": "ad1f8a5b51a8286df464973e74c2526f1dad6dbed129cf210caf3d0580692102"
+    },
+    "x86_64": {
+      "cc_wrapper_sha256": "c84ce8b18bf139a416e047ebc72d7f2dbd2f42bf2f2dc2f9c5d991960d4d29fe",
+      "exact_configure_command": "../source/configure --arch=x86_64 --target-os=darwin --cc=../cc-x86_64 --ld=../cc-x86_64 --extra-cflags=-isysroot\\ /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk\\ -mmacosx-version-min=13.0 --extra-ldflags=-isysroot\\ /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk\\ -mmacosx-version-min=13.0 --disable-gpl --disable-nonfree --disable-version3 --disable-autodetect --disable-network --enable-zlib --enable-static --disable-shared --disable-doc --disable-debug --disable-ffplay --enable-cross-compile --disable-x86asm",
+      "original_receipt_sha256": "4d4b2435de8308e7d3ae919e500c82ee8cc068dfc1d6151bafab532edafdf88d"
+    }
+  },
+  "ffmpeg_build_steps": [
+    "extract exact source archive to source/ after hash check; keep input immutable",
+    "create build-arm64 and build-x86_64 outside source; execute exact configure command in each corresponding directory; same relative sibling compiler wrappers",
+    "make -j2 ffmpeg ffprobe in each; lipo both slices; ad-hoc sign output; verify exact actual new version/license/arch and configured codec checks",
+    "provide complete exact source, configuration/necessary scripts, relink/replacement instructions and any required object files. Verify and document source modifications/no modifications; actual output/source parity."
+  ],
+  "llama": {
+    "arm64": {
+      "configure_command_path_projection": "/opt/homebrew/bin/cmake -S ${WORK}/source -B ${WORK}/build-arm64 -G Unix\\ Makefiles -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 -DCMAKE_OSX_SYSROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk -DCMAKE_C_COMPILER=/usr/bin/clang -DCMAKE_CXX_COMPILER=/usr/bin/clang++ -DCMAKE_C_FLAGS=-ffile-prefix-map=${WORK}=.\\ -fdebug-prefix-map=${WORK}=.\\ -fmacro-prefix-map=${WORK}=. -DCMAKE_CXX_FLAGS=-ffile-prefix-map=${WORK}=.\\ -fdebug-prefix-map=${WORK}=.\\ -fmacro-prefix-map=${WORK}=. -DBUILD_SHARED_LIBS=OFF -DGGML_BACKEND_DL=OFF -DGGML_NATIVE=OFF -DGGML_ACCELERATE=ON -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=Apple -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DLLAMA_BUILD_COMMON=ON -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_APP=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_COMMIT=bdeb855b30dfe7f6e695cba98445a7ba09e6416e -DLLAMA_BUILD_NUMBER=1",
+      "original_receipt_sha256": "7d715af125da4a2849199124718e2b6deb3758551242e3d2b18112fe3a6d949e",
+      "path_mapping": "private exact build root replaced with ${WORK}; set WORK to clean workbench at actual reproduction"
+    },
+    "x86_64": {
+      "configure_command_path_projection": "/opt/homebrew/bin/cmake -S ${WORK}/source -B ${WORK}/build-x86_64 -G Unix\\ Makefiles -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 -DCMAKE_OSX_SYSROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk -DCMAKE_C_COMPILER=/usr/bin/clang -DCMAKE_CXX_COMPILER=/usr/bin/clang++ -DCMAKE_C_FLAGS=-ffile-prefix-map=${WORK}=.\\ -fdebug-prefix-map=${WORK}=.\\ -fmacro-prefix-map=${WORK}=. -DCMAKE_CXX_FLAGS=-ffile-prefix-map=${WORK}=.\\ -fdebug-prefix-map=${WORK}=.\\ -fmacro-prefix-map=${WORK}=. -DBUILD_SHARED_LIBS=OFF -DGGML_BACKEND_DL=OFF -DGGML_NATIVE=OFF -DGGML_ACCELERATE=ON -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=Apple -DGGML_METAL=OFF -DGGML_METAL_EMBED_LIBRARY=OFF -DLLAMA_BUILD_COMMON=ON -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_APP=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_COMMIT=bdeb855b30dfe7f6e695cba98445a7ba09e6416e -DLLAMA_BUILD_NUMBER=1",
+      "original_receipt_sha256": "8456f121b348c2ea0bdb1f7f0d29eef730be8e07f21a6534ec6e28ca849de468",
+      "path_mapping": "private exact build root replaced with ${WORK}; set WORK to clean workbench at actual reproduction"
+    }
+  },
+  "llama_build_steps": [
+    "extract exact archive and configure both architectures to private build folders; use actual projected flags, no fetching UI/model/substitute source",
+    "cmake --build each build folder --target llama-server --parallel 2 then lipo both slices; strict ad-hoc signature; actual Apple system framework linkage",
+    "actual weak BLAS symbol minimum gate unresolved; do not assume working on older OS; complete exact source/vendor notices and authentic source provenance"
+  ],
+  "scope": "No build executed; these are actual prior command text, safe relative-path projection, exact wrapper source reacquired from owned M1 private verified workspace. Scripts/config/patch and final repro/assembly still required.",
+  "scope_limitations": [
+    "Do not distribute proprietary Xcode SDK or OS system libraries; include toolchain version and required build steps only.",
+    "No private raw logs/CMakeCache/absolute source filenames, fixture media or secrets in public asset. Sanitized source recipe projection explicitly not bit-identical raw private configure receipts.",
+    "Exact final source/tag and actual new app/checksum publication gate, no public artifact now."
+  ]
+}
