@@ -267,12 +267,14 @@
     "executable": "Housekeeper",
     "full_desktop_bundle_id": "com.housekeeping.app",
     "integration_parent": "d1b794a11765beaedb6928dcc06da3360625e948",
-    "minimum_macos": "13.0",
+    "minimum_macos": "13.3",
     "minimum_macos_evidence": {
-      "actual_llama_blas_weak_import": "cblas_sgemm$NEWLAPACK$ILP64 introduced in macOS13.3, both architectures actual private package",
+      "actual_dependency_load_minimum_static_check": "Fresh 49 Bookbind native files and separate llama (50 total / 100 arm64+x86_64 slice records): none missing or above 13.3. 47 arm64 min11.0, three arm64 min13.0; 46 x86_64 min10.15, one min10.13, three min13.0. Declared load minimum not availability proof.",
+      "actual_llama_blas_weak_import": "cblas_sgemm$NEWLAPACK$ILP64 introduced in macOS13.3, both architectures actual private runtime",
       "complete_runtime_minimum_verified": false,
-      "declared_existing_private_candidate": "13.0",
-      "scope": "Retain existing metadata for historical private source only; minimum compatibility unresolved, no promise of 13.0 or 13.3 runtime. Fix or reconcile and verify before public promotion."
+      "older_private_app_declared": "13.0",
+      "scope": "New source/main compiler target and Info.plist require macOS13.3; actual 13.3 OS/hardware not tested. Requires a real new native compile and exact staged/extracted main LC minimum, full native compatibility acceptance; no old binary relabel.",
+      "successor_conservative_build_floor": "13.3"
     },
     "owner_mit_sha256": "48d1a184bcd2b3634b96a28d265c193e018b791e8166933f36a045820f1a9f58",
     "security_refresh_note": "Supersedes earlier private Python3.15.2 and previous 3.15.3 freeze containing liblzma 5.2.3. Candidate source closure now records a newly verified private no-LZMA runtime reference; app not rebuilt for successor source and no approval to publish.",

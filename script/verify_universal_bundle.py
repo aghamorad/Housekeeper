@@ -14,6 +14,37 @@ MACHO_MAGICS = {0xFEEDFACE, 0xCEFAEDFE, 0xFEEDFACF, 0xCFFAEDFE,
                 0xCAFEBABE, 0xBEBAFECA, 0xCAFEBABF, 0xBFBAFECA}
 
 
+MACOS_FLOOR = (13, 3, 0)
+ARCHES = ("arm64", "x86_64")
+
+
+def parse_macos_minimum(load_commands):
+    values = []
+    for block in re.split(r"Load command \d+", load_commands):
+        if not re.search(r"\bcmd LC_(?:BUILD_VERSION|VERSION_MIN_MACOSX)\b", block):
+            continue
+        if "LC_BUILD_VERSION" in block:
+            platform = re.search(r"^\s+platform (\S+)$", block, re.M)
+            if not platform or platform[1] not in ("1", "MACOS"):
+                raise ValueError("expected macOS LC_BUILD_VERSION platform")
+        minimum = re.search(r"^\s+(?:minos|version) (\d+\.\d+(?:\.\d+)?)$", block, re.M)
+        if not minimum:
+            raise ValueError("missing native minimum version")
+        parts = tuple(map(int, minimum[1].split(".")))
+        values.append(parts + (0,) * (3 - len(parts)))
+    if len(values) != 1:
+        raise ValueError("missing or ambiguous native minimum version")
+    return values[0]
+
+
+def verify_main_minimum(path):
+    for arch in ARCHES:
+        commands = subprocess.check_output(["otool", "-arch", arch, "-l", str(path)], text=True)
+        if parse_macos_minimum(commands) != MACOS_FLOOR:
+            raise ValueError(f"{path}: main {arch} was not compiled for macOS 13.3")
+    return True
+
+
 def verify(root):
     root = Path(root)
     paths = [root] if root.is_file() else sorted(root.rglob('*'))
@@ -40,13 +71,14 @@ def verify(root):
                 target = (path.parent / dependency[len('@loader_path/'):]).resolve()
                 if not target.exists() or not target.is_relative_to(root.resolve()):
                     failures.append(f'{path}: missing or external relative dependency {dependency}')
-        load_commands = subprocess.check_output(['otool', '-l', str(path)], text=True)
-        for block in re.split(r'Load command \d+', load_commands):
-            if not re.search(r'\bcmd LC_(?:BUILD_VERSION|VERSION_MIN_MACOSX)\b', block):
-                continue
-            minimum = re.search(r'^\s+(?:minos|version) (\d+\.\d+(?:\.\d+)?)$', block, re.M)
-            if minimum and tuple(map(int, minimum[1].split('.'))) > (13, 0, 0):
-                failures.append(f'{path}: requires macOS {minimum[1]}; app supports macOS 13')
+        for arch in ARCHES:
+            load_commands = subprocess.check_output(["otool", "-arch", arch, "-l", str(path)], text=True)
+            try:
+                minimum = parse_macos_minimum(load_commands)
+                if minimum > MACOS_FLOOR:
+                    failures.append(f"{path}: {arch} declares macOS {minimum}; candidate floor is 13.3")
+            except ValueError as exc:
+                failures.append(f"{path}: {arch}: {exc}")
         checked.append(str(path))
     if not checked:
         failures.append(f'{root}: no Mach-O programs or libraries found')

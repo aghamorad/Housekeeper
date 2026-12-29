@@ -15,7 +15,7 @@ import shlex
 import subprocess
 import sys
 
-from verify_universal_bundle import verify
+from verify_universal_bundle import verify, verify_main_minimum
 from bookbind_runtime_manifest import source_files
 
 root = Path(__file__).resolve().parent.parent
@@ -41,9 +41,10 @@ source_info = plistlib.loads((root / 'Housekeeping/Info.plist').read_bytes())
 commit = run('git', '-C', root, 'rev-parse', tag + '^{commit}')
 assert info.get('HousekeepingSourceCommit') == commit, 'Wrong release source commit'
 assert info.get('HousekeepingSourceBaseCommit') == commit, 'Wrong release base commit'
-for key in ['CFBundleVersion', 'CFBundleShortVersionString']:
+for key in ['CFBundleVersion', 'CFBundleShortVersionString', 'LSMinimumSystemVersion']:
     assert info[key] == source_info[key], f'Wrong {key}'
 assert tag == 'v' + info['CFBundleShortVersionString'], 'Tag does not match the packaged version'
+verify_main_minimum(app / 'Contents/MacOS' / info['CFBundleExecutable'])
 
 block = re.search(r'SOURCES=\((.*?)\n\)', (root / 'script/package_release.sh').read_text(), re.S).group(1)
 inputs = []

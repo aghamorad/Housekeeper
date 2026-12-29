@@ -23,7 +23,7 @@ fi
 SWIFTC="$XCODE_APP/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"
 SDK="$XCODE_APP/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
 APP_NAME="Housekeeper"
-MIN_MACOS="13.0"
+MIN_MACOS="13.3"
 
 # Sign with the stable local identity when it exists. An ad-hoc signature changes
 # on every build and takes the reader's Full Disk Access grant with it, which is

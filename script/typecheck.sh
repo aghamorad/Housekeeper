@@ -25,7 +25,7 @@ mkdir -p "$BUILD_DIR/ModuleCache"
   -typecheck \
   -warnings-as-errors \
   -sdk "$SDK" \
-  -target arm64-apple-macosx13.0 \
+  -target arm64-apple-macosx13.3 \
   -module-cache-path "$BUILD_DIR/ModuleCache" \
   "$ROOT_DIR/Housekeeping/Sources/main.swift" \
   "$ROOT_DIR/Housekeeping/Sources/AppDelegate.swift" \
