@@ -1,16 +1,76 @@
 {
   "bookbind": {
+    "corresponding_source_candidates": {
+      "certifi_exact_frozen_pem_source_form_sha256": "2ef52ad56b4803e264045c915e55c236cbfa045b84b81efefc218a19eb44bd2b",
+      "expat_2.11.0": {
+        "copying_sha256": "31b15de82aa19a845156169a17a5488bf597e561b2c318d159ed583139b25e87",
+        "source": "vendored Modules/expat in verified official CPython3.15.3 source archive"
+      },
+      "hacl_known_notice_members_3_15_3_sha256": {
+        "Modules/_hacl/Hacl_HMAC.c": "142adb769ff02b8a5327f0eb837e1f9a797bdf9a1684d21acd749dbb5b2e5be2",
+        "Modules/_hacl/include/krml/FStar_UInt128_Verified.h": "69dc2e78411e9b271100eb0d2a2d8dc39dd2348afc26f8b4cfba14c025102c7f",
+        "Modules/_hacl/include/krml/fstar_uint128_struct_endianness.h": "1c9bee7ac4b987c73cc3aba6b7ceed8ec7e75c9a741810e4411f35602490e0d8"
+      },
+      "hacl_scope": "Three selected source members independently verified byte-identical in actual 3.15.3 verified source to exact prior projected members; notices retained, no exhaustive HACL inventory claim.",
+      "mpdecimal_4.0.1": {
+        "bytes": 316268,
+        "official_source_url": "https://www.bytereef.org/software/mpdecimal/releases/mpdecimal-4.0.1.tar.gz",
+        "sha256": "96d33abb4bb0070c7be0fed4246cd38416188325f820468214471938545b1ac8",
+        "verification": "publisher SHA256 match"
+      },
+      "notice_text_sha256": {
+        "CPython-PSF.txt": "b0e25a78cffb43f4d92de8b61ccfa1f1f98ecbc22330b54b5251e7b6ba010231",
+        "Expat-2.11.0-COPYING.txt": "31b15de82aa19a845156169a17a5488bf597e561b2c318d159ed583139b25e87",
+        "HACL-KaRaMeL-header-license-1.txt": "22934ce5b6c29f9309702605b886ad3c8b5c04a6a4b9d6510a4de21084de641b",
+        "HACL-KaRaMeL-header-license-2.txt": "61a13be08b5d0a1fe57de4edf53651658180d3ad3361d5984886a5dc7e4b12b3",
+        "HACL-KaRaMeL-header-license-3.txt": "912ad428ca5f4b181100446204776c71c53552a265e13413d769ef6671204993",
+        "MPL-2.0.txt": "3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04",
+        "OpenSSL-3.5.10-AUTHORS.md": "b9f638dfc06b59c2d3b808186c3b30f713805a5db390f5b77b1703ac58acb83e",
+        "OpenSSL-3.5.10-LICENSE.txt": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a",
+        "certifi-2026.10.23-LICENSE.txt": "e93716da6b9c0d5a4a1df60fe695b370f0695603d21f6f83f053e42cfc10caf7",
+        "mpdecimal-4.0.1-COPYRIGHT.txt": "dba079e24a0286052f9f36a5e0b4f6cc95bc83ada657eb26bef8c0b6473f6512",
+        "xz-5.2.3-AUTHORS.txt": "72d7a7ee8a4eaca5d0b53f20609eff95d5e6f9e155ecce98127414b8215b0b15",
+        "xz-5.2.3-COPYING.GPLv2.txt": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+        "xz-5.2.3-COPYING.GPLv3.txt": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+        "xz-5.2.3-COPYING.LGPLv2.1.txt": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
+        "xz-5.2.3-COPYING.txt": "c4f8e14fafe458d84808a4cd8b69f94673ebe2bf8fc992291629a69ac12218f8",
+        "zstd-1.6.0-COPYING.txt": "f9c375a1be4a41f7b70301dd83c91cb89e41567478859b77eef375a52d782505",
+        "zstd-1.6.0-LICENSE.txt": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8",
+        "zstd-1.6.0-xxhash-header-license.txt": "c2840bd10d1cd7a5f5fcff83b1317f18ce45f6f6df243d575a27048ee3aaf190"
+      },
+      "openssl_3.5.10": {
+        "bytes": 53337293,
+        "official_source_url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz",
+        "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
+        "verification": "publisher SHA256 match"
+      },
+      "scope": "Exact official source candidates retained; confirm actual linked/static correspondence, remaining notice/HACL/source-relink, signature/legacy XZ MD5 limitations and applicable obligations before redistribution.",
+      "xz_5.2.3": {
+        "bytes": 1490665,
+        "official_source_url": "https://tukaani.org/xz/xz-5.2.3.tar.gz",
+        "sha256": "71928b357d0a09a12a4b4c5fafca8c31c19b0e7d3b8ebb19622e96f26dbf28cb",
+        "verification": "CPython recipe legacy MD5 match; signature verification pending"
+      },
+      "zstd_1.6.0": {
+        "bytes": 2564432,
+        "official_source_url": "https://github.com/meta/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz",
+        "sha256": "2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8",
+        "verification": "publisher SHA256 match"
+      }
+    },
     "exact_embedded_source_sha256": {
       "app.py": "443da5685e78b27d05fd8ba1234d7ca1f3372e16e6939b97d5ccaa7a06279672",
       "bookbind_cli.py": "9cde7dd5abb9b2a76e757e856f373bd0f19d8bbaed3d99bc1cea6060b4fa5b32",
       "static/icon.png": "8a21600b287dcd80442b1879c2c79a2ea8afcf777c42d55649f33ebeb666fdf6",
       "static/index.html": "7558dd053fba94501522955c50f472e3ce1fb4d6c2f57a3e955d98ff965f5c2c"
     },
-    "freeze": "single universal2 onedir using extracted official Python, exact offline hashed wheels and matching source distributions, matching official PyInstaller wheel/sdist bootloader bytes; verified one Python.framework resource seal repaired ad-hoc; no separately frozen executable lipo",
+    "freeze": "Single universal2 onedir freshly built under exact official signed Python3.15.3; same 8 exact official pinned wheel/sdist hashes and matching bootloader bytes, same four Bookbind source files; no prior frozen output reused. Known nested Python.framework resource seal repaired only on separate generated copy, raw preserved.",
+    "frozen_component_floor_receipt_sha256": "ea799b8d971a4e44f320274969c3a3a436975f64fd9fda1e77d90b90fadd031d",
     "native": {
-      "openssl": "3.5.9",
-      "other_static_components": "identify and retain notices/source correspondence before publication",
-      "zstd": "1.5.7"
+      "expat": "2.11.0",
+      "openssl": "3.5.10",
+      "verification": "Actual frozen library Py_GetVersion, direct ZSTD_versionString and OpenSSL_version API plus dladdr image origin (both CPU arch), direct import of actual frozen pyexpat extension. Version floor pass only; not proof every vulnerability eliminated.",
+      "zstd": "1.6.0"
     },
     "packages": [
       {
@@ -134,19 +194,23 @@
         }
       }
     ],
-    "portable_output_inventory_sha256": "fd4a08583bc82f68f6ac1473edd6ce370185a0a5789dd777c2c38ecaf038f4e0",
+    "portable_output_inventory_sha256": "7e48ddac04d27c5d9a1dadc61f375f356525f66865be47952d074e03fecbbc86",
     "python": {
-      "official_installer_sha256": "2c6104475535b720b45774c68b0dfc9fcca2235353cf9ff81e05488f89845396",
-      "official_installer_url": "https://www.python.org/ftp/python/3.15.2/python-3.15.2-macos11.pkg",
-      "official_source_sha256": "8b5536d280142ecf6cdfe15d12a21ba1c65e300bbf7b28a8d0cdb849575797de",
-      "official_source_url": "https://www.python.org/ftp/python/3.15.2/Python-3.15.2.tar.xz",
-      "upstream_source_commit": "5e58eaad7c58df58dfa8ea549c87996e01dd1077",
+      "official_installer_sha256": "b3a4851cd0153c630116a22fd61ecf1821778960b518ac1a3c88e3e309c03b39",
+      "official_installer_url": "https://www.python.org/ftp/python/3.15.3/python-3.15.3-macos11.pkg",
+      "official_source_sha256": "56662f9aa410e0477977b21dcda5f81884e5e0083c915e7259d2f4ccde4fb1a8",
+      "official_source_url": "https://www.python.org/ftp/python/3.15.3/Python-3.15.3.tar.xz",
+      "sigstore_bundle_sha256": "7e92f5160ca701bbec56890be6486081b298fd5a2857257fd1bea80e7c70e8dc",
+      "sigstore_verification": "exact bundle and message digest checked; cryptographic Sigstore verification not asserted (no existing verifier)",
+      "upstream_source_commit": "3c3c05ec04b647b404a16fc93ec6ab8bd2e1e2d3",
+      "upstream_tag_object": "fc794b278040b2d6dc305aa53c4e02c6981017f0",
       "verified_publisher": "Developer ID Installer: Python Software Foundation (BMM5U3QVKW), Apple notarization trusted",
-      "version": "3.15.2"
+      "version": "3.15.3"
     },
-    "server_sha256": "7f37dbcbf61a347cba3162452f73d4da6ec63f6f292215b120d9cbd15129fdee",
-    "source_manifest_sha256": "39e39a9bb8eb7a1a05d71035f007744c746bfda39afb70c65474c9435538c92d",
-    "verified_scope": "50 native universal Mach-O strict signature/loader checks; four generated audio transcode/copy jobs across both arch, 2 chapters/metadata and original SHA restoration; full app not compiled",
+    "server_sha256": "bb0b793d6ff44e76a1a1bc14499f3809924d1f9d4d004b6d048155ef987592d2",
+    "source_manifest_sha256": "25b9f76b897710810596051b4fef2b94d37578b8d84e6cfdf8dda631403d0ba5",
+    "synthetic_runtime_receipt_sha256": "2c62fc2dda217008ce82073dd3bcef8a636d5238ef6ffeb2fd6b8de01e278909",
+    "verified_scope": "Actual fresh frozen output: 50 universal native Mach-O strict signatures/loader, actual frozen Python3.15.3 and exact component version/image proof both arch, four real synthetic generated transcode/AAC-copy jobs both arch, two chapters/metadata/duration and exact restored originals. Still not whole native app, install/helper or public release.",
     "version": "1.5.5"
   },
   "candidate": {
@@ -155,6 +219,8 @@
     "full_desktop_bundle_id": "com.housekeeping.app",
     "integration_parent": "d1b794a11765beaedb6928dcc06da3360625e948",
     "minimum_macos": "13.0",
+    "security_refresh_note": "Supersedes the earlier private Python3.15.2/frozen dependency version proof; that input is intentionally ineligible for this candidate, version/build and application code/resources unchanged.",
+    "security_refresh_parent": "5d2027440a80831049cc88ed79097f782737d089",
     "status": "prospective_source_only_not_released",
     "version": "0.38.42"
   },
@@ -217,6 +283,68 @@
       "X86_GGML_METAL": "OFF",
       "X86_GGML_METAL_EMBED_LIBRARY": "OFF"
     },
+    "known_source_notice_projection": {
+      "llama-MIT.txt": {
+        "scope": "llama root MIT",
+        "sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d",
+        "source_member": "LICENSE"
+      },
+      "llama-cpp-httplib-MIT.txt": {
+        "scope": "compiled/linked server library",
+        "sha256": "4b45cbe16d7b71b89ae6127e26e0d90a029198ca5e958ad8e3d0b8bbed364d8b",
+        "source_member": "vendor/cpp-httplib/LICENSE"
+      },
+      "llama-miniaudio-license-header.txt": {
+        "scope": "mtmd audio vendor, conservative include; exact header excerpt",
+        "sha256": "3a0fd41237bf8341d1e4cdd89a52ff4a96228c4fad26e272840ed0ee03efcaf7",
+        "source_member": "vendor/miniaudio/miniaudio.h"
+      },
+      "llama-nlohmann-json-MIT.txt": {
+        "scope": "linked common nlohmann header",
+        "sha256": "c0d068392ea65358b798b8c165103560f06e9e3b38c4ab4e2d8810a7b931af86",
+        "source_member": "licenses/LICENSE-jsonhpp"
+      },
+      "llama-rotate-bits-MIT.txt": {
+        "scope": "vendor hash source notices",
+        "sha256": "ca0b44aec101afb6b46f4c39b23369fa06a64fb9c0add37c2689d702156fee55",
+        "source_member": "vendor/hash/rotate-bits/LICENSE.md"
+      },
+      "llama-sha1-PUBLIC-DOMAIN-header.txt": {
+        "scope": "vendor hash compiled target; exact header excerpt",
+        "sha256": "d03f7b3acb89b459aeb77ec4b2394bf1ae14da110fb4daeb728377fd4c328fb0",
+        "source_member": "vendor/hash/sha1/sha1.h"
+      },
+      "llama-sha256-PUBLIC-DOMAIN.txt": {
+        "scope": "vendor hash compiled target",
+        "sha256": "b81d0022ca6367918c67b57e9647d3513ee58809fd4b0ef0b3492f1356bced25",
+        "source_member": "vendor/hash/sha256/LICENSE"
+      },
+      "llama-sheredom-subprocess-UNLICENSE-header.txt": {
+        "scope": "linked common target; exact header excerpt",
+        "sha256": "931b83928546167e6734ecb409f5d3094415f4c2ff69335980bd144d72b7d425",
+        "source_member": "vendor/sheredom/subprocess.h"
+      },
+      "llama-stb-image-license-header.txt": {
+        "scope": "mtmd image vendor, conservative include; exact header excerpt",
+        "sha256": "7587efcca32db8f95bf5860dea6dfa4be410ee723e1964db3689c8ddf2a2e4a9",
+        "source_member": "vendor/stb/stb_image.h"
+      },
+      "llama-ui-big-integer-conditional.txt": {
+        "scope": "conditional UI vendor only; actual embedded UI asset inclusion not established",
+        "sha256": "e9b0e94f628e00b5ed98046cfa041696ff89eebbbdd54108ee350625bc6d0363",
+        "source_member": "tools/ui/src/lib/vendors/big-integer/LICENSE"
+      },
+      "llama-ui-nerdamer-prime-conditional.txt": {
+        "scope": "conditional UI vendor only; actual embedded UI asset inclusion not established",
+        "sha256": "c9f52548869a0a2e63a7100055c54cebf36b9327c8fc2da7cf9ca8dddc2f1cca",
+        "source_member": "tools/ui/src/lib/vendors/nerdamer-prime/LICENSE"
+      },
+      "llama-xxhash-BSD.txt": {
+        "scope": "vendor hash compiled target",
+        "sha256": "6ffedbc0f7878612d2b23589f1ff2ab15633e1df7963a5d9fc750ec5500c7e7a",
+        "source_member": "vendor/hash/xxhash/LICENSE"
+      }
+    },
     "license": "MIT",
     "source_commit": "bdeb855b30dfe7f6e695cba98445a7ba09e6416e",
     "source_sha256": "c44b41db18da55328761e6ea7a8d585602b5adb1f5675604fa82bd6ae66bda2e",
@@ -228,7 +356,7 @@
   "redistribution": {
     "approved": false,
     "legacy_packaging_routes": "held fail-closed; replacement reviewed recipe required before promotion",
-    "reason": "Full native application not compiled/verified; exact corresponding source/relink/source-license obligations including actual static/transitive libs and lawful/private scope need explicit complete review; no public release or source offer claimed."
+    "reason": "Actual patched component version and frozen runtime proof passed; exact candidate corresponding-source archives and selected notices retained. Full native application, actual bundled-component/source/rebuild/notice and lawful/private scope, signature/legacy XZ source authentication limitations and review still pending; no public release or complete source offer claimed."
   },
   "schema": 1
 }

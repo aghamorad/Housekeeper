@@ -16,12 +16,14 @@ if __name__ == '__main__':
     action, source, manifest = sys.argv[1:]
     expected = source_files(Path(source))
     path = Path(manifest)
+    current = {'python': '3.15.3', 'engine': '1.5.5',
+               'architectures': ['arm64', 'x86_64'], 'source_files': expected}
     if action == 'write':
-        path.write_text(json.dumps({'python': '3.15.2', 'engine': '1.5.5',
-                                    'architectures': ['arm64', 'x86_64'],
-                                    'source_files': expected}, indent=2) + '\n')
+        path.write_text(json.dumps(current, indent=2) + '\n')
     elif action == 'verify':
-        if json.loads(path.read_text())['source_files'] != expected:
-            raise SystemExit('Bookbind source changed: rebuild its universal runtime before packaging.')
+        # Reject the prior vulnerable frozen Python input even when book source
+        # is byte-identical; exact runtime artifact hashes are checked separately.
+        if json.loads(path.read_text()) != current:
+            raise SystemExit('Bookbind source or patched runtime manifest differs: use the exact fresh universal runtime.')
     else:
         raise SystemExit('Expected write or verify')
