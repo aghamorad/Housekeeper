@@ -48,15 +48,17 @@
         "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
         "verification": "publisher SHA256 match"
       },
-      "scope": "Exact official source candidates retained; confirm actual linked/static correspondence, remaining notice/HACL/source-relink, signature/legacy XZ MD5 limitations and applicable obligations before redistribution.",
+      "scope": "Exact source and build-input archives and notice texts retained. Official CPython zstd/XZ are historical/excluded optional build-input components, not delivered runtime; no invented official zstd build recipe. Remaining exact CPython, OpenSSL, Expat, HACL/mpdecimal, PyInstaller and package source/control correspondence retained for actual delivered files; no claim independent bit-for-bit Python.org installer reconstruction or source-only legal clearance.",
       "xz_5.2.3": {
         "bytes": 1490665,
+        "distribution_scope": "historical/official CPython build input source context only; native module/library excluded from actual new frozen runtime",
         "official_source_url": "https://tukaani.org/xz/xz-5.2.3.tar.gz",
         "sha256": "71928b357d0a09a12a4b4c5fafca8c31c19b0e7d3b8ebb19622e96f26dbf28cb",
         "verification": "CPython recipe legacy MD5 match; signature verification pending"
       },
       "zstd_1.6.0": {
         "bytes": 2564432,
+        "distribution_scope": "historical/official CPython build input source context only; native module/library excluded from actual new frozen runtime",
         "official_source_url": "https://github.com/meta/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz",
         "sha256": "2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8",
         "verification": "publisher SHA256 match"
@@ -68,41 +70,53 @@
       "static/icon.png": "8a21600b287dcd80442b1879c2c79a2ea8afcf777c42d55649f33ebeb666fdf6",
       "static/index.html": "7558dd053fba94501522955c50f472e3ce1fb4d6c2f57a3e955d98ff965f5c2c"
     },
-    "freeze": "Single actual fresh universal2 onedir with Python3.15.3 exact official framework and PyInstaller6.22.3 using explicit excludes lzma, _lzma, compression.lzma. Exact source/other inputs unchanged. Original raw and separate corrected framework seal retained; no old frozen output reused. Independent new/old manifest comparison and archive module read confirms only _lzma extension, PYZ lzma absent; base ZIP entries same content and names, order changed. Native source and HTTP evidence kept distinct.",
-    "fresh_no_lzma_transition": {
-      "actual_removed_relative_path": "_internal/python3.15/lib-dynload/_lzma.cpython-315-darwin.so",
-      "actual_verified_transfer_sha256": "11dbddd658dce3071b5dcde6c7a34b3aa69e8cb3695e54d5579a7a0daf5b1c31",
-      "base_library_zip_sha256": "674bad2f9da81d778325f4e2569903122e577c3a2c0dcd8c7b812289695eccd7",
+    "freeze": "Single actual fresh universal2 onedir with Python3.15.3 exact official framework and PyInstaller6.22.3, explicit six exclusions lzma, _lzma, compression.lzma, compression.zstd, compression.zstd._zstdfile, _zstd. Native freeze and exact source/other inputs unchanged; no old frozen output reused. Separate original raw and verified output-only framework seal retained. Previous no-LZMA runtime delta removes exactly native libzstd/_zstd and PYZ compression.zstd plus child; BookbindServer and base ZIP changed, 87 runtime paths byte-identical across no-LZMA to final; no added paths. Actual full archive/native absence proof and remaining native component checks in pinned receipts.",
+    "fresh_minimal_compression_transition": {
+      "actual_removed_pyz_names_from_previous_no_lzma": [
+        "compression.zstd",
+        "compression.zstd._zstdfile"
+      ],
+      "actual_removed_relative_paths_from_previous_no_lzma": [
+        "_internal/libzstd.1.dylib",
+        "_internal/python3.15/lib-dynload/_zstd.cpython-315-darwin.so"
+      ],
+      "actual_verified_transfer_sha256": "e1c41ffe5a651628376294e27db95d30ec028c5f3b650e0c995606e5e5d05140",
+      "base_library_zip_sha256": "b36529b50a75a334eabee70a113bc5f75c4483e43263a7879d6c5a352093ffc8",
       "bootstrap_negative_no_network_sha256": "b8cd31169523e55955a8aca478ef90c2d1806b8d586740cfbcd2545cabbeb06b",
-      "closure_sha256": "1033b49b9b77adb7902418f46f96cf96642510841839e2bd24cade72e86225d7",
-      "full_transfer_bytes": 138315793,
+      "closure_sha256": "13060e1c0599136145a7a8ec099f225683e2fe0e8edc398c56c592fcd96525a4",
+      "full_transfer_bytes": 134096859,
       "full_transfer_paths": 138,
-      "new_output_manifest_sha256": "5a9a33dd677532a4227e137d64ea2804babe62d5523e58e1bfb7395082f2b979",
-      "new_runtime_bytes": 137976029,
-      "new_runtime_native_files": 49,
-      "new_runtime_paths": 91,
+      "native_component_receipt_sha256": "3f6eb905eb193dc9ca8c001c4767e301406203d67253f808796c7a5f17c3a024",
+      "new_output_manifest_sha256": "01fe85021cde6433fc875108109f44e0e8920894e2b5c29239584a5ab9b085bd",
+      "new_runtime_bytes": 133753949,
+      "new_runtime_native_files": 47,
+      "new_runtime_paths": 89,
       "new_runtime_symlinks": 4,
-      "new_server_sha256": "eb2907a7cdfd6d4a9bf6c116e1f22616efbbb1c708df247aaf25b3da38bd264d",
+      "new_server_sha256": "1e3b13e88a73bc194e35427ead8a3e0ad855eb77027231c03c704696126387e7",
       "prior_frozen_output_pins_are_reference_only": true,
-      "prior_full_transfer_paths": 208,
-      "prior_runtime_paths": 92,
-      "private_qa_receipt_sha256": "0655e23267034c71ed260f920ad3fc4f788d22e87f38bf160173a6bce79ea56d",
+      "prior_no_lzma_runtime_paths": 91,
+      "prior_no_lzma_runtime_server_sha256": "eb2907a7cdfd6d4a9bf6c116e1f22616efbbb1c708df247aaf25b3da38bd264d",
+      "private_qa_receipt_sha256": "e0b3139cda37e3db696bf7b1fa3c454c7d3e7c2df01546ae4ed4576c5e92a86f",
       "required_exclusions": [
         "lzma",
         "_lzma",
-        "compression.lzma"
+        "compression.lzma",
+        "compression.zstd",
+        "compression.zstd._zstdfile",
+        "_zstd"
       ],
-      "runtime_only_transfer_manifest_sha256": "87092874acf12ba4637b169f5b558b08d92fb6ea560af61427c7891eb2567300",
-      "scope": "Exact verified private new-runtime transfer; no HTTP listener/protocol/GUI recertified, no release authorization. No automatic fallback or stale app reuse.",
-      "source_cli_receipt_sha256": "9c790d068324bced78d72b0b33dc6acfd5bcd07931f24f82bfd2e27d10a093a9",
-      "state": "exact_verified_private_no_lzma_transfer_registered_release_held"
+      "runtime_only_transfer_manifest_sha256": "5d24e84b417d022a65ca05418f8ead9c2c633b6a948083c49b0de2e9f397f482",
+      "scope": "Exact verified private new-runtime transfer; both actual frozen native no-network bootstrap and four source CLI fixtures verified; no listener/protocol/GUI recertified, no release authorization. No automatic fallback or stale app reuse.",
+      "source_cli_receipt_sha256": "fe4a71bf8949776307a42bc27b08fdd73447237f3c92ec86ccb2500413a8084e",
+      "state": "exact_verified_private_minimal_compression_transfer_registered_release_held"
     },
-    "frozen_component_floor_receipt_sha256": "ea799b8d971a4e44f320274969c3a3a436975f64fd9fda1e77d90b90fadd031d",
+    "frozen_component_floor_receipt_sha256": "3f6eb905eb193dc9ca8c001c4767e301406203d67253f808796c7a5f17c3a024",
     "native": {
       "expat": "2.11.0",
+      "lzma_native_absent": true,
       "openssl": "3.5.10",
-      "verification": "Actual frozen library Py_GetVersion, direct ZSTD_versionString and OpenSSL_version API plus dladdr image origin (both CPU arch), direct import of actual frozen pyexpat extension. Version floor pass only; not proof every vulnerability eliminated.",
-      "zstd": "1.6.0"
+      "verification": "Actual frozen Python version/image proof, direct OpenSSL_version API plus dladdr and actual frozen pyexpat extension import both CPU architectures. LZMA/XZ and Zstandard absent in actual CArchive/PYZ/ZIP/files/native loader closure. No all-vulnerability assertion.",
+      "zstd_native_absent": true
     },
     "packages": [
       {
@@ -226,7 +240,7 @@
         }
       }
     ],
-    "portable_output_inventory_sha256": "5a9a33dd677532a4227e137d64ea2804babe62d5523e58e1bfb7395082f2b979",
+    "portable_output_inventory_sha256": "01fe85021cde6433fc875108109f44e0e8920894e2b5c29239584a5ab9b085bd",
     "proposed_combined_executable_license_review": {
       "Bookbind-COMBINED-GPLv3-license-text-for-proposed-distribution.txt": {
         "scope": "proposed review-only combined-work terms, not approved election",
@@ -245,7 +259,7 @@
       "verified_publisher": "Developer ID Installer: Python Software Foundation (BMM5U3QVKW), Apple notarization trusted",
       "version": "3.15.3"
     },
-    "server_sha256": "eb2907a7cdfd6d4a9bf6c116e1f22616efbbb1c708df247aaf25b3da38bd264d",
+    "server_sha256": "1e3b13e88a73bc194e35427ead8a3e0ad855eb77027231c03c704696126387e7",
     "source_manifest_sha256": "25b9f76b897710810596051b4fef2b94d37578b8d84e6cfdf8dda631403d0ba5",
     "superseded_private_lzma_freeze_reference": {
       "freeze": "Single universal2 onedir freshly built under exact official signed Python3.15.3; same 8 exact official pinned wheel/sdist hashes and matching bootloader bytes, same four Bookbind source files; no prior frozen output reused. Known nested Python.framework resource seal repaired only on separate generated copy, raw preserved.",
@@ -258,8 +272,36 @@
       "synthetic_runtime_receipt_sha256": "2c62fc2dda217008ce82073dd3bcef8a636d5238ef6ffeb2fd6b8de01e278909",
       "verified_scope": "Actual fresh frozen output: 50 universal native Mach-O strict signatures/loader, actual frozen Python3.15.3 and exact component version/image proof both arch, four real synthetic generated transcode/AAC-copy jobs both arch, two chapters/metadata/duration and exact restored originals. Still not whole native app, install/helper or public release."
     },
-    "synthetic_source_cli_receipt_sha256": "9c790d068324bced78d72b0b33dc6acfd5bcd07931f24f82bfd2e27d10a093a9",
-    "verified_scope": "New actual native no-LZMA PyInstaller server artifact and universal runtime: 49 native strict signed files; both slices reached denied socket bind under network-deny sandbox with no missing imports and no listener; actual four exact source CLI generated jobs under LZMA-masked import machinery and fresh output FFmpeg (two per arch); direct candidate engine source tests are not frozen HTTP, app GUI, native library post-bind or full runtime protocol verification. Prior native component proof applies unchanged dependency bytes verified by exact manifest parity; source correspondence and release remain held.",
+    "superseded_private_no_lzma_freeze_reference": {
+      "actual_removed_relative_path": "_internal/python3.15/lib-dynload/_lzma.cpython-315-darwin.so",
+      "actual_verified_transfer_sha256": "11dbddd658dce3071b5dcde6c7a34b3aa69e8cb3695e54d5579a7a0daf5b1c31",
+      "base_library_zip_sha256": "674bad2f9da81d778325f4e2569903122e577c3a2c0dcd8c7b812289695eccd7",
+      "bootstrap_negative_no_network_sha256": "b8cd31169523e55955a8aca478ef90c2d1806b8d586740cfbcd2545cabbeb06b",
+      "closure_sha256": "1033b49b9b77adb7902418f46f96cf96642510841839e2bd24cade72e86225d7",
+      "full_transfer_bytes": 138315793,
+      "full_transfer_paths": 138,
+      "new_output_manifest_sha256": "5a9a33dd677532a4227e137d64ea2804babe62d5523e58e1bfb7395082f2b979",
+      "new_runtime_bytes": 137976029,
+      "new_runtime_native_files": 49,
+      "new_runtime_paths": 91,
+      "new_runtime_symlinks": 4,
+      "new_server_sha256": "eb2907a7cdfd6d4a9bf6c116e1f22616efbbb1c708df247aaf25b3da38bd264d",
+      "prior_frozen_output_pins_are_reference_only": true,
+      "prior_full_transfer_paths": 208,
+      "prior_runtime_paths": 92,
+      "private_qa_receipt_sha256": "0655e23267034c71ed260f920ad3fc4f788d22e87f38bf160173a6bce79ea56d",
+      "required_exclusions": [
+        "lzma",
+        "_lzma",
+        "compression.lzma"
+      ],
+      "runtime_only_transfer_manifest_sha256": "87092874acf12ba4637b169f5b558b08d92fb6ea560af61427c7891eb2567300",
+      "scope": "Exact verified private new-runtime transfer; no HTTP listener/protocol/GUI recertified, no release authorization. No automatic fallback or stale app reuse.",
+      "source_cli_receipt_sha256": "9c790d068324bced78d72b0b33dc6acfd5bcd07931f24f82bfd2e27d10a093a9",
+      "state": "superseded_private_no_lzma_reference_only"
+    },
+    "synthetic_source_cli_receipt_sha256": "fe4a71bf8949776307a42bc27b08fdd73447237f3c92ec86ccb2500413a8084e",
+    "verified_scope": "New actual native minimal-compression server and runtime: 47 strict signed native files; both actual frozen slices reached denied socket bind with no missing imports and no listener; four exact source CLI generated bind/verify/restore jobs under both LZMA and Zstandard-masked import machinery and fresh output FFmpeg (two per arch); not frozen HTTP, app GUI, native library post-bind or full runtime protocol verification. Earlier no-LZMA/XZ-bearing outputs ineligible. Source attachment and actual source app/package/public checks separate.",
     "version": "1.5.5"
   },
   "candidate": {
@@ -269,7 +311,7 @@
     "integration_parent": "d1b794a11765beaedb6928dcc06da3360625e948",
     "minimum_macos": "13.3",
     "minimum_macos_evidence": {
-      "actual_dependency_load_minimum_static_check": "Fresh 49 Bookbind native files and separate llama (50 total / 100 arm64+x86_64 slice records): none missing or above 13.3. 47 arm64 min11.0, three arm64 min13.0; 46 x86_64 min10.15, one min10.13, three min13.0. Declared load minimum not availability proof.",
+      "actual_dependency_load_minimum_static_check": "Previous exact 49 Bookbind native files and separate llama (50 total / 100 slice records): none missing or declared above 13.3. Minimal-compression successor retains 47 Bookbind native files plus llama; actual fresh native verifier passed. Main app must still be newly compiled/validated at 13.3; no oldest OS availability claim.",
       "actual_llama_blas_weak_import": "cblas_sgemm$NEWLAPACK$ILP64 introduced in macOS13.3, both architectures actual private runtime",
       "complete_runtime_minimum_verified": false,
       "older_private_app_declared": "13.0",
@@ -277,9 +319,9 @@
       "successor_conservative_build_floor": "13.3"
     },
     "owner_mit_sha256": "48d1a184bcd2b3634b96a28d265c193e018b791e8166933f36a045820f1a9f58",
-    "security_refresh_note": "Supersedes earlier private Python3.15.2 and previous 3.15.3 freeze containing liblzma 5.2.3. Candidate source closure now records a newly verified private no-LZMA runtime reference; app not rebuilt for successor source and no approval to publish.",
+    "security_refresh_note": "Supersedes private Python3.15.2, previous XZ-bearing 3.15.3 and subsequent no-LZMA 3.15.3 freeze retaining optional zstd. Newly verified private minimal-compression runtime removes both unused families; app not rebuilt from successor source, no public action.",
     "security_refresh_parent": "5d2027440a80831049cc88ed79097f782737d089",
-    "status": "prospective_source_closure_no_lzma_verified_private_runtime_not_released",
+    "status": "prospective_source_closure_minimal_compression_verified_private_runtime_not_released",
     "version": "0.38.42"
   },
   "ffmpeg": {
@@ -452,7 +494,7 @@
   "redistribution": {
     "approved": false,
     "legacy_packaging_routes": "held fail-closed; replacement reviewed recipe required before promotion",
-    "reason": "Private prior .42 native build exists, old frozen runtime ineligible. Exact new no-LZMA runtime privately verified with limited bootstrap/source CLI evidence only. Require actual fresh successor native package and corresponding source, combined-work terms and XZ/build-source provenance scope, minimum macOS compatibility, full native GUI/helper/extracted package/isolated loopback acceptance, exact final source/tag/archive parity. No license election, release approval or complete source offer yet."
+    "reason": "Private prior .42 native build exists, old frozen runtime ineligible. Exact new minimal-compression runtime privately verified with limited bootstrap/source CLI only, official zstd/XZ build-input libraries not delivered. Require actual fresh successor native package, exact corresponding source attachment and scoped combined-work terms, actual native GUI/helper/extracted package/isolated loopback acceptance, minimum-OS claim qualification and exact final source/tag/archive parity. No public release yet."
   },
   "schema": 1
 }

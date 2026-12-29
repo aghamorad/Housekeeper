@@ -1,9 +1,9 @@
 {
   "bookbind": [
-    "exact current pinned Python3.15.3 pkg retrieval/verification/extraction/relocation, official source and dependency source candidates; explicit unresolved official zstd recipe",
+    "exact current pinned Python3.15.3 pkg retrieval/verification/extraction/relocation, official source and dependency source candidates; actual release-manager statement confirms installer recipe gap for prior official zstd package; optional zstd build input must not ship in this proposed runtime",
     "exact requirements-hashes.txt and official locked wheel/sdist, no network wheel fallback",
-    "one native PyInstaller universal2 --onedir build using exact source; proposed exclusion flags for separate fresh candidate; verify actual runtime no lzma, component versions, tests, and output-only framework resource seal as required",
-    "actual static liblzma/mpdecimal/HACL evidence included in private proof; no complete public source-build scripts yet"
+    "one native PyInstaller universal2 --onedir build using exact source; proposed exact six exclusion flags for separate fresh candidate; verify actual runtime no LZMA/XZ or Zstandard by CArchive/PYZ/ZIP/files/loaders, remaining component versions, tests, and output-only framework resource seal as required",
+    "recorded original build-input XZ/zstd provenance distinct from delivered closure; actual static mpdecimal/HACL source evidence retained, portable freeze-control projection not claimed executed"
   ],
   "ffmpeg": {
     "arm64": {

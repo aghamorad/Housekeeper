@@ -58,7 +58,7 @@ class HeldSourceTests(unittest.TestCase):
         self.edit("docs/runtime-dependency-lock.json",lambda d:d["bookbind"].update(server_sha256=d["bookbind"]["superseded_private_lzma_freeze_reference"]["server_sha256"]))
         self.assert_hold()
     def test_fresh_runtime_transfer_wrong_balance_denied(self):
-        self.edit("docs/runtime-dependency-lock.json",lambda d:d["bookbind"]["fresh_no_lzma_transition"].update(new_runtime_paths=92))
+        self.edit("docs/runtime-dependency-lock.json",lambda d:d["bookbind"]["fresh_minimal_compression_transition"].update(new_runtime_paths=91))
         self.assert_hold()
     def test_fake_release_approval_denied(self):
         self.edit("docs/runtime-dependency-lock.json",lambda d:d["redistribution"].update(approved=True))
@@ -94,7 +94,7 @@ class HeldSourceTests(unittest.TestCase):
         self.assertIn("--disable-x86asm",f["commands"][2]["argv"])
         self.assertIn("-DLLAMA_BUILD_UI=OFF",l["commands"][0]["argv"])
         freeze=next(v["argv"] for v in b["commands"] if "PyInstaller" in v["argv"])
-        for n in ("lzma","_lzma","compression.lzma"):
+        for n in ("lzma","_lzma","compression.lzma","compression.zstd","compression.zstd._zstdfile","_zstd"):
             i=freeze.index(n);self.assertEqual(freeze[i-1],"--exclude-module")
         self.assertEqual(len(b["requirements_hashes"]),8)
     def test_small_input_fixture_hash_path_and_symlink(self):

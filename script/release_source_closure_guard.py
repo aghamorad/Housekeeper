@@ -132,35 +132,39 @@ def check_inventory(root, lock, inventory):
     need(inventory.get("schema") == 1 and inventory.get("status") ==
          "held_source_inventory_proposal_not_source_offer", "unexpected source inventory state")
     need(lock["redistribution"]["approved"] is False, "review cannot be promoted by editing approval")
-    transition = lock["bookbind"]["fresh_no_lzma_transition"]
+    transition = lock["bookbind"]["fresh_minimal_compression_transition"]
     bb = lock["bookbind"]
     expected_fresh = {
         "new_output_manifest_sha256": bb["portable_output_inventory_sha256"],
         "new_server_sha256": bb["server_sha256"],
-        "actual_verified_transfer_sha256": "11dbddd658dce3071b5dcde6c7a34b3aa69e8cb3695e54d5579a7a0daf5b1c31",
-        "runtime_only_transfer_manifest_sha256": "87092874acf12ba4637b169f5b558b08d92fb6ea560af61427c7891eb2567300",
-        "private_qa_receipt_sha256": "0655e23267034c71ed260f920ad3fc4f788d22e87f38bf160173a6bce79ea56d",
-        "closure_sha256": "1033b49b9b77adb7902418f46f96cf96642510841839e2bd24cade72e86225d7",
+        "actual_verified_transfer_sha256": "e1c41ffe5a651628376294e27db95d30ec028c5f3b650e0c995606e5e5d05140",
+        "runtime_only_transfer_manifest_sha256": "5d24e84b417d022a65ca05418f8ead9c2c633b6a948083c49b0de2e9f397f482",
+        "private_qa_receipt_sha256": "e0b3139cda37e3db696bf7b1fa3c454c7d3e7c2df01546ae4ed4576c5e92a86f",
+        "closure_sha256": "13060e1c0599136145a7a8ec099f225683e2fe0e8edc398c56c592fcd96525a4",
         "bootstrap_negative_no_network_sha256": "b8cd31169523e55955a8aca478ef90c2d1806b8d586740cfbcd2545cabbeb06b",
         "source_cli_receipt_sha256": bb["synthetic_source_cli_receipt_sha256"],
     }
-    need(transition["state"] == "exact_verified_private_no_lzma_transfer_registered_release_held"
+    need(transition["state"] == "exact_verified_private_minimal_compression_transfer_registered_release_held"
          and transition["prior_frozen_output_pins_are_reference_only"] is True
-         and transition["required_exclusions"] == ["lzma", "_lzma", "compression.lzma"]
+         and transition["required_exclusions"] == ['lzma', '_lzma', 'compression.lzma', 'compression.zstd', 'compression.zstd._zstdfile', '_zstd']
          and all(transition[k] == v for k, v in expected_fresh.items())
-         and bb["server_sha256"] == "eb2907a7cdfd6d4a9bf6c116e1f22616efbbb1c708df247aaf25b3da38bd264d"
-         and bb["portable_output_inventory_sha256"] == "5a9a33dd677532a4227e137d64ea2804babe62d5523e58e1bfb7395082f2b979"
-         and bb["synthetic_source_cli_receipt_sha256"] == "9c790d068324bced78d72b0b33dc6acfd5bcd07931f24f82bfd2e27d10a093a9"
-         and transition["new_runtime_paths"] == 91 and transition["new_runtime_bytes"] == 137976029
-         and transition["new_runtime_native_files"] == 49 and transition["new_runtime_symlinks"] == 4
-         and transition["full_transfer_paths"] == 138 and transition["full_transfer_bytes"] == 138315793
-         and bb["superseded_private_lzma_freeze_reference"]["server_sha256"] != bb["server_sha256"],
+         and bb["server_sha256"] == "1e3b13e88a73bc194e35427ead8a3e0ad855eb77027231c03c704696126387e7"
+         and bb["portable_output_inventory_sha256"] == "01fe85021cde6433fc875108109f44e0e8920894e2b5c29239584a5ab9b085bd"
+         and bb["synthetic_source_cli_receipt_sha256"] == "fe4a71bf8949776307a42bc27b08fdd73447237f3c92ec86ccb2500413a8084e"
+         and transition["new_runtime_paths"] == 89 and transition["new_runtime_bytes"] == 133753949
+         and transition["new_runtime_native_files"] == 47 and transition["new_runtime_symlinks"] == 4
+         and transition["full_transfer_paths"] == 138 and transition["full_transfer_bytes"] == 134096859
+         and bb["superseded_private_lzma_freeze_reference"]["server_sha256"] != bb["server_sha256"]
+         and bb["superseded_private_no_lzma_freeze_reference"]["new_server_sha256"] != bb["server_sha256"]
+         and bb["native"]["lzma_native_absent"] is True and bb["native"]["zstd_native_absent"] is True
+         and transition["native_component_receipt_sha256"] == bb["frozen_component_floor_receipt_sha256"]
+         and transition["actual_removed_pyz_names_from_previous_no_lzma"] == ["compression.zstd", "compression.zstd._zstdfile"],
          "stale or unreviewed runtime pin; verify actual exact successor")
     lease = inventory["fresh_lease"]
     need(lease["actual_release_authorized"] is False
-         and lease["fresh_no_lzma_output_manifest_sha256"] == transition["new_output_manifest_sha256"]
-         and lease["fresh_no_lzma_full_transfer_sha256"] == transition["actual_verified_transfer_sha256"]
-         and lease["fresh_no_lzma_runtime_transfer_manifest_sha256"] == transition["runtime_only_transfer_manifest_sha256"]
+         and lease["fresh_minimal_compression_output_manifest_sha256"] == transition["new_output_manifest_sha256"]
+         and lease["fresh_minimal_compression_full_transfer_sha256"] == transition["actual_verified_transfer_sha256"]
+         and lease["fresh_minimal_compression_runtime_transfer_manifest_sha256"] == transition["runtime_only_transfer_manifest_sha256"]
          and all(lease[k] is None for k in ("source_bundle_sha256", "final_binary_zip_sha256")),
          "held source asset must not appear release-ready")
     source = inventory["final_release_source_required"]

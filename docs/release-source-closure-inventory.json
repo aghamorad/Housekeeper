@@ -9,10 +9,10 @@
     "actual_release_authorized": false,
     "combined_license_review": "pending qualified review of GPLv3-compatible terms for distinct combined frozen Bookbind executable; original own source MIT unchanged",
     "final_binary_zip_sha256": null,
-    "fresh_no_lzma_full_transfer_sha256": "11dbddd658dce3071b5dcde6c7a34b3aa69e8cb3695e54d5579a7a0daf5b1c31",
-    "fresh_no_lzma_output_manifest_sha256": "5a9a33dd677532a4227e137d64ea2804babe62d5523e58e1bfb7395082f2b979",
-    "fresh_no_lzma_runtime_transfer_manifest_sha256": "87092874acf12ba4637b169f5b558b08d92fb6ea560af61427c7891eb2567300",
-    "fresh_no_lzma_scope": "Exact verified private new-runtime transfer; no HTTP listener/protocol/GUI recertified, no release authorization. No automatic fallback or stale app reuse.",
+    "fresh_minimal_compression_full_transfer_sha256": "e1c41ffe5a651628376294e27db95d30ec028c5f3b650e0c995606e5e5d05140",
+    "fresh_minimal_compression_output_manifest_sha256": "01fe85021cde6433fc875108109f44e0e8920894e2b5c29239584a5ab9b085bd",
+    "fresh_minimal_compression_runtime_transfer_manifest_sha256": "5d24e84b417d022a65ca05418f8ead9c2c633b6a948083c49b0de2e9f397f482",
+    "fresh_minimal_compression_scope": "Exact verified private new-runtime transfer; both actual frozen native no-network bootstrap and four source CLI fixtures verified; no listener/protocol/GUI recertified, no release authorization. No automatic fallback or stale app reuse.",
     "source_bundle_sha256": null
   },
   "llvm_minimum": "13.0 Info.plist and LC_BUILD_VERSION are not runtime proof; actual llama dependency has weak 13.3-only BLAS, fix guarded path/rebuild or restrict support to at least 13.3 after actual minimum review; do not promise 13.3 runtime tested.",
@@ -61,14 +61,14 @@
     "filename": "python-3.15.3-macos11.pkg",
     "source_url": "https://www.python.org/ftp/python/3.15.3/python-3.15.3-macos11.pkg"
   },
-  "reference_scope": "Earlier exact candidate base used for review. Final release tag, exact source archive and complete checks all pending. Do not equate any previous build with this source successor.",
+  "reference_scope": "Earlier exact candidate used for review. New minimal-compression private runtime separately verified. Final release tag and source/package parity pending; do not equate any previous package with this source successor.",
   "reference_source": "94be625cc418e7b455b3fbcac6cac32ca1de4783",
   "reference_source_tree": "6efaadda930b92839d680923d76e6e747e422340",
   "required_build_inputs_not_yet_public_complete": [
     "FFmpeg both arch compiler wrappers, exact configure flags, source patch status, safe relative config files, make/lipo/ad-hoc sequence, complete source/relink instructions (provide object files if needed). Rebuild test from source bundle. No private raw config paths or SDK binaries.",
     "llama exact pinned CMake args both architectures, source patch status, build/lipo/sign recipe and complete vendor notices; no UI claim beyond evidence, no weights.",
-    "CPython original exact official pkg URL and checksum, source/official recipe, actual zstd build recipe/patch/source mapping, actual XZ/mpdecimal native version evidence, HACL/Expat sources and all applicable notices; resolve security and provenance; do not mirror proprietary SDK.",
-    "Bookbind exact four source/static files from final Git tree, Python extraction and relocation script, exact wheel/sdist, requirements hashes, offline PyInstaller universal2 invocation, framework output seal repair/reassembly and installation script, source-form certifi PEM, actual functional and dependency evidence. No private path receipts.",
+    "CPython original exact official pkg URL/checksum, source version/official available recipe/configure and actual native version/image proof, HACL/Expat/mpdecimal and all applicable source notices. Retained XZ/Zstandard source/build input context is separate from delivered runtime because both optional compression families are now actually absent; no invented exact upstream installer recipe. Do not mirror proprietary SDK.",
+    "Bookbind exact four source/static files from final Git tree, Python extraction and relocation script, exact wheel/sdist, requirements hashes, offline actual six-exclusion PyInstaller universal2 invocation, framework output seal repair/reassembly and installation script, source-form certifi PEM, actual functional and dependency evidence. Portable reviewed wrapper projection included and not yet independently executed; original actual M1 build controls preserved in correspondence archive. No private path receipts.",
     "Exact final source lock, relative notice map and fresh release build recipe, no legacy CI bypass, actual source offer in same release with stable verified downloads and no release despite pending gates. Verify source asset bytes and checksums from clean fetched copies."
   ],
   "schema": 1,
@@ -111,6 +111,7 @@
     },
     {
       "component": "Zstandard",
+      "distribution_scope": "retained upstream builder/historical source input context; absent from actual new frozen runtime",
       "expected_sha256": "2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8",
       "purpose": "exact source candidate for official CPython macOS runtime; actual build recipe closure still held",
       "relative_output": "upstream/python/native/zstd-1.6.0.tar.gz",
@@ -120,6 +121,7 @@
     },
     {
       "component": "XZ/liblzma",
+      "distribution_scope": "retained upstream builder/historical source input context; absent from actual new frozen runtime",
       "expected_sha256": "71928b357d0a09a12a4b4c5fafca8c31c19b0e7d3b8ebb19622e96f26dbf28cb",
       "purpose": "exact source candidate for official CPython macOS runtime; actual build recipe closure still held",
       "relative_output": "upstream/python/native/xz-5.2.3.tar.gz",

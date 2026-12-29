@@ -1,7 +1,7 @@
 ## 0.38.42 (build 118) — prospective full desktop update, not released
 
 - Source integration: embedded Bookbind 1.5.5 version/source ownership and generic local processing, conservative Media Studio subprocess/output/recovery handling, isolated acceptance path guard.
-- Fresh exact universal FFmpeg/ffprobe, llama.cpp and security-refreshed frozen Bookbind (actual Python3.15.3, Expat2.11.0, zstd1.6.0, OpenSSL3.5.10 component version/API-image checks both slices) dependency checks completed separately; see the [runtime dependency lock](docs/runtime-dependency-lock.json) and [provenance](docs/full-desktop-runtime-provenance.md). No old vendor runtime is eligible for this candidate.
+- Fresh exact universal FFmpeg/ffprobe, llama.cpp and security-refreshed frozen Bookbind (actual Python3.15.3, Expat2.11.0, OpenSSL3.5.10 component version/API-image checks both slices; unused LZMA/XZ and Zstandard native/archive dependencies excluded and absence verified) dependency checks completed separately; see the [runtime dependency lock](docs/runtime-dependency-lock.json) and [provenance](docs/full-desktop-runtime-provenance.md). No old vendor runtime is eligible for this candidate.
 - Retired legacy package/CI restoration routes are held pending the reviewed fresh-runtime recipe. The complete native application, public release, helper/runtime interoperability and redistribution clearance remain unverified. This entry is a source candidate, not a downloadable release announcement.
 
 ## 0.38.40 — Stale `/private/tmp` & Per-User Compiler Cache Sweeping + Hermes & NuGet Caches

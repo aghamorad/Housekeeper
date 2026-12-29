@@ -131,6 +131,7 @@ def get_plan(component):
             command("${WORK}", [python,"-m","PyInstaller","--target-arch","universal2","--onedir","--name","BookbindServer",
                 "--distpath","${WORK}/freeze-dist","--workpath","${WORK}/freeze-work","--specpath","${WORK}/freeze-spec","--collect-submodules","mutagen","--collect-data","certifi",
                 "--exclude-module","lzma","--exclude-module","_lzma","--exclude-module","compression.lzma",
+                "--exclude-module","compression.zstd","--exclude-module","compression.zstd._zstdfile","--exclude-module","_zstd",
                 "--add-data","${REPO}/Runtime/Bookbind/static:static","${REPO}/Runtime/Bookbind/app.py"]),
             command("${WORK}", ["/usr/bin/ditto","freeze-dist/BookbindServer","out/bin"]),
             command("${WORK}", ["/usr/bin/python3","-B","${REPO}/script/bookbind_runtime_manifest.py","write","${REPO}/Runtime/Bookbind","out/bin/runtime-manifest.json"]),
@@ -139,8 +140,8 @@ def get_plan(component):
         pre = ["Verify all locked source and wheel inputs, exact official installer checksum/signature (and source), never install system Python. Use fresh extracted framework only.",
                "Prepare exact requirements-hashes.txt from locked values below; offline no-index/no-deps, private HOME/TMP, no user site or fallback network. Set isolated extracted PYTHONHOME for actual interpreter and clear it for system Python commands. Check native two-arch imports and PyInstaller installed bootloader against source/wheel.",
                "Before the separate verified copy, copy only exact verified source-built ffmpeg+ffprobe binaries with reviewed hashes/slices and collect all actual upstream notices, using private generated output. No vendor or old runtime restoration.",
-               "After output, repair only actual proven framework-seal mismatch on a separate copy; no --deep re-sign or system identity. Validate exact allowed changes, all nested file hashes/symlinks/signatures, native architectures, actual LZMA absence and library versions. Re-run actual frozen HTTP/owned native acceptance separately.",
-               "These commands project actual build steps; official CPython exact zstd build correspondence/recipe component collection and final packaging are still held. Retain all source/build inputs and exact reproducible steps. No old HTTP success inherited."]
+               "After output, repair only actual proven framework-seal mismatch on a separate copy; no --deep re-sign or system identity. Validate exact allowed changes, all nested file hashes/symlinks/signatures, native architectures, actual LZMA/XZ and Zstandard absence across CArchive/PYZ/ZIP/files/native loaders, and actual remaining library versions. Re-run actual frozen HTTP/owned native acceptance separately.",
+               "These commands project the reviewed fresh optional-compression exclusion scope; actual transferred runtime must prove both excluded families absent. Original exact official CPython installer contains those optional build-input components but they must not be in the delivered runtime. A portable controlled wrapper is provided separately from this argv plan, and its own end-to-end execution and source/distribution acceptance remain separate. Retain actual relevant source/build inputs and exact tested steps. No old HTTP success inherited."]
     else:
         raise ValueError("unknown component")
     out = {"scope": "argv plan for reviewed private fresh build, not execution or publication",
