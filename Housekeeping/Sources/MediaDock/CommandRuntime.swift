@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Isolated Python virtual environment managed by MediaDock for tools that have no Homebrew formula (SpotDL).
@@ -63,35 +64,76 @@ enum RuntimeEnvironment {
     }
 }
 
-private struct ShortCommandResult {
+struct ShortCommandResult {
     let status: Int32
     let output: String
 }
 
-private func runShortCommand(_ executable: String, _ arguments: [String]) -> ShortCommandResult {
-    let process = Process()
-    let pipe = Pipe()
+// One background reader per launched child. Drain as it runs; never wait for
+// EOF from an unrelated descendant that kept a copy of the write descriptor.
+private func readOwnedProcess(_ process: Process, pipe: Pipe, deadline: TimeInterval? = nil,
+                              consume: (Data) -> Void) -> Bool {
+    let fd = pipe.fileHandleForReading.fileDescriptor
+    let flags = fcntl(fd, F_GETFL)
+    guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0 else {
+        if process.isRunning { signalOwned(process, SIGKILL) }
+        return false
+    }
+    defer { try? pipe.fileHandleForReading.close() }
+    var buf = [UInt8](repeating: 0, count: 16_384)
+    var postExitChunks = 0
+    var timedOut = false
+    while true {
+        let alive = process.isRunning
+        if alive, !timedOut, let deadline, ProcessInfo.processInfo.systemUptime >= deadline {
+            timedOut = true
+            signalOwned(process, SIGKILL)
+        }
+        if timedOut, let deadline, ProcessInfo.processInfo.systemUptime > deadline + 1 { return false }
+        let count = read(fd, &buf, buf.count)
+        if count > 0 {
+            consume(Data(buf.prefix(count)))
+            if !alive { postExitChunks += 1; if postExitChunks >= 64 { break } }
+        } else if count < 0 && errno == EINTR { continue }
+        else if !alive { break }
+        else if count == 0 { Thread.sleep(forTimeInterval: 0.08) }
+        else {
+            var entry = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            _ = poll(&entry, 1, 100)
+        }
+    }
+    return !timedOut
+}
+
+private func signalOwned(_ process: Process, _ sig: Int32) {
+    guard process.isRunning else { return }
+    let pid = process.processIdentifier
+    guard pid > 1 else { return }
+    // A group signal is safe only when the owned child is the group leader.
+    _ = kill(getpgid(pid) == pid ? -pid : pid, sig)
+}
+
+func runShortCommand(_ executable: String, _ arguments: [String], timeout: TimeInterval = 8) -> ShortCommandResult {
+    let process = Process(), pipe = Pipe()
     process.executableURL = URL(fileURLWithPath: executable)
     process.arguments = arguments
     process.environment = RuntimeEnvironment.processEnvironment
-    process.standardOutput = pipe
-    process.standardError = pipe
+    process.standardOutput = pipe.fileHandleForWriting
+    process.standardError = pipe.fileHandleForWriting
+    process.standardInput = FileHandle.nullDevice
     do {
         try process.run()
-        let deadline = Date().addingTimeInterval(8)
-        while process.isRunning && Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.05)
+        try? pipe.fileHandleForWriting.close()
+        var data = Data(), truncated = false
+        let finished = readOwnedProcess(process, pipe: pipe, deadline: ProcessInfo.processInfo.systemUptime + timeout) { chunk in
+            let count = min(chunk.count, 262_144 - data.count)
+            data.append(chunk.prefix(count))
+            if count < chunk.count { truncated = true }
         }
-        if process.isRunning {
-            process.terminate()
-            process.waitUntilExit()
-            return ShortCommandResult(status: -2, output: "Version check timed out after 8 seconds")
-        }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        guard finished else { return ShortCommandResult(status: -2, output: "Version check timed out or could not read output.") }
+        guard !truncated else { return ShortCommandResult(status: -3, output: "Version check output exceeded the limit.") }
         return ShortCommandResult(status: process.terminationStatus, output: String(decoding: data, as: UTF8.self))
-    } catch {
-        return ShortCommandResult(status: -1, output: error.localizedDescription)
-    }
+    } catch { return ShortCommandResult(status: -1, output: error.localizedDescription) }
 }
 
 enum DependencyScanner {
@@ -143,13 +185,13 @@ enum DependencyScanner {
                                     versionArguments = try GamdlTempDirectory.arguments(preparingDirectory: true) + versionArguments
                                 }
                                 let result = runShortCommand(path, versionArguments)
-                                version = result.output
+                                version = result.status == 0 ? result.output
                                     .split(whereSeparator: \.isNewline)
                                     .first
                                     .map(String.init)?
-                                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                                    .trimmingCharacters(in: .whitespacesAndNewlines) : nil
                             } catch {
-                                version = error.localizedDescription
+                                version = nil
                             }
                         } else {
                             version = nil
@@ -206,7 +248,8 @@ final class CommandRunner: ObservableObject {
 
     private var queue: [CommandSpec] = []
     private var process: Process?
-    private var outputBuffer = ""
+    private var outputBuffer = Data()
+    private var discardedLine = false
     private var cancelled = false
 
     func run(_ commands: [CommandSpec]) {
@@ -223,11 +266,17 @@ final class CommandRunner: ObservableObject {
     }
 
     func stop() {
-        guard isRunning, let process else { return }
+        guard isRunning, !cancelled, let process else { return }
         cancelled = true
         lastWasCancelled = true
         append("Stop requested. Sending an interrupt so the tool can clean up its partial work.", kind: .error)
-        process.interrupt()
+        signalOwned(process, SIGINT)
+        for (delay, sig) in [(0.8, SIGTERM), (1.8, SIGKILL)] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak process] in
+                guard let self, let process, self.process === process, self.cancelled else { return }
+                signalOwned(process, sig)
+            }
+        }
     }
 
     func clear() {
@@ -265,51 +314,62 @@ final class CommandRunner: ObservableObject {
         process.executableURL = URL(fileURLWithPath: command.executable)
         process.arguments = command.arguments
         process.environment = RuntimeEnvironment.processEnvironment
-        process.standardOutput = pipe
-        process.standardError = pipe
+        process.standardOutput = pipe.fileHandleForWriting
+        process.standardError = pipe.fileHandleForWriting
         process.standardInput = FileHandle.nullDevice
         self.process = process
-        outputBuffer = ""
-
-        pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            let data = handle.availableData
-            guard !data.isEmpty else { return }
-            let chunk = String(decoding: data, as: UTF8.self)
-            DispatchQueue.main.async { self?.consume(chunk) }
-        }
-
-        process.terminationHandler = { [weak self] finished in
-            pipe.fileHandleForReading.readabilityHandler = nil
-            let trailingData = pipe.fileHandleForReading.readDataToEndOfFile()
-            let trailing = String(decoding: trailingData, as: UTF8.self)
-            DispatchQueue.main.async {
-                self?.consume(trailing, flush: true)
-                self?.commandFinished(status: finished.terminationStatus)
-            }
-        }
-
+        outputBuffer.removeAll(keepingCapacity: true)
+        discardedLine = false
         do {
             try process.run()
+            try? pipe.fileHandleForWriting.close()
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let finished = readOwnedProcess(process, pipe: pipe) { data in
+                    // Backpressure: verbose children cannot flood the main queue.
+                    DispatchQueue.main.sync {
+                        guard let self, self.process === process else { return }
+                        self.consume(data)
+                    }
+                }
+                DispatchQueue.main.async {
+                    guard let self, self.process === process else { return }
+                    self.endLine()
+                    self.commandFinished(status: finished ? process.terminationStatus : -1)
+                }
+            }
         } catch {
             append("Could not launch command: \(error.localizedDescription)", kind: .error)
             commandFinished(status: -1)
         }
     }
 
-    private func consume(_ chunk: String, flush: Bool = false) {
-        outputBuffer += chunk.replacingOccurrences(of: "\r", with: "\n")
-        var parts = outputBuffer.components(separatedBy: "\n")
-        outputBuffer = flush ? "" : (parts.popLast() ?? "")
-        if flush, !outputBuffer.isEmpty {
-            parts.append(outputBuffer)
-            outputBuffer = ""
+    private func consume(_ data: Data) {
+        for byte in data {
+            if byte == 10 || byte == 13 { endLine(); continue }
+            if discardedLine { continue }
+            if outputBuffer.count == 8192 {
+                discardedLine = true
+                outputBuffer.removeAll(keepingCapacity: true)
+            } else { outputBuffer.append(byte) }
         }
-        for line in parts {
-            let cleaned = stripANSI(line).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !cleaned.isEmpty else { continue }
-            append(cleaned, kind: lineLooksLikeError(cleaned) ? .error : .output)
-            updateProgress(from: cleaned)
+    }
+
+    private func endLine() {
+        defer { outputBuffer.removeAll(keepingCapacity: true); discardedLine = false }
+        if discardedLine { append("[Long console line omitted]", kind: .info); return }
+        guard !outputBuffer.isEmpty else { return }
+        let line = Self.privateDisplay(stripANSI(String(decoding: outputBuffer, as: UTF8.self)).trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !line.isEmpty else { return }
+        append(line, kind: lineLooksLikeError(line) ? .error : .output)
+        updateProgress(from: line)
+    }
+
+    private static func privateDisplay(_ value: String) -> String {
+        if value.range(of: #"(?i)(?:\b(?:authorization|proxy-authorization|set-cookie|cookie|password|passwd|(?:access[_-]?)?token|api[_-]?key|secret)\s*[:=]|\bbearer\s+|--(?:password|token|api-key|secret|cookies-path)\s+)"#, options: .regularExpression) != nil {
+            return "[Private console line omitted]"
         }
+        return value.replacingOccurrences(of: #"(?i)https?://[^\s'\"<>]+"#, with: "[link]", options: .regularExpression)
+            .replacingOccurrences(of: NSHomeDirectory() + "/", with: "~/")
     }
 
     private func updateProgress(from line: String) {
@@ -350,6 +410,7 @@ final class CommandRunner: ObservableObject {
     }
 
     private func append(_ text: String, kind: LogKind) {
+        let text = Self.privateDisplay(text)
         entries.append(LogEntry(date: Date(), text: text, kind: kind))
         lastRunLines.append(text)
         if entries.count > 5_000 { entries.removeFirst(entries.count - 5_000) }

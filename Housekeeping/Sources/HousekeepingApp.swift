@@ -8,6 +8,7 @@
 
 import SwiftUI
 import AppKit
+import Darwin
 
 struct HousekeepingApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
@@ -641,16 +642,19 @@ enum HousekeeperAcceptanceRunner {
             "clusters=\(ssLocs.count)/\(expectedClusters), std=\(ssMeta.standardServers)/\(expectedStd), static=\(ssMeta.staticServers)/\(expectedStatic), cities=\(ssMeta.cityCount)/\(expectedCities)"
         )
 
-        let workURL = URL(fileURLWithPath: workDirPath, isDirectory: true).standardizedFileURL.resolvingSymlinksInPath()
+        let requestedWork = URL(fileURLWithPath: workDirPath, isDirectory: true)
         let temporaryRoots = [
-            fm.temporaryDirectory.standardizedFileURL.resolvingSymlinksInPath().path,
-            URL(fileURLWithPath: "/private/tmp", isDirectory: true).standardizedFileURL.resolvingSymlinksInPath().path
-        ]
+            fm.temporaryDirectory,
+            URL(fileURLWithPath: "/private/tmp", isDirectory: true)
+        ].compactMap { canonicalAcceptanceDirectory($0, rejectLeafSymlink: false)?.path }
+        guard let workURL = canonicalAcceptanceDirectory(requestedWork, rejectLeafSymlink: true),
+              temporaryRoots.contains(where: { workURL.path.hasPrefix($0 + "/") }) else {
+            record("isolated_work_dir", false, "Refusing a nonempty, non-temporary or unowned test directory; nothing was cleared.")
+            writeReport(outPath: outPath, phase: phase, fixturePath: fixturePath, suiteName: suiteName, checks: checks, screenshots: screenshots)
+            return 2
+        }
         let marker = workURL.appendingPathComponent(".dot-acceptance-owner")
         do {
-            guard temporaryRoots.contains(where: { workURL.path.hasPrefix($0 + "/") }) else {
-                throw CocoaError(.fileWriteNoPermission)
-            }
             if phase == "primary" {
                 try fm.createDirectory(at: workURL, withIntermediateDirectories: true)
                 guard try fm.contentsOfDirectory(atPath: workURL.path).isEmpty else {
@@ -1122,6 +1126,37 @@ enum HousekeeperAcceptanceRunner {
         defaults.synchronize()
         let wroteReport = writeReport(outPath: outPath, phase: phase, fixturePath: fixturePath, suiteName: suiteName, checks: checks, screenshots: screenshots)
         return wroteReport && checks.allSatisfy(\.passed) ? 0 : 1
+    }
+
+    /// Canonical roots and previously nonexistent descendants must use the
+    /// same physical path spelling. Foundation can otherwise produce "/tmp"
+    /// for the existing root and "/private/tmp/new" for a nonexistent leaf.
+    /// Walk only missing components back to their nearest real ancestor;
+    /// never interpret a dangling symlink as a new directory.
+    private static func canonicalAcceptanceDirectory(
+        _ requested: URL, rejectLeafSymlink: Bool
+    ) -> URL? {
+        var existing = requested.standardizedFileURL
+        var missing: [String] = []
+        if rejectLeafSymlink,
+           (try? existing.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
+            return nil
+        }
+        while true {
+            if let resolved = realpath(existing.path, nil) {
+                defer { free(resolved) }
+                var canonical = URL(fileURLWithPath: String(cString: resolved), isDirectory: true)
+                for component in missing.reversed() {
+                    canonical.appendPathComponent(component, isDirectory: true)
+                }
+                return canonical
+            }
+            var item = stat()
+            guard lstat(existing.path, &item) != 0, errno == ENOENT,
+                  existing.path != "/" else { return nil }
+            missing.append(existing.lastPathComponent)
+            existing.deleteLastPathComponent()
+        }
     }
 
     private static func containsNoSymlinks(_ root: URL) throws -> Bool {

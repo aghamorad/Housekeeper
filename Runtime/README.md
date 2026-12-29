@@ -1,9 +1,20 @@
 # Bundled Bookbind runtime
 
-`Bookbind/` is the exact Bookbind 1.5.2 source/static snapshot from
-`aghamorad/bookbind`, commit `1619b70`. Housekeeping versions these small inputs
-so its frozen engine cannot silently come from a different local checkout.
-Bookbind's job-lock fix is included.
+`Bookbind/` is the embedded Bookbind 1.5.5 private QA source/static snapshot,
+derived from standalone candidate d37714a. The engine is shared; its independent
+standalone updater and web footer are intentionally absent here. Housekeeper updates
+the embedded runtime through its own release. The native launcher proves the
+owned child PID and session before it exposes the page. The source manifest must
+match the shipped runtime; run the two architecture smoke checks and ownership
+tests before packaging.
+
+> **Reviewed-source candidate only, not a package.** The historical vendor-input
+> build recipe below documents previous builds; do not run it for the new
+> distributed package. It accepts older binary inputs whose exact corresponding
+> source has not been established. Use the proposed pinned source-build plan in
+> [Full desktop runtime provenance](../docs/full-desktop-runtime-provenance.md)
+> after independently reviewing, building and testing the replacement recipes.
+> No existing release runtime has been adopted or stamped as the new engine.
 
 Build with `bash script/build_bookbind_runtime.sh` from the Housekeeping root.
 It uses only project-local build directories, downloads the signed python.org

@@ -9,6 +9,7 @@ import hashlib
 import json
 import math
 import os
+import secrets
 from pathlib import Path
 import socket
 import struct
@@ -49,7 +50,8 @@ for architecture in architectures:
         port = sock.getsockname()[1]
     env = {key: value for key, value in os.environ.items()
            if not key.startswith(('PYTHON', 'DYLD_'))}
-    env.update(PATH=str(bin_dir) + ':/usr/bin:/bin', BOOKBIND_PORT=str(port),
+    token = secrets.token_hex(32)
+    env.update(BOOKBIND_SESSION=token, PATH=str(bin_dir) + ':/usr/bin:/bin', BOOKBIND_PORT=str(port),
                BOOKBIND_PARENT=str(os.getpid()), PYTHONUNBUFFERED='1')
     with (folder / 'server.log').open('w') as log:
         server = subprocess.Popen(['/usr/bin/arch', '-' + architecture, str(bin_dir / 'BookbindServer')],
@@ -58,7 +60,7 @@ for architecture in architectures:
         def request(path, body=None):
             data = json.dumps(body).encode() if body is not None else None
             req = urllib.request.Request(f'http://127.0.0.1:{port}{path}', data=data,
-                                         headers={'Content-Type': 'application/json'})
+                                         headers={'Content-Type': 'application/json', 'X-Bookbind-Session': token})
             with urllib.request.urlopen(req, timeout=3) as response:
                 payload = response.read()
             return json.loads(payload) if path.startswith('/api/') else payload
@@ -74,7 +76,7 @@ for architecture in architectures:
                     if time.monotonic() > deadline:
                         raise TimeoutError('Frozen Bookbind did not become ready')
                     time.sleep(0.1)
-            assert health['version'] == '1.5.2', health
+            assert health['version'] == '1.5.5', health
             assert health['pid'] == server.pid, health
             assert b'<html' in request('/').lower(), 'Bundled static page missing'
             jobs = []
@@ -100,7 +102,9 @@ for architecture in architectures:
                 scan = request('/api/scan?' + urllib.parse.urlencode({'path': book}))
                 assert scan['count'] == 2 and scan['secs'] >= 3.9, scan
                 started = request('/api/start', {'folder': str(book), 'author': 'Runtime Test',
-                                                'title': mode, 'year': '2026', 'bitrate': 96})
+                                                'title': mode, 'year': '2026', 'bitrate': 96,
+                                                'files': [f['path'] for f in scan['files']],
+                                                'identities': {f['path']: f['identity'] for f in scan['files']}})
                 job_id = started['job']['id']
                 deadline = time.monotonic() + 60
                 while True:
@@ -117,11 +121,12 @@ for architecture in architectures:
                 assert len(probe['chapters']) == 2, probe
                 assert abs(float(probe['format']['duration']) - 4) < 0.4, probe
                 assert probe['format']['tags']['artist'] == 'Runtime Test', probe
-                assert all((book / '_originals' / name).exists() for name in originals), job
+                assert all((book / '_originals' / job_id / name).exists() for name in originals), job
+                out_digest = digest(output)
                 restored = request('/api/restore', {'id': job_id})
                 assert restored['ok'], restored
                 assert all(digest(book / name) == sha for name, sha in originals.items())
-                assert not output.exists(), 'Fixture restore left the generated output behind'
+                assert not output.exists() and any(digest(f) == out_digest for f in (book / '_originals' / job_id).rglob('*.m4b')), 'Fixture restore did not retain the verified output'
                 jobs.append({'mode': mode, 'chapters': 2, 'duration': probe['format']['duration'],
                              'completed': True, 'restore_original_hashes': 'match'})
             results.append({'architecture': architecture, 'health': health, 'jobs': jobs})

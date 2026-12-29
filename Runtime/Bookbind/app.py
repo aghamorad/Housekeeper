@@ -6,8 +6,10 @@ web view at it; run it by hand and any browser will do. Nothing is ever deleted:
 originals are moved into an `_originals` subfolder only after the output passes
 verification, and can be restored with one click. Run with:  python3 app.py
 """
+import hashlib
 import json
 import os
+import platform
 import plistlib
 import queue
 import re
@@ -27,37 +29,23 @@ STATIC = os.path.join(HERE, "static")
 PORT = int(os.environ.get("BOOKBIND_PORT") or 8765)
 ORIG = "_originals"
 REPO = "aghamorad/bookbind"
+SESSION = os.environ.get("BOOKBIND_SESSION") or os.urandom(32).hex()
+START_PROOF = hashlib.sha256(("Bookbind readiness:" + SESSION).encode()).hexdigest()
 
 # What a bare checkout reports. A released .app carries an Info.plist and that
 # number wins, because it is the one this copy was actually cut at.
-VERSION = "1.5.2"
+VERSION = "1.5.5"
 
 
 def version():
-    """The version of the copy that is running, and never a guess.
-
-    The bundle's Info.plist is the authority, and it sits in a different place
-    depending on how this copy was put together: above the server inside a
-    self-contained build (the server is copied into `Contents/Resources`),
-    beside it in a release, and inside the .app in a checkout. A copy with no
-    plist anywhere is the bare source, and the constant above is its answer.
-    """
-    for candidate in (os.path.join(HERE, os.pardir, "Info.plist"),
-                      os.path.join(HERE, "Info.plist"),
-                      os.path.join(HERE, "Bookbind.app", "Contents", "Info.plist")):
-        try:
-            with open(candidate, "rb") as fh:
-                found = plistlib.load(fh).get("CFBundleShortVersionString")
-        except Exception:
-            continue
-        if found and str(found).strip():
-            return str(found).strip()
+    """Embedded engine version, independent of the containing app version."""
     return VERSION
+
 
 AUDIO_EXT = {".mp3", ".m4a", ".m4b", ".aac", ".flac", ".opus", ".wav", ".ogg", ".wma"}
 AAC_EXT = {".m4a", ".m4b", ".aac"}
 IMAGE_EXT = {".jpg", ".jpeg", ".png"}
-SKIP_EXT = {".aa"}                     # Audible-encrypted, needs keys we do not have
+SKIP_EXT = {".aa", ".aax"}                     # Audible-encrypted, needs keys we do not have
 
 from mutagen import File as MFile
 
@@ -143,7 +131,7 @@ def order_files(files, root, method="auto"):
             t = None
         tagged.append((d or 1, t, f))
     if all(t is not None for _, t, _ in tagged):
-        if len({t for _, t, _ in tagged}) == len(tagged):
+        if len({(d,t) for d, t, _ in tagged}) == len(tagged):
             return [f for _, _, f in sorted(tagged, key=lambda r: (r[0], r[1]))], "tags"
     return files, "path"
 
@@ -161,8 +149,9 @@ def first_tag(fp, key):
 def file_row(path, base=None):
     """One line of the file list: what the page needs to show a track and let
     somebody reorder it. `base` is the folder it is displayed relative to."""
+    witness = identity(path)
     secs = duration(path) or 0.0
-    return {"path": path,
+    return {"path": path, "identity": [str(i) for i in witness],
             "rel": os.path.relpath(path, base) if base else os.path.basename(path),
             "name": os.path.basename(path), "secs": round(secs, 2),
             "size": os.path.getsize(path), "title": first_tag(path, "title") or "",
@@ -252,8 +241,34 @@ def inside(path, folder):
         == os.path.abspath(folder)
 
 
+def identity(path):
+    import stat
+    st = os.lstat(path)
+    if not stat.S_ISREG(st.st_mode):
+        raise ValueError("not a regular file: " + os.path.basename(path))
+    return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns]
+
+
+def source_ids(paths):
+    facts = {f: identity(f) for f in paths}
+    if len({tuple(v[:2]) for v in facts.values()}) != len(paths):
+        raise ValueError("the same source was selected twice")
+    return facts
+
+
+def check_sources(plan):
+    if (source_ids(plan["files"]) != plan["identities"]
+            or directory_id(plan["folder"]) != plan["directory_id"]):
+        raise ValueError("the book folder or a chapter changed; review it again")
+
+
+def directory_id(path):
+    st = os.stat(path)
+    return [st.st_dev, st.st_ino]
+
+
 def build_plan(folder, author, title, year, narrator, cover_path, order_method="auto",
-               bitrate_kbps=None, files=None, titles=None, skip_locked=False):
+               bitrate_kbps=None, files=None, titles=None, skip_locked=False, reviewed=None):
     """Everything the encoder needs, or an error string explaining what is wrong.
 
     Hand it `files` and those are the sources, in that order, whatever order they
@@ -292,7 +307,7 @@ def build_plan(folder, author, title, year, narrator, cover_path, order_method="
     # answer: merging the readable files would quietly hand back an abridged
     # copy. Naming the files by hand is a decision, not an accident, so that
     # case is left alone.
-    if not chosen:
+    if not chosen or reviewed is not None:
         locked = find_locked(folder)
         if locked and not skip_locked:
             return None, ("encrypted Audible source, needs keys: "
@@ -316,6 +331,24 @@ def build_plan(folder, author, title, year, narrator, cover_path, order_method="
     if not author or not title:
         return None, "author and title are both required to name the file"
 
+    try:
+        # Alias roots (e.g. /tmp on macOS) are fine; linked children are not.
+        for f in files:
+            if any(c in f for c in ("\r", "\n")):
+                raise ValueError("rename tracks with newlines before binding")
+            if inside(f, folder):
+                rel = os.path.relpath(f, folder)
+                if (os.path.realpath(f) != os.path.join(os.path.realpath(folder), rel)
+                        or rel.split(os.sep)[0] == ORIG):
+                    raise ValueError("archive entries and linked tracks are not sources")
+            if os.path.splitext(f)[1].lower() not in AUDIO_EXT:
+                raise ValueError("not a supported audio file: " + os.path.basename(f))
+        ids = source_ids(files)
+        if reviewed is not None and reviewed != {k:[str(i) for i in v] for k,v in ids.items()}:
+            raise ValueError("the reviewed chapters changed; rescan the folder and choose them again")
+        dir_id = directory_id(folder)
+    except (OSError, ValueError) as e:
+        return None, str(e)
     # every source must be readable before we commit to a long encode
     bad, total, params = [], 0.0, set()
     durs = {}
@@ -334,7 +367,20 @@ def build_plan(folder, author, title, year, narrator, cover_path, order_method="
     ordered, how = (chosen, "you chose") if chosen else order_files(files, folder, order_method)
     ordered = [f for f in ordered if os.path.abspath(f) != os.path.abspath(out)]
 
-    lossless = exts <= AAC_EXT and len(params) == 1
+    # An M4A extension can mean ALAC as well as AAC. Concat-copy only
+    # streams whose actual AAC decoder parameters agree.
+    lossless = False
+    if exts <= AAC_EXT and len(params) == 1:
+        shapes = []
+        for f in ordered:
+            r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0",
+                                "-show_entries", "stream=codec_name,profile,sample_rate,channels,channel_layout,extradata_hash",
+                                "-show_data_hash", "sha256", "-of", "json", f], capture_output=True)
+            data = json.loads(r.stdout or b"{}").get("streams", [])
+            shapes.append(data[0] if r.returncode == 0 and data else {})
+        lossless = all(row.get("codec_name") == "aac" and row == shapes[0] for row in shapes)
+    normalize = len(ordered) > 1 and not lossless
+    channels = min(2, max(ch or 2 for sr,ch in params))
     br = None
     if not lossless:
         if bitrate_kbps:
@@ -344,13 +390,14 @@ def build_plan(folder, author, title, year, narrator, cover_path, order_method="
             br = max(brs) if brs else 64000
         br = max(64000, min(br, 160000))
 
-    if not cover_path:
+    skip_cover = cover_path is False
+    if not cover_path and not skip_cover:
         for c in ("cover.jpg", "folder.jpg", "Cover.jpg", "cover.png", "folder.png"):
             p = os.path.join(folder, c)
             if os.path.exists(p):
                 cover_path = p
                 break
-    if not cover_path:
+    if not cover_path and not skip_cover:
         imgs = [os.path.join(folder, f) for f in sorted(os.listdir(folder))
                 if os.path.splitext(f)[1].lower() in IMAGE_EXT]
         cover_path = imgs[0] if imgs else None
@@ -380,16 +427,19 @@ def build_plan(folder, author, title, year, narrator, cover_path, order_method="
 
     free = shutil.disk_usage(out_dir).free
     need = total * ((br or 128000) / 8) * 1.15
+    estimate = need
+    if normalize:
+        need += total * 48000 * channels * 4 * 1.15  # maximum space for temporary lossless PCM
     if free < need:
         return None, (f"not enough space: need about {need/1e9:.1f} GB, "
                       f"{free/1e9:.1f} GB free")
 
-    return dict(folder=folder, files=ordered, out=out, out_name=out_name,
-                total_secs=total, lossless=lossless, bitrate=br, order=how,
+    return dict(folder=folder, identities=ids, directory_id=dir_id, files=ordered, out=out, out_name=out_name,
+                total_secs=total, normalize=normalize, channels=channels, lossless=lossless, bitrate=br, order=how,
                 author=author, title=title, year=str(year or ""),
                 narrator=narrator or "", cover=cover_path, titles=titles,
-                chapters=chapter_list, n=len(ordered), n_chapters=len(chapter_list),
-                est_bytes=int(need)), None
+                skip_cover=skip_cover, chapters=chapter_list, n=len(ordered), n_chapters=len(chapter_list),
+                est_bytes=int(estimate), peak_bytes=int(need)), None
 
 
 def safe_name(author, title, year):
@@ -443,22 +493,18 @@ def source_chapters(fp):
 
 
 def write_chapters(plan, path):
-    meta = [";FFMETADATA1",
-            f"title={plan['title']}",
-            f"artist={plan['author']}",
-            f"album={plan['title']}"]
+    def escaped(value):
+        return "".join(("\\" + c if c in "\\=;#\n" else c) for c in str(value))
+    meta = [";FFMETADATA1", "title="+escaped(plan["title"]), "artist="+escaped(plan["author"]),
+            "album="+escaped(plan["title"])]
     if plan["year"]:
-        meta.append(f"date={plan['year']}")
+        meta.append("date="+escaped(plan["year"]))
     if plan["narrator"]:
-        meta.append(f"composer={plan['narrator']}")
-        meta.append(f"comment=Narrated by {plan['narrator']}")
-    meta.append("genre=Audiobook")
-    meta.append(f"media_type=2")
+        meta += ["composer="+escaped(plan["narrator"]), "comment=Narrated by "+escaped(plan["narrator"])]
+    meta += ["genre=Audiobook", "media_type=2"]
     for start, end, label in plan["chapters"]:
-        label = (label or "").strip() or "Chapter"
-        meta += ["[CHAPTER]", "TIMEBASE=1/1000",
-                 f"START={int(start * 1000)}", f"END={int(end * 1000)}",
-                 f"title={label}"]
+        meta += ["[CHAPTER]", "TIMEBASE=1/1000", f"START={int(start * 1000)}",
+                 f"END={int(end * 1000)}", "title="+escaped((label or "").strip() or "Chapter")]
     with open(path, "w", encoding="utf-8") as fh:
         fh.write("\n".join(meta) + "\n")
 
@@ -468,12 +514,14 @@ def ffmpeg_command(plan, concat, chapters, out):
     # makes ffmpeg bind that option to the wrong input and it refuses to run
     cmd = ["ffmpeg", "-nostdin", "-y", "-v", "error", "-progress", "pipe:1", "-nostats",
            "-f", "concat", "-safe", "0", "-i", concat, "-i", chapters]
-    if plan["cover"]:
-        cmd += ["-i", plan["cover"]]
+    if plan["cover"] or plan.get("normalize"):
+        cmd += ["-i", plan["cover"] or plan["files"][0]]
     cmd += ["-map_metadata", "1", "-map_chapters", "1", "-dn", "-sn", "-map", "0:a"]
     if plan["cover"]:
         cmd += ["-map", "2:v:0"]
-    else:
+    elif plan.get("normalize") and not plan.get("skip_cover"):
+        cmd += ["-map", "2:v:0?"]  # PCM has no artwork. Use original first track.
+    elif not plan.get("skip_cover"):
         cmd += ["-map", "0:v:0?"]           # keep cover art already in the sources
     cmd += ["-c:v", "mjpeg", "-disposition:v:0", "attached_pic"]
     cmd += ["-c:a", "copy"] if plan["lossless"] else ["-c:a", "aac", "-b:a", str(plan["bitrate"])]
@@ -517,25 +565,51 @@ def decodes(fp, start=None, length=12):
     return subprocess.run(cmd, capture_output=True, text=True).returncode == 0
 
 
-def verify(plan, out):
+def checked_process(cmd, cancel=None):
+    """Wait without retaining media output; cancellation also interrupts verification."""
+    with subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL) as proc:
+        while True:
+            if cancel is not None and cancel.is_set():
+                proc.kill()
+                proc.wait()
+                raise InterruptedError("stopped; originals untouched")
+            try:
+                return proc.wait(timeout=.10) == 0
+            except subprocess.TimeoutExpired:
+                continue
+
+
+def verify(plan, out, cancel=None):
     """Read the finished file back and prove it against what went in."""
     checks, dur = [], ffprobe_duration(out)
     if dur <= 0:
         return False, [("readable", False, "the file could not be opened")]
-    checks.append(("duration", abs(dur - plan["total_secs"]) <= max(5, plan["total_secs"] * 0.01),
+    # Container duration also includes chapter metadata. Independently decode
+    # the actual audio, and check its stream duration rather than its chapter tail.
+    a = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0",
+                        "-show_entries", "stream=duration", "-of", "csv=p=0", out],
+                       capture_output=True, text=True)
+    try:
+        dur = float(a.stdout.strip())
+    except ValueError:
+        dur = 0
+    checks.append(("duration", abs(dur - plan["total_secs"]) <= max(0.10, min(2.0, plan["n"] * 0.060)),
                    f"{dur/3600:.2f}h out vs {plan['total_secs']/3600:.2f}h in"))
-    ch = count_chapters(out)
-    checks.append(("chapters", ch == plan["n_chapters"],
+    actual = source_chapters(out)
+    ch = len(actual)
+    same_chapters = ch == len(plan["chapters"]) and all(
+        abs(s1-s2) <= .075 and abs(e1-e2) <= .075 and
+        (name1.strip() or "Chapter") == name2
+        for (s1,e1,name1),(s2,e2,name2) in zip(plan["chapters"], actual))
+    checks.append(("chapters", ch == plan["n_chapters"] and same_chapters,
                    f"{ch} chapters for {plan['n_chapters']} expected"))
-    checks.append(("starts cleanly", decodes(out, 0), "first 12s decode"))
-    if dur > 30:
-        checks.append(("ends cleanly", decodes(out, max(0, dur - 12)),
-                       "last 12s decode"))
+    checks.append(("audio decodes", checked_process(["ffmpeg","-nostdin","-v","error","-xerror",
+                   "-i",out,"-map","0:a:0","-f","null","-"], cancel), "entire audio stream"))
     try:
         a = MFile(out, easy=True)
         got = (a.get("artist") or [""])[0]
-        checks.append(("tags", plan["author"].lower() in (got or "").lower()
-                       or bool(got), f"artist tag = {got!r}"))
+        checks.append(("tags", got == plan["author"] and (a.get("title") or [""])[0] == plan["title"], f"artist tag = {got!r}"))
     except Exception:
         checks.append(("tags", False, "no readable tags"))
     # cover art is only a promise when we had one to embed -- a book with no
@@ -546,7 +620,7 @@ def verify(plan, out):
                        "embedded" if art else
                        ("MISSING" if plan["cover"] else "none available")))
     except Exception:
-        pass
+        checks.append(("cover art", not plan["cover"], "could not verify artwork"))
     return all(c[1] for c in checks), checks
 
 
@@ -578,81 +652,142 @@ class Job:
         del self.log[:-200]
 
 
-def move_originals(plan):
-    """Move sources into an _originals subfolder. Never deletes, never overwrites."""
-    dest = os.path.join(plan["folder"], ORIG)
-    os.makedirs(dest, exist_ok=True)
-    mapping = []
+def checked_path(base, rel):
+    if (not isinstance(rel, str) or os.path.isabs(rel)
+            or any(bit in ("", ".", "..") for bit in rel.split(os.sep))):
+        raise ValueError("invalid recovery path")
+    path = os.path.join(base, rel)
+    if os.path.realpath(path) != os.path.join(os.path.realpath(base), rel):
+        raise ValueError("linked recovery path; inspect the folder manually")
+    return path
+
+
+def move_exclusive(source, target, expected):
+    """Same-volume, no-replace rename. Don't fall back to copy/delete."""
+    import ctypes
+    if identity(source) != expected:
+        raise ValueError("file changed: " + os.path.basename(source))
+    system = platform.system()
+    libc = ctypes.CDLL(None, use_errno=True)
+    if system == "Darwin":
+        rc = libc.renamex_np(os.fsencode(source), os.fsencode(target), 4)  # RENAME_EXCL
+    elif system == "Linux" and hasattr(libc, "renameat2"):
+        rc = libc.renameat2(-100, os.fsencode(source), -100, os.fsencode(target), 1)
+    else:
+        raise RuntimeError("no safe exclusive move on this platform")
+    if rc:
+        e = ctypes.get_errno()
+        raise OSError(e, os.strerror(e), os.path.basename(target))
+    if identity(target) != expected:
+        raise ValueError("file changed during move; retained, inspect recovery paths")
+
+
+def build_receipt(plan, job_id, partial):
+    rows = []
     for f in plan["files"]:
+        if not inside(f, plan["folder"]):
+            continue  # explicit extra tracks may be read, never automatically moved
         rel = os.path.relpath(f, plan["folder"])
-        if rel.startswith(os.pardir):
-            # A file added from outside the folder: `../` would walk straight back
-            # out of _originals, so it is stored in a corner of its own by name.
-            # `rel` is kept for the manifest, which puts it back where it came from.
-            inside = os.path.join("elsewhere", os.path.basename(f))
-        else:
-            inside = rel
-        target = os.path.join(dest, inside)
-        os.makedirs(os.path.dirname(target), exist_ok=True)
-        if os.path.exists(target):
-            stem, ext = os.path.splitext(target)
-            target = f"{stem} (2){ext}"
-        shutil.move(f, target)
-        mapping.append({"from": rel, "to": os.path.relpath(target, plan["folder"])})
-    # tidy up disc subfolders that are now empty
-    for dp, dns, fns in os.walk(plan["folder"], topdown=False):
-        if dp != plan["folder"] and dp != dest and not os.listdir(dp):
-            try:
-                os.rmdir(dp)
-            except OSError:
-                pass
-    return mapping
+        archived = os.path.join(ORIG, job_id, rel)
+        dest = checked_path(plan["folder"], archived)
+        if os.path.lexists(dest):
+            raise FileExistsError("archive entry already exists")
+        rows.append({"from": rel, "to": archived, "identity": plan["identities"][f]})
+    return {"schema": 2, "id": job_id, "folder_id": plan["directory_id"],
+            "output": plan["out_name"], "output_id": identity(partial), "moved": rows}
+
+
+def publish_book(job, plan, partial):
+    """Record all locations before the first move. Interrupted restores can resume."""
+    import fcntl
+    base = plan["folder"]
+    fd = os.open(base, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        check_sources(plan)
+        if job.cancel.is_set():
+            raise InterruptedError("stopped; originals untouched")
+        if os.path.lexists(plan["out"]):
+            raise FileExistsError("a book with that name already exists; choose a different title")
+        receipt = build_receipt(plan, job.id, partial) if plan.get("move", True) else None
+        job.state = "moving originals" if receipt else "publishing"
+        if receipt is not None:
+            dest = os.path.join(base, ".bookbind-" + job.id + ".json")
+            # Write privately, fsync, then publish the complete record atomically.
+            tmp = os.path.join(os.path.dirname(partial), "receipt.json")
+            with open(tmp, "x", encoding="utf-8") as fh:
+                json.dump(receipt, fh, ensure_ascii=False, indent=1)
+                fh.flush()
+                os.fsync(fh.fileno())
+            move_exclusive(tmp, dest, identity(tmp))
+            job.manifest = dest
+        move_exclusive(partial, plan["out"], identity(partial))
+        if receipt is not None:
+            job.state = "moving originals"
+            for row in receipt["moved"]:
+                src, dst = (checked_path(base, row[k]) for k in ("from", "to"))
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                move_exclusive(src, dst, row["identity"])
+        return len(receipt["moved"]) if receipt else 0
+    finally:
+        os.close(fd)
 
 
 def run_job(job):
     plan = job.plan
     job.state, job.t0 = "encoding", time.time()
-    tmpdir = os.path.join(tempfile.gettempdir(), "bookbind")
-    os.makedirs(tmpdir, exist_ok=True)
-    concat = os.path.join(tmpdir, f"{job.id}.concat")
-    chapters = os.path.join(tmpdir, f"{job.id}.ffmeta")
-    partial = plan["out"] + ".partial.m4b"
-    cpath = None
-
+    scratch = None
     try:
+        check_sources(plan)
+        if os.path.lexists(plan["out"]):
+            raise FileExistsError("a book with that name already exists; choose a different title")
+        if job.cancel.is_set():
+            raise InterruptedError("stopped; originals untouched")
+        scratch = tempfile.TemporaryDirectory(prefix=".bookbind-work-", dir=plan["folder"])
+        concat = os.path.join(scratch.name, "inputs.txt")
+        chapters = os.path.join(scratch.name, "chapters.txt")
+        partial = os.path.join(scratch.name, "verified.m4b")
         if plan["cover"]:
-            cpath = os.path.join(tmpdir, f"{job.id}.cover.jpg")
-            try:
-                fetch_cover(plan["cover"], cpath) if plan["cover"].startswith("http") \
-                    else shutil.copyfile(plan["cover"], cpath)
-                plan = dict(plan, cover=cpath)
-            except Exception as e:
-                job.say(f"cover art failed ({e}); continuing without it")
-                plan = dict(plan, cover=None)
+            cpath = os.path.join(scratch.name, "cover.jpg")
+            fetch_cover(plan["cover"], cpath) if plan["cover"].startswith("http") else shutil.copyfile(plan["cover"], cpath)
+            plan = dict(plan, cover=cpath)
 
-        write_concat(plan["files"], concat)
+        inputs = plan["files"]
+        if plan.get("normalize"):
+            # concat demuxing mixed codecs interprets later bytes as the first
+            # codec. Decode each independently to a consistent lossless stream.
+            inputs = []
+            job.say("preparing mixed sources as temporary 48 kHz lossless audio")
+            for idx, f in enumerate(plan["files"]):
+                staged = os.path.join(scratch.name, str(idx) + ".flac")
+                if not checked_process(["ffmpeg","-nostdin","-v","error","-xerror","-i",f,
+                                        "-map","0:a:0","-vn","-sn","-dn","-map_metadata","-1",
+                                        "-ar","48000","-ac",str(plan["channels"]),"-c:a","flac",staged], job.cancel):
+                    raise ValueError("could not decode chapter: " + os.path.basename(f))
+                inputs.append(staged)
+        write_concat(inputs, concat)
         write_chapters(plan, chapters)
         job.say(f"encoding {plan['n']} files, {plan['total_secs']/3600:.2f} h "
                 f"({plan['order']} order, {'copy' if plan['lossless'] else str(plan['bitrate']//1000)+'k aac'})")
 
-        if os.path.exists(partial):
-            os.remove(partial)
         cmd = ffmpeg_command(plan, concat, chapters, partial)
-        job.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    text=True, bufsize=1)
-        for line in job.proc.stdout:
+        # One drained pipe, not an unread stderr that can stall a noisy encoder.
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, errors="replace", bufsize=1) as proc:
+            job.proc = proc
             if job.cancel.is_set():
-                job.proc.kill()
-                break
-            k, _, v = line.strip().partition("=")
-            if k == "out_time_us":
-                try:
-                    done = int(v) / 1e6
-                    job.pct = min(99.0, done / plan["total_secs"] * 100)
-                except ValueError:
-                    pass
-        job.proc.wait()
-        err = (job.proc.stderr.read() or "").strip()
+                proc.kill()
+            err = ""
+            for line in proc.stdout:
+                k, _, v = line.strip().partition("=")
+                if k == "out_time_us":
+                    try:
+                        job.pct = min(99.0, int(v)/1e6 / plan["total_secs"] * 100)
+                    except ValueError:
+                        pass
+                elif not _:
+                    err = (err + " " + line.strip())[-600:]
+            proc.wait()
         if job.cancel.is_set():
             if os.path.exists(partial):
                 os.remove(partial)
@@ -665,45 +800,27 @@ def run_job(job):
             return
 
         job.state, job.pct = "verifying", 100.0
-        ok, checks = verify(plan, partial)
+        ok, checks = verify(plan, partial, job.cancel)
         job.checks = [{"name": c[0], "ok": c[1], "detail": c[2]} for c in checks]
         if not ok:
             os.remove(partial)
             job.state, job.note = "failed", "output did not pass verification"
             return
 
-        if os.path.exists(plan["out"]):
-            os.replace(plan["out"], plan["out"] + ".rejected")
-            job.say("an existing file was set aside as .rejected")
-        os.replace(partial, plan["out"])
-
-        # A caller may ask for the book and nothing else -- the CLI's
-        # --keep-originals. Then there is nothing to undo, so no manifest either.
-        if plan.get("move", True):
-            job.state = "moving originals"
-            mapping = move_originals(plan)
-            job.manifest = os.path.join(plan["folder"], f".bookbind-{job.id}.json")
-            with open(job.manifest, "w", encoding="utf-8") as fh:
-                json.dump({"id": job.id, "output": plan["out_name"], "moved": mapping,
-                           "checks": job.checks, "at": time.strftime("%Y-%m-%d %H:%M:%S")},
-                          fh, indent=1)
-            job.state, job.note = "done", f"{len(mapping)} originals moved to {ORIG}/"
-        else:
-            job.state, job.note = "done", "book written; sources left where they are"
+        count = publish_book(job, plan, partial)
+        job.state, job.note = "done", (
+            f"book written; {count} local originals archived" if count else
+            "book written; sources left where they are")
+    except InterruptedError as e:
+        job.state, job.note = "cancelled", str(e)
     except Exception as e:
         job.state, job.note = "failed", f"{type(e).__name__}: {e}"
-        if os.path.exists(partial):
-            try:
-                os.remove(partial)
-            except OSError:
-                pass
+        if job.manifest:
+            job.note += "; recovery receipt retained"
     finally:
         job.t1 = time.time()
-        for p in filter(None, (concat, chapters, cpath)):
-            try:
-                os.remove(p)
-            except OSError:
-                pass
+        if scratch is not None:
+            scratch.cleanup()
 
 
 def worker():
@@ -727,39 +844,81 @@ for _ in range(WORKERS):
     threading.Thread(target=worker, daemon=True).start()
 
 
+def restore_receipt(path):
+    """Resume an undo safely; refuse legacy receipts lacking file identities."""
+    import fcntl
+    path = os.path.abspath(path)
+    base = os.path.dirname(path)
+    m = re.fullmatch(r"\.bookbind-([0-9a-f]{12})\.json", os.path.basename(path))
+    if not m or os.path.islink(path):
+        raise ValueError("legacy or linked receipt; restore the originals manually")
+    fd = os.open(base, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        receipt_id = identity(path)
+        with open(path, encoding="utf-8") as fh:
+            man = json.load(fh)
+        jid = m[1]
+        if (man.get("schema") != 2 or man.get("id") != jid or
+                man.get("folder_id") != directory_id(base)):
+            raise ValueError("receipt does not identify this book folder; restore manually")
+        name = man["output"]
+        if os.path.basename(name) != name or not name.lower().endswith(".m4b"):
+            raise ValueError("not a book output")
+        out = checked_path(base, name)
+        held = checked_path(base, os.path.join(ORIG, jid, ".undone", name))
+        todo, seen = [], set()
+        for row in man["moved"]:
+            rel = row["from"]
+            if (row["to"] != os.path.join(ORIG, jid, rel)
+                    or rel.split(os.sep)[0] == ORIG
+                    or os.path.splitext(rel)[1].lower() not in AUDIO_EXT
+                    or rel in seen or rel == name):
+                raise ValueError("invalid chapter in receipt")
+            seen.add(rel)
+            src, dst = checked_path(base, row["to"]), checked_path(base, rel)
+            if os.path.lexists(src):
+                if os.path.lexists(dst) or identity(src) != row["identity"]:
+                    raise ValueError("chapter changed or its old name is occupied; nothing replaced")
+                todo.append((src,dst,row["identity"]))
+            elif not os.path.lexists(dst) or identity(dst) != row["identity"]:
+                raise ValueError("original chapter missing or changed; book and receipt retained")
+        if os.path.lexists(out):
+            if os.path.lexists(held) or identity(out) != man["output_id"]:
+                raise ValueError("the book changed; not removing it")
+        elif os.path.lexists(held) and identity(held) != man["output_id"]:
+            raise ValueError("recovery copy changed; inspect it manually")
+        for src, dst, ident in todo:
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            move_exclusive(src,dst,ident)
+        if os.path.lexists(out):
+            os.makedirs(os.path.dirname(held), exist_ok=True)
+            move_exclusive(out, held, man["output_id"])
+        # Retain the receipt without presenting it as an outstanding job.
+        move_exclusive(path, path + ".restored", receipt_id)
+        return len(todo), name
+    finally:
+        os.close(fd)
+
+
 def restore(job_id):
-    """Put the originals back and remove the merged file."""
     with JOBS_LOCK:
         job = JOBS.get(job_id)
-    if not job or not job.manifest or not os.path.exists(job.manifest):
-        return False, "no manifest for that job"
-    man = json.load(open(job.manifest, encoding="utf-8"))
-    base = job.plan["folder"]
-    back = 0
-    for m in man["moved"]:
-        src, dst = os.path.join(base, m["to"]), os.path.join(base, m["from"])
-        if os.path.exists(src):
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            shutil.move(src, dst)
-            back += 1
-    out = os.path.join(base, man["output"])
-    if os.path.exists(out):
-        os.remove(out)
-    d = os.path.join(base, ORIG)
-    if os.path.isdir(d):
-        for dp, _, _ in os.walk(d, topdown=False):
-            try:
-                os.rmdir(dp)
-            except OSError:
-                pass
-    os.remove(job.manifest)
-    return True, f"{back} files restored"
+    if not job or not job.manifest:
+        return False, "no recovery receipt for this job"
+    try:
+        count, _ = restore_receipt(job.manifest)
+        job.manifest = None
+        job.state, job.note = "restored", "original chapters are back in place"
+        return True, f"{count} files restored; the merged copy is kept in {ORIG}/"
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return False, str(e)
 
 
 # ------------------------------------------------------------------- web server
 
 def jsonable(job):
-    return {"id": job.id, "state": job.state, "pct": round(job.pct, 1),
+    return {"id": job.id, "can_restore": bool(job.manifest and job.state in ("done", "failed")), "state": job.state, "pct": round(job.pct, 1),
             "note": job.note, "log": job.log[-40:], "checks": job.checks,
             "name": job.plan["out_name"], "folder": job.plan["folder"],
             "out": job.plan["out"],          # the file itself, for "saved to"
@@ -779,10 +938,27 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(blob)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy","no-referrer")
+        self.send_header("X-Content-Type-Options","nosniff")
+        self.send_header("Content-Security-Policy","frame-ancestors 'none'; base-uri 'none'; object-src 'none'; connect-src 'self'; form-action 'none'")
         self.end_headers()
         self.wfile.write(blob)
 
+    def _trusted(self, api=True):
+        port=self.server.server_port
+        if self.headers.get_all("Host") not in ([f"localhost:{port}"],[f"127.0.0.1:{port}"]):
+            return False
+        origin=self.headers.get_all("Origin")
+        if origin is not None and origin!=["http://"+self.headers["Host"]]: return False
+        if self.headers.get("Sec-Fetch-Site","") in ("cross-site","same-site"): return False
+        return not api or self.headers.get_all("X-Bookbind-Session")==[SESSION]
+
     def do_GET(self):
+        path=urllib.parse.urlsplit(self.path).path
+        if not self._trusted(api=path.startswith("/api/")):
+            return self._send(403,{"error":"Open the link from the current Bookbind session."})
+        if path=="/ready":
+            return self._send(200,{"proof":START_PROOF,"pid":os.getpid()})
         u = urllib.parse.urlparse(self.path)
         q = urllib.parse.parse_qs(u.query)
 
@@ -856,7 +1032,10 @@ class Handler(BaseHTTPRequestHandler):
             already = [os.path.relpath(f, folder) for f in here
                        if os.path.splitext(f)[1].lower() == ".m4b"]
             files = [f for f in here if os.path.splitext(f)[1].lower() != ".m4b"]
-            rows = [file_row(f, folder) for f in files]
+            try:
+                rows = [file_row(f, folder) for f in files]
+            except (OSError, ValueError) as e:
+                return self._send(409, {"error": str(e) + "; review the source folder again"})
             total = sum(r["secs"] for r in rows)
             tagged = sum(1 for r in rows if r["track"])
             return self._send(200, {
@@ -865,7 +1044,7 @@ class Handler(BaseHTTPRequestHandler):
                 "files": rows,
                 "sample": [r["rel"] for r in rows[:6]],
                 "orig": os.path.isdir(os.path.join(folder, ORIG)),
-                "already": already})
+                "already": already, "locked": find_locked(folder)})
 
         if u.path == "/api/look":
             # Describe loose files -- the ones added by hand from somewhere else, so
@@ -874,7 +1053,11 @@ class Handler(BaseHTTPRequestHandler):
                      if os.path.isfile(p) and os.path.splitext(p)[1].lower() in AUDIO_EXT]
             if not paths:
                 return self._send(400, {"error": "no audio files in that"})
-            return self._send(200, {"files": [file_row(p) for p in paths]})
+            try:
+                rows = [file_row(p) for p in paths]
+            except (OSError, ValueError) as e:
+                return self._send(409, {"error": str(e) + "; choose the source files again"})
+            return self._send(200, {"files": rows})
 
         if u.path == "/api/where":
             # Loose files with no folder chosen yet: the folder Bookbind would use is
@@ -908,12 +1091,34 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(404, {"error": "not found"})
 
     def do_POST(self):
-        u = urllib.parse.urlparse(self.path)
-        n = int(self.headers.get("Content-Length") or 0)
+        if not self._trusted():
+            return self._send(403,{"error":"This request is not from this Bookbind session."})
+        if self.headers.get_content_type()!="application/json":
+            return self._send(415,{"error":"Expected a JSON request."})
+        u=urllib.parse.urlparse(self.path)
         try:
-            body = json.loads(self.rfile.read(n) or b"{}")
-        except Exception:
-            return self._send(400, {"error": "bad request body"})
+            sizes=self.headers.get_all("Content-Length",[])
+            if self.headers.get("Transfer-Encoding") or len(sizes)!=1 or not re.fullmatch("[0-9]{1,10}",sizes[0]):
+                raise ValueError
+            n=int(sizes[0])
+            if not 0<n<=2*1024*1024: return self._send(413,{"error":"Request size is outside the limit."})
+            self.connection.settimeout(8)
+            body=json.loads(self.rfile.read(n))
+            if not isinstance(body,dict): raise ValueError
+        except (ValueError,OSError):
+            return self._send(400,{"error":"Invalid request body."})
+
+        strings=("folder","author","title","year","narrator","cover","order","id","reviewId","path")
+        arrays=("files","paths")
+        if (any(body.get(k) is not None and not isinstance(body[k],str) for k in strings)
+            or any(body.get(k) is not None and (not isinstance(body[k],list)
+                or not all(isinstance(v,str) for v in body[k])) for k in arrays)
+            or (body.get("bitrate") is not None and not isinstance(body["bitrate"],(str,int)))
+            or (body.get("titles") is not None and (not isinstance(body["titles"],dict)
+                or not all(isinstance(v,str) for v in body["titles"].values())))):
+            return self._send(400,{"error":"Unexpected field type in request."})
+        for key in ("author","title","year","narrator"):
+            if body.get(key) is None: body[key]=""
 
         if u.path == "/api/drop":
             # What a drop actually was. The page cannot see where a dropped file
@@ -937,7 +1142,7 @@ class Handler(BaseHTTPRequestHandler):
                 body.get("title", "").strip(), body.get("year", "").strip(),
                 body.get("narrator", "").strip(), body.get("cover") or None,
                 body.get("order", "auto"), body.get("bitrate"),
-                body.get("files"), body.get("titles"))
+                body.get("files"), body.get("titles"), skip_locked=body.get("skip_locked") is True, reviewed=body.get("identities"))
             if err:
                 return self._send(400, {"error": err})
             job = Job(plan)
@@ -965,7 +1170,7 @@ class Handler(BaseHTTPRequestHandler):
             # which is what "show me that one" means for a single track.
             target = body.get("folder") or body.get("path") or ""
             if os.path.isdir(target):
-                subprocess.Popen(["open", target])
+                subprocess.Popen(["/usr/bin/open", "-R", os.path.abspath(target)])
                 return self._send(200, {"ok": True})
             if os.path.isfile(target):
                 subprocess.Popen(["open", "-R", target])
@@ -996,7 +1201,8 @@ def follow_parent():
 if __name__ == "__main__":
     threading.Thread(target=follow_parent, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    print(f"Bookbind -> http://127.0.0.1:{PORT}   (ctrl-c to stop)")
+    if not os.environ.get("BOOKBIND_PARENT"):
+        print(f"Open this private Bookbind link: http://127.0.0.1:{srv.server_port}/#session={SESSION}",flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

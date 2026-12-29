@@ -13,6 +13,7 @@
 
 import AppKit
 import Foundation
+import CryptoKit
 import UniformTypeIdentifiers
 import WebKit
 
@@ -30,7 +31,8 @@ final class BookbindEngine: NSObject, ObservableObject {
     static private(set) weak var current: BookbindEngine?
 
     @Published private(set) var phase: Phase = .idle
-    @Published private(set) var url: URL?
+    private var endpoint: BookbindEndpoint?
+    private var generation = UUID()
 
     override init() {
         super.init()
@@ -38,7 +40,6 @@ final class BookbindEngine: NSObject, ObservableObject {
     }
 
     private var process: Process?
-    private var owned = false
     private var log: FileHandle?
     private var booting = false
     private var watchdog: Timer?
@@ -47,39 +48,74 @@ final class BookbindEngine: NSObject, ObservableObject {
 
     /// Built once, on first use, and never rebuilt: this is what keeps the
     /// reader's place across a close and reopen of the sheet.
-    lazy var web: WKWebView = makeWebView()
+    private var storedWeb: WKWebView?
+    var web: WKWebView {
+        if let storedWeb { return storedWeb }
+        let created = makeWebView()
+        storedWeb = created
+        return created
+    }
+
+    private func revokePage() {
+        guard let old = storedWeb else { return }
+        old.configuration.userContentController.removeScriptMessageHandler(forName: "bookbind")
+        old.configuration.userContentController.removeAllUserScripts()
+        old.navigationDelegate = nil
+        old.uiDelegate = nil
+        old.stopLoading()
+        old.loadHTMLString("<title>Session closed</title>", baseURL: nil)
+        storedWeb = nil
+    }
+    private func engineUnavailable() {
+        stopWatchdog()
+        endpoint = nil
+        revokePage()
+        phase = .failed("""
+        Bookbind's engine stopped answering.
+
+        A job may have stopped before it finished. Check the output and originals \
+        before running it again. Try Again starts a new session.
+        """)
+    }
 
     var logPath: String { BookbindWhere.logFile }
 
     // MARK: - Starting
 
     func startIfNeeded() {
-        guard !booting, phase != .ready else { return }
+        guard !booting, phase == .idle else { return }
         booting = true
         phase = .starting
         stopWatchdog()
 
-        Task {
+        let attempt = UUID()
+        generation = attempt
+        Task { [self] in
             let outcome = await Task.detached(priority: .userInitiated) {
-                BookbindLaunch.boot()
+                await BookbindLaunch.boot()
             }.value
-
+            guard generation == attempt else {
+                if case .owned(let child, _, let file) = outcome {
+                    if child.isRunning { child.terminate() }
+                    try? file?.close()
+                }
+                return
+            }
             booting = false
             switch outcome {
-            case .external(let url):
-                // Somebody else's Bookbind is already answering; show it rather
-                // than starting a second one beside it.
-                self.url = url
-                phase = .ready
-                load(url)
-                startWatchdog()
-            case .owned(let process, let url, let handle):
+            case .owned(let process, let endpoint, let handle):
                 self.process = process
-                self.owned = true
+                self.endpoint = endpoint
                 self.log = handle
-                self.url = url
                 phase = .ready
-                load(url)
+                process.terminationHandler = { [weak self] child in
+                    Task { @MainActor in
+                        guard let self, self.process === child, self.endpoint == endpoint else { return }
+                        self.engineUnavailable()
+                    }
+                }
+                guard process.isRunning else { engineUnavailable(); return }
+                load(endpoint.launchURL)
                 startWatchdog()
             case .failed(let text):
                 phase = .failed(text)
@@ -87,28 +123,24 @@ final class BookbindEngine: NSObject, ObservableObject {
         }
     }
 
-    /// Kills the server this app started. A server that was already running is
-    /// somebody else's and is left alone. The engine is also handed the app's
-    /// pid on launch, so a force-quit cannot leave one behind to be adopted by
-    /// the next run.
+    /// Revoke the bridge before releasing the process. A network response is
+    /// never a source of process handles or authority to terminate anything.
     func stop() {
+        generation = UUID()
+        booting = false
         stopWatchdog()
-        guard owned, let process, process.isRunning else { return }
-        process.terminate()
-        self.process = nil
-        owned = false
-        // A frozen Python that is mid-encode can take a moment to answer SIGTERM.
-        // Give it that moment, then take it away: a quit that waits on the engine
-        // is the same bug as an engine that never starts.
-        let pid = process.processIdentifier
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) {
-            if process.isRunning { kill(pid, SIGKILL) }
-        }
+        endpoint = nil
+        revokePage()
+        process?.terminationHandler = nil
+        if let process, process.isRunning { process.terminate() }
+        process = nil
+        try? log?.close()
+        log = nil
+        phase = .idle
     }
 
     func retry() {
         stop()
-        phase = .idle
         startIfNeeded()
     }
 
@@ -118,31 +150,26 @@ final class BookbindEngine: NSObject, ObservableObject {
     /// engine is a child process, and a child can die without the page noticing:
     /// the page then queues a job into a server that is no longer there and the
     /// dialog sits on "Waiting for the engine" forever. Two missed beats is long
-    /// enough to tell a crash from a slow encode, because /api/health never
+    /// enough to tell a crash from a slow encode, because the readiness probe never
     /// touches the encoder.
     private func startWatchdog() {
         stopWatchdog()
         missedBeats = 0
         let timer = Timer(timeInterval: 4, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                guard let self, let url = self.url, self.phase == .ready else { return }
-                let alive = await Task.detached(priority: .utility) {
-                    BookbindLaunch.health(url) != nil
-                }.value
-                guard self.phase == .ready, self.url == url else { return }
+                guard let self, let endpoint = self.endpoint, let child = self.process,
+                      self.phase == .ready else { return }
+                let alive: Bool
+                if child.isRunning {
+                    alive = await BookbindLaunch.ready(endpoint, pid: child.processIdentifier)
+                } else { alive = false }
+                guard self.phase == .ready, self.endpoint == endpoint, self.process === child else { return }
                 if alive {
                     self.missedBeats = 0
                 } else {
                     self.missedBeats += 1
                     if self.missedBeats >= 2 {
-                        self.stopWatchdog()
-                        self.phase = .failed("""
-                        Bookbind's engine stopped answering.
-
-                        Nothing you had queued has been lost — the page keeps \
-                        its list — but the run cannot continue until the engine \
-                        is back. Press Try Again.
-                        """)
+                        self.engineUnavailable()
                     }
                 }
             }
@@ -216,6 +243,7 @@ final class BookbindEngine: NSObject, ObservableObject {
 
     private func makeWebView() -> WKWebView {
         let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
         config.userContentController.add(self, name: "bookbind")
         // Tells the page it is in the app, so it offers Finder panels instead of
         // the fallback path box.
@@ -240,20 +268,13 @@ final class BookbindEngine: NSObject, ObservableObject {
         catcher.onFiles = { [weak self] urls in self?.dropped(urls) }
         web.addSubview(catcher)
 
-        web.loadHTMLString("""
-        <html><head><meta charset="utf-8"><style>
-        body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;
-             font:14px -apple-system,sans-serif;color:#6b6f76;background:#f6f6f7}
-        @media(prefers-color-scheme:dark){body{background:#280705;color:#C9A49D}}
-        </style></head><body>Starting Bookbind…</body></html>
-        """, baseURL: nil)
         return web
     }
 
     // MARK: - What the page asks for
 
     private func reply(_ id: Int, _ payload: [String: Any]) {
-        guard let data = try? JSONSerialization.data(withJSONObject: payload),
+        guard ownedPage, let data = try? JSONSerialization.data(withJSONObject: payload),
               let json = String(data: data, encoding: .utf8) else { return }
         web.evaluateJavaScript("window.__bookbindReply(\(id), \(json))", completionHandler: nil)
     }
@@ -263,6 +284,7 @@ final class BookbindEngine: NSObject, ObservableObject {
     /// Says to the page "files are over you" (or have gone again), which is what
     /// draws and clears the veil.
     private func dragHighlight(_ on: Bool) {
+        guard ownedPage else { return }
         web.evaluateJavaScript("window.bookbindDrag(\(on))", completionHandler: nil)
     }
 
@@ -270,6 +292,7 @@ final class BookbindEngine: NSObject, ObservableObject {
     /// folder is a book folder, an audio file is a chapter, anything else is left
     /// alone.
     private func dropped(_ urls: [URL]) {
+        guard ownedPage else { return }
         let paths = urls.map { $0.path }
         guard let data = try? JSONSerialization.data(withJSONObject: paths),
               let json = String(data: data, encoding: .utf8) else { return }
@@ -291,7 +314,9 @@ final class BookbindEngine: NSObject, ObservableObject {
         p.allowsMultipleSelection = false
         p.prompt = "Choose"
         p.message = "Pick the folder that holds the audio files."
+        let session = self.endpoint
         attach(p) { answer in
+            guard session == self.endpoint, self.ownedPage else { return }
             if answer == .OK, let u = p.url { self.reply(id, ["path": u.path]) }
             else { self.reply(id, ["cancelled": true]) }
         }
@@ -306,7 +331,9 @@ final class BookbindEngine: NSObject, ObservableObject {
         p.allowedContentTypes = [.audio, .audiovisualContent]
         p.prompt = "Add"
         p.message = "Pick audio files. Hold ⌘ to add more, or ⇧ for a run of them."
+        let session = self.endpoint
         attach(p) { answer in
+            guard session == self.endpoint, self.ownedPage else { return }
             if answer == .OK { self.reply(id, ["paths": p.urls.map { $0.path }]) }
             else { self.reply(id, ["cancelled": true]) }
         }
@@ -327,17 +354,13 @@ final class BookbindEngine: NSObject, ObservableObject {
         guard let path, FileManager.default.fileExists(atPath: path) else {
             reply(id, ["error": "that is not there any more"]); return
         }
-        var isDir: ObjCBool = false
-        FileManager.default.fileExists(atPath: path, isDirectory: &isDir)
-        let u = URL(fileURLWithPath: path)
-        if isDir.boolValue { NSWorkspace.shared.open(u) }
-        else { NSWorkspace.shared.activateFileViewerSelecting([u]) }
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
         reply(id, ["ok": true])
     }
 
-    private func openURL(_ id: Int, _ text: String?) {
-        if let text, let u = URL(string: text) { NSWorkspace.shared.open(u) }
-        reply(id, ["ok": true])
+    private var ownedPage: Bool {
+        guard phase == .ready, process?.isRunning == true, let endpoint else { return false }
+        return endpoint.allowsDocument(web.url)
     }
 }
 
@@ -346,16 +369,19 @@ final class BookbindEngine: NSObject, ObservableObject {
 extension BookbindEngine: WKScriptMessageHandler {
     func userContentController(_ controller: WKUserContentController,
                                didReceive message: WKScriptMessage) {
-        guard let body = message.body as? [String: Any],
+        guard message.webView === web, ownedPage, message.frameInfo.isMainFrame,
+              let endpoint, endpoint.allowsDocument(message.frameInfo.request.url),
+              endpoint.matchesOrigin(scheme: message.frameInfo.securityOrigin.protocol,
+                                     host: message.frameInfo.securityOrigin.host,
+                                     port: message.frameInfo.securityOrigin.port),
+              let body = message.body as? [String: Any],
               let cmd = body["cmd"] as? String else { return }
         let id = body["id"] as? Int ?? 0
         let path = body["path"] as? String
-        let url = body["url"] as? String
         switch cmd {
         case "pickFolder": pickFolder(id)
         case "pickFiles": pickFiles(id)
         case "reveal": reveal(id, path)
-        case "openURL": openURL(id, url)
         default: reply(id, ["error": "unknown command"])
         }
     }
@@ -366,25 +392,23 @@ extension BookbindEngine: WKScriptMessageHandler {
 extension BookbindEngine: WKNavigationDelegate, WKUIDelegate {
     /// Every load is a fresh page, and a fresh page has no skin on it.
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        applySkin(storedTheme == .liquidGlass ? Self.glassSkin : "")
+        if ownedPage { applySkin(storedTheme == .liquidGlass ? Self.glassSkin : "") }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        if let u = action.request.url, let host = u.host,
-           host != "127.0.0.1" && host != "localhost" {
-            NSWorkspace.shared.open(u)          // a link out goes to the browser
-            decisionHandler(.cancel)
+        if phase == .ready, process?.isRunning == true, let endpoint,
+           action.targetFrame?.isMainFrame == true, endpoint.allowsDocument(action.request.url) {
+            decisionHandler(.allow)
             return
         }
-        decisionHandler(.allow)
-    }
-
-    func webView(_ webView: WKWebView, createWebViewWith config: WKWebViewConfiguration,
-                 for action: WKNavigationAction,
-                 windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let u = action.request.url { NSWorkspace.shared.open(u) }
-        return nil
+        // New-window requests are handled once here, not again in WKUIDelegate.
+        if ownedPage, action.sourceFrame.isMainFrame, endpoint?.allowsDocument(action.sourceFrame.request.url) == true,
+           action.navigationType == .linkActivated, let link = action.request.url,
+           BookbindEndpoint.isExternalHTTPS(link) {
+            NSWorkspace.shared.open(link)
+        }
+        decisionHandler(.cancel)
     }
 }
 
@@ -400,35 +424,8 @@ private enum BookbindWhere {
         return fm.fileExists(atPath: root + "/app.py") ? root : nil
     }
 
-    /// The checkout, when this is a development build rather than a release.
-    static var checkout: String? {
-        let home = NSHomeDirectory() as NSString
-        let c3po = home.appendingPathComponent("C3PO/Bookbind")
-        if fm.fileExists(atPath: c3po + "/app.py") { return c3po }
-        let claude = home.appendingPathComponent("Claude/Bookbind")
-        if fm.fileExists(atPath: claude + "/app.py") { return claude }
-        return nil
-    }
-
-    static var root: String? { bundled ?? checkout }
-
-    /// The self-contained engine supports both Intel and Apple Silicon.
-    static var frozenServer: String? {
-        let candidates = [
-            bundled.map { $0 + "/bin/BookbindServer" },
-            "/Applications/Bookbind.app/Contents/Resources/bin/BookbindServer",
-            checkout.map { $0 + "/Bookbind.app/Contents/Resources/bin/BookbindServer" },
-            checkout.map { $0 + "/bin/BookbindServer" }
-        ].compactMap { $0 }
-
-        for p in candidates where fm.isExecutableFile(atPath: p) {
-            return p
-        }
-        return nil
-    }
-
     static var logFile: String {
-        let dir = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Logs/Bookbind")
+        let dir = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Logs/Housekeeping/Bookbind")
         try? fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
         return dir + "/Bookbind.log"
     }
@@ -436,206 +433,155 @@ private enum BookbindWhere {
 
 // MARK: - The launch, off the main thread
 
-private enum BookbindLaunch {
+struct BookbindEndpoint: Equatable, Sendable {
+    let port: Int
+    let secret: String
+    init(port: Int, secret: String = UUID().uuidString + UUID().uuidString) {
+        self.port = port; self.secret = secret
+    }
+    var origin: URL { URL(string: "http://127.0.0.1:\(port)/")! }
+    var launchURL: URL { URL(string: origin.absoluteString + "#session=" + secret)! }
+    var proof: String {
+        SHA256.hash(data: Data(("Bookbind readiness:" + secret).utf8))
+            .map { String(format: "%02x", $0) }.joined()
+    }
+    func matchesOrigin(scheme: String?, host: String?, port: Int?) -> Bool {
+        scheme == "http" && host == "127.0.0.1" && port == self.port
+    }
+    func allowsDocument(_ url: URL?) -> Bool {
+        guard let url, matchesOrigin(scheme: url.scheme, host: url.host, port: url.port),
+              url.user == nil, url.password == nil, url.query == nil, url.path == "/" else { return false }
+        return url.fragment == nil || url == launchURL
+    }
+    static func isExternalHTTPS(_ url: URL) -> Bool {
+        url.scheme == "https" && !(url.host ?? "").isEmpty && url.user == nil && url.password == nil
+    }
+    func accepts(_ body: Data, pid: Int32) -> Bool {
+        struct Ready: Decodable { let pid: Int32; let proof: String }
+        guard pid > 1, body.count <= 512,
+              let response = try? JSONDecoder().decode(Ready.self, from: body) else { return false }
+        return response.pid == pid && response.proof == proof
+    }
+}
+
+private final class BookbindNoRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+enum BookbindLaunch {
     enum Outcome {
-        case external(URL)
-        case owned(Process, URL, FileHandle)
+        case owned(Process, BookbindEndpoint, FileHandle?)
         case failed(String)
     }
 
-    static func boot() -> Outcome {
-        let fm = FileManager.default
-        let expected = bundledVersion
-
-        // A server already on one of our ports is only ours to reuse when it is
-        // this build. An older copy answers /api/home just as cheerfully and then
-        // runs the old job engine — which is how a fixed app could still sit on
-        // "Waiting for the engine" forever. So the handshake includes the version,
-        // and a stale engine left behind by a dead app is cleared out.
-        for port in 8765...8774 {
-            guard let health = health(port) else { continue }
-            let version = health["version"] as? String
-            let parent = (health["parent"] as? String).flatMap(Int32.init)
-            let parentAlive = parent.map { $0 > 1 && kill($0, 0) == 0 } ?? true
-            if parentAlive && (expected == nil || version == expected) {
-                return .external(URL(string: "http://127.0.0.1:\(port)/")!)
-            }
-            if parent != nil && !parentAlive, let pid = health["pid"] as? Int, pid > 1 {
-                kill(pid_t(pid), SIGTERM)
-                for _ in 0..<20 where kill(pid_t(pid), 0) == 0 { usleep(100_000) }
-                if kill(pid_t(pid), 0) == 0 { kill(pid_t(pid), SIGKILL) }
-                for _ in 0..<20 where !free(port) { usleep(100_000) }
-            }
+    static func boot() async -> Outcome {
+        guard let root = BookbindWhere.bundled else {
+            return .failed("This copy of Housekeeping is missing its Bookbind engine. Reinstall a complete build; the separate Bookbind app will not be used.")
         }
-        guard let port = (8765...8774).first(where: free) else {
-            return .failed("Every port from 8765 to 8774 is taken.\n\nQuit whatever is using them and open Bookbind again.")
+        let bin = URL(fileURLWithPath: root).appendingPathComponent("bin")
+        let exe = bin.appendingPathComponent("BookbindServer")
+        guard FileManager.default.isExecutableFile(atPath: exe.path) else {
+            return .failed("This copy is missing its bundled Bookbind server. No other installation was started.")
         }
-        guard let root = BookbindWhere.root else {
-            return .failed("Bookbind's program files are not in this copy of Housekeeping.\n\nWhile building: keep the checkout at ~/C3PO/Bookbind. From a release: download Housekeeping again.")
+        guard let endpoint = availableEndpoint() else {
+            return .failed("The local Bookbind ports are in use. No other app was closed. Try Again when one is free.")
         }
-
-        let url = URL(string: "http://127.0.0.1:\(port)/")!
-        let process = Process()
-        var env = ProcessInfo.processInfo.environment
-
-        if let frozen = BookbindWhere.frozenServer {
-            let binDir = (frozen as NSString).deletingLastPathComponent
-            env["PATH"] = binDir + ":/opt/homebrew/bin:/usr/local/bin:" + (env["PATH"] ?? "/usr/bin:/bin")
-            process.executableURL = URL(fileURLWithPath: frozen)
-        } else {
-            guard let python = findPython() else {
-                return .failed("Bookbind needs Python 3.\n\nInstall it with:\n\n    brew install python3\n    python3 -m pip install mutagen")
-            }
-            guard runs(python, ["-c", "import mutagen"]) else {
-                return .failed("Python 3 is here, but the `mutagen` library is missing — it is what reads the tags.\n\nInstall it with:\n\n    \(python) -m pip install mutagen")
-            }
-            env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + (env["PATH"] ?? "/usr/bin:/bin")
-            process.executableURL = URL(fileURLWithPath: python)
-            process.arguments = [root + "/app.py"]
-        }
-
-        env["BOOKBIND_PORT"] = String(port)
-        env["PYTHONUNBUFFERED"] = "1"
-        // So the server quits when Housekeeping does, rather than outliving a
-        // force-quit and being adopted -- stale code answering on a port the
-        // next launch trusts.
-        env["BOOKBIND_PARENT"] = String(ProcessInfo.processInfo.processIdentifier)
-        process.environment = env
-
-        fm.createFile(atPath: BookbindWhere.logFile, contents: nil)
-        let log = (try? FileHandle(forWritingTo: URL(fileURLWithPath: BookbindWhere.logFile)))
-        log?.seekToEndOfFile()
-        if let log {
-            process.standardOutput = log
-            process.standardError = log
-        }
-
-        do { try process.run() } catch {
-            return .failed("The server would not start: \(error.localizedDescription)")
-        }
-
-        for _ in 0..<120 {
-            if answered(port) { return .owned(process, url, log ?? FileHandle.nullDevice) }
-            if !process.isRunning { break }
-            usleep(250_000)
-        }
-        if answered(port) { return .owned(process, url, log ?? FileHandle.nullDevice) }
-        let tail = logTail()
-        let detail = tail.isEmpty ? "" : "\n\nWhat it said:\n\n\(tail)"
-        return .failed("The server stopped on startup.\(detail)\n\nThe whole log is at:\n\n\(BookbindWhere.logFile)")
+        return await startChild(exe, arguments: [], endpoint: endpoint, log: openLog(),
+                                path: bin.path + ":/usr/bin:/bin:/usr/sbin:/sbin")
     }
 
-    // MARK: small tools
+    // Only the specific child we launch can finish startup. Merely returning
+    // JSON, our version number, or somebody else's PID is not ownership.
+    static func startChild(_ executable: URL, arguments: [String], endpoint: BookbindEndpoint,
+                           log: FileHandle?, path: String, timeout: TimeInterval = 30) async -> Outcome {
+        let process = Process()
+        let input = ProcessInfo.processInfo.environment
+        var env: [String: String] = [:]
+        for key in ["HOME", "TMPDIR", "LANG", "LC_CTYPE", "LC_ALL"] { env[key] = input[key] }
+        env["PATH"] = path
+        env["BOOKBIND_PORT"] = String(endpoint.port)
+        env["BOOKBIND_SESSION"] = endpoint.secret
+        env["BOOKBIND_PARENT"] = String(ProcessInfo.processInfo.processIdentifier)
+        env["PYTHONUNBUFFERED"] = "1"
+        process.environment = env
+        process.executableURL = executable
+        process.arguments = arguments
+        process.standardOutput = log ?? FileHandle.nullDevice
+        process.standardError = log ?? FileHandle.nullDevice
+        do { try process.run() } catch {
+            try? log?.close()
+            return .failed("The Bookbind server could not start. Check the engine log.")
+        }
+        let until = ProcessInfo.processInfo.systemUptime + timeout
+        while process.isRunning && ProcessInfo.processInfo.systemUptime < until {
+            if await ready(endpoint, pid: process.processIdentifier), process.isRunning {
+                return .owned(process, endpoint, log)
+            }
+            try? await Task.sleep(nanoseconds: 120_000_000)
+        }
+        if process.isRunning { process.terminate() }
+        try? log?.close()
+        return .failed("Could not verify the Bookbind engine started by this copy. No files were queued. Check the log and reinstall a complete build if this repeats.")
+    }
 
-    /// The version of the Python that travels with this copy, read from the same
-    /// file the engine runs. A copy with no readable app.py gets no opinion.
-    static var bundledVersion: String? {
-        guard let root = BookbindWhere.root,
-              let text = try? String(contentsOfFile: root + "/app.py", encoding: .utf8) else { return nil }
-        for line in text.split(separator: "\n") where line.hasPrefix("VERSION = ") {
-            return line.split(separator: "\"").dropFirst().first.map(String.init)
+    private static func openLog() -> FileHandle? {
+        let fd = open(BookbindWhere.logFile, O_WRONLY | O_NONBLOCK | O_CREAT | O_APPEND | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { return nil }
+        var st = stat()
+        guard fstat(fd, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG,
+              st.st_nlink == 1, st.st_uid == getuid() else { close(fd); return nil }
+        return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    }
+
+    static func ready(_ endpoint: BookbindEndpoint, pid: Int32) async -> Bool {
+        let config = URLSessionConfiguration.ephemeral
+        config.connectionProxyDictionary = [:]
+        config.httpShouldSetCookies = false
+        config.urlCredentialStorage = nil
+        config.urlCache = nil
+        config.timeoutIntervalForRequest = 0.6
+        config.timeoutIntervalForResource = 1
+        let session = URLSession(configuration: config, delegate: BookbindNoRedirect(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        let url = endpoint.origin.appendingPathComponent("ready")
+        do {
+            let (bytes, response) = try await session.bytes(from: url)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                  http.url == url, http.expectedContentLength <= 512 else { return false }
+            var body = Data()
+            for try await byte in bytes {
+                guard body.count < 512 else { return false }
+                body.append(byte)
+            }
+            return endpoint.accepts(body, pid: pid)
+        } catch { return false }
+    }
+
+    // Probe for an available bind slot without sending any request to a service.
+    // The later launch proof is still necessary because the slot is not reserved.
+    static func availableEndpoint() -> BookbindEndpoint? {
+        for port in (8765...8774).shuffled() {
+            let fd = socket(AF_INET, SOCK_STREAM, 0)
+            guard fd >= 0 else { return nil }
+            var addr = sockaddr_in()
+            addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+            addr.sin_family = sa_family_t(AF_INET)
+            addr.sin_port = in_port_t(UInt16(port).bigEndian)
+            addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+            let result = withUnsafePointer(to: &addr) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                }
+            }
+            close(fd)
+            if result == 0 { return BookbindEndpoint(port: port) }
         }
         return nil
-    }
-
-    /// What a server says about itself, or nil when nothing is listening there.
-    static func health(_ port: Int) -> [String: Any]? {
-        guard let body = httpGet("http://127.0.0.1:\(port)/api/health", timeout: 0.8),
-              let data = body.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return object
-    }
-
-    static func health(_ url: URL) -> [String: Any]? {
-        guard let body = httpGet(url.appendingPathComponent("api/health").absoluteString, timeout: 0.8),
-              let data = body.data(using: .utf8) else { return nil }
-        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-    }
-
-    /// The last few lines the engine wrote, so a failure can say what happened
-    /// instead of only where to look.
-    static func logTail(lines: Int = 8) -> String {
-        let path = BookbindWhere.logFile
-        guard let handle = FileHandle(forReadingAtPath: path) else { return "" }
-        defer { try? handle.close() }
-        // A log that has been appended to for months should not be read whole
-        // just to show eight lines.
-        let size = (try? handle.seekToEnd()) ?? 0
-        let window: UInt64 = 65_536
-        try? handle.seek(toOffset: size > window ? size - window : 0)
-        let data = (try? handle.readToEnd()) ?? Data()
-        let text = String(decoding: data, as: UTF8.self)
-        let tail = text.split(separator: "\n").suffix(lines).joined(separator: "\n")
-        return tail.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    static func httpGet(_ url: String, timeout: TimeInterval = 1.5) -> String? {
-        guard let u = URL(string: url) else { return nil }
-        var req = URLRequest(url: u)
-        req.timeoutInterval = timeout
-        req.cachePolicy = .reloadIgnoringLocalCacheData
-        var body: String?
-        let done = DispatchSemaphore(value: 0)
-        URLSession.shared.dataTask(with: req) { data, _, _ in
-            if let data { body = String(data: data, encoding: .utf8) }
-            done.signal()
-        }.resume()
-        _ = done.wait(timeout: .now() + timeout + 1)
-        return body
-    }
-
-    static func answered(_ port: Int) -> Bool {
-        httpGet("http://127.0.0.1:\(port)/api/home", timeout: 0.6)?.contains("\"home\"") == true
-    }
-
-    /// Nothing listening on this port? Then it is ours to take.
-    static func free(_ port: Int) -> Bool {
-        let fd = socket(AF_INET, SOCK_STREAM, 0)
-        guard fd >= 0 else { return false }
-        defer { close(fd) }
-        var addr = sockaddr_in()
-        addr.sin_family = sa_family_t(AF_INET)
-        addr.sin_port = in_port_t(UInt16(port).bigEndian)
-        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
-        let r = withUnsafePointer(to: &addr) { p in
-            p.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
-            }
-        }
-        return r != 0
-    }
-
-    static func runs(_ exe: String, _ args: [String]) -> Bool {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: exe)
-        p.arguments = args
-        p.standardError = FileHandle.nullDevice
-        p.standardOutput = FileHandle.nullDevice
-        do { try p.run() } catch { return false }
-        p.waitUntilExit()
-        return p.terminationStatus == 0
-    }
-
-    /// The first python3 that can import mutagen -- it is what reads the tags --
-    /// falling back to any python3 at all, so the error can say what is missing
-    /// rather than pretending there is no Python here.
-    static func findPython() -> String? {
-        var candidates = [
-            "/Library/Frameworks/Python.framework/Versions/Current/bin/python3",
-            "/Library/Frameworks/Python.framework/Versions/3.10/bin/python3",
-            "/opt/homebrew/bin/python3",
-            "/usr/local/bin/python3",
-            "/usr/bin/python3"
-        ]
-        for dir in (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":") {
-            candidates.append(String(dir) + "/python3")
-        }
-        var any: String?
-        for c in candidates where FileManager.default.isExecutableFile(atPath: c) {
-            if any == nil { any = c }
-            if runs(c, ["-c", "import mutagen"]) { return c }
-        }
-        return any
     }
 }
 

@@ -128,10 +128,11 @@ struct RootView: View {
     }
 }
 
-private struct RecoveryBanner: View {
+struct RecoveryBanner: View {
     let diagnosis: MediaDockErrorDiagnosis
     @Environment(\.mediaDockSkin) private var skin
     @EnvironmentObject private var model: AppModel
+    @State private var showsFullDetails = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -147,37 +148,84 @@ private struct RecoveryBanner: View {
                     .font(skin.font(12, weight: .bold))
                     .lineLimit(2)
                 Spacer()
+                Button("Full details") { showsFullDetails = true }
+                    .buttonStyle(MediaDockButtonStyle())
                 Button("Dismiss") { model.lastDiagnosis = nil }
                     .buttonStyle(MediaDockButtonStyle())
             }
 
-            Text(diagnosis.explanation)
-                .font(skin.font(11))
-                .foregroundStyle(skin.ink.opacity(0.86))
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text("Next step: \(diagnosis.nextStep)")
-                .font(skin.font(10.5, weight: .medium))
-                .foregroundStyle(skin.ink.opacity(0.74))
-                .fixedSize(horizontal: false, vertical: true)
+            // External diagnostics can be arbitrarily long. Show an honest
+            // bounded preview and make the complete text available on demand.
+            VStack(alignment: .leading, spacing: 8) {
+                Text(diagnosis.explanation)
+                    .font(skin.font(11))
+                    .foregroundStyle(skin.ink.opacity(0.86))
+                    .lineLimit(4)
+                Text("Next step: \(diagnosis.nextStep)")
+                    .font(skin.font(10.5, weight: .medium))
+                    .foregroundStyle(skin.ink.opacity(0.74))
+                    .lineLimit(3)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .textSelection(.enabled)
 
             if !diagnosis.actions.isEmpty {
-                HStack(spacing: 8) {
-                    ForEach(diagnosis.actions) { action in
-                        Button(action.label) {
-                            model.performRecoveryAction(action)
-                        }
-                        .buttonStyle(MediaDockButtonStyle(prominent: action.isProminent))
-                        .disabled(model.runner.isRunning)
-                    }
-                    Spacer(minLength: 0)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { recoveryActions }
+                    VStack(alignment: .leading, spacing: 6) { recoveryActions }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(skin.paper)
+        .sheet(isPresented: $showsFullDetails) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(diagnosis.headline).font(skin.font(14, weight: .bold))
+                ScrollView {
+                    details
+                }
+                HStack {
+                    Spacer()
+                    Button("Done") { showsFullDetails = false }
+                        .buttonStyle(MediaDockButtonStyle())
+                        .keyboardShortcut(.defaultAction)
+                }
+            }
+            .padding(20)
+            .frame(width: 580, height: 380)
+            .foregroundStyle(skin.ink)
+            .background(skin.desktop)
+            .environment(\.mediaDockSkin, skin)
+        }
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(diagnosis.explanation)
+                .font(skin.font(11))
+                .foregroundStyle(skin.ink.opacity(0.86))
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Next step: \(diagnosis.nextStep)")
+                .font(skin.font(10.5, weight: .medium))
+                .foregroundStyle(skin.ink.opacity(0.74))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .textSelection(.enabled)
+    }
+
+    private var recoveryActions: some View {
+        ForEach(diagnosis.actions) { action in
+            Button(action.label) {
+                model.performRecoveryAction(action)
+            }
+            .buttonStyle(MediaDockButtonStyle(prominent: action.isProminent))
+            .disabled(model.runner.isRunning)
+            .fixedSize(horizontal: true, vertical: false)
+        }
     }
 
     private var accentColor: Color {

@@ -127,7 +127,7 @@
   #dlgveil.on{display:flex}
   .dlg{width:min(600px,94vw);background:var(--card);border:1px solid var(--line);
        border-radius:16px;box-shadow:0 24px 70px rgba(0,0,0,.42);padding:22px 22px 18px;
-       animation:rise .16s ease-out}
+       animation:rise .16s ease-out;max-height:calc(100vh - 48px);overflow:auto;min-width:0}
   @keyframes rise{from{opacity:0;transform:translateY(7px) scale(.995)}}
   .dlg .head{display:flex;gap:14px;align-items:flex-start}
   .dlg .mark{width:38px;height:38px;border-radius:50%;flex:none;display:flex;
@@ -138,7 +138,7 @@
   .dlg.done .mark{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
   .dlg.bad .mark{background:color-mix(in srgb,var(--bad) 16%,transparent);color:var(--bad)}
   .dlg h3{margin:1px 0 3px;font-size:16.5px;letter-spacing:-.01em}
-  .dlg .lead{margin:0;color:var(--dim);font-size:13px;overflow-wrap:anywhere}
+  .dlg .lead{margin:0;color:var(--dim);font-size:13px;overflow-wrap:anywhere;max-height:min(120px,24vh);overflow:auto}
   .dlg .track{height:9px;border-radius:6px;background:var(--line);overflow:hidden;
               margin:18px 0 8px}
   .dlg .track i{display:block;height:100%;width:0;border-radius:6px;background:var(--accent);
@@ -149,6 +149,9 @@
   @keyframes sweep{0%{margin-left:-36%}100%{margin-left:100%}}
   .dlg .meta{display:flex;justify-content:space-between;gap:14px;font-size:12.5px;
              color:var(--dim)}
+  .dlg .meta span{min-width:0;max-height:54px;overflow:auto;overflow-wrap:anywhere}
+  .dlg .saved{max-height:120px;overflow:auto}
+  #dlg-log{max-height:100px;overflow:auto}
   .dlg .meta b{color:var(--ink);font-weight:600}
   .dlg .saved{margin-top:14px;border:1px solid var(--line);border-radius:10px;
               padding:11px 12px;background:var(--bg)}
@@ -156,7 +159,7 @@
   .dlg .saved .p{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;
                  overflow-wrap:anywhere;margin-top:5px;color:var(--ink)}
   .dlg .saved .sub{color:var(--dim);font-size:12.5px;margin-top:8px;line-height:1.45}
-  .dlg .acts{display:flex;gap:9px;justify-content:flex-end;flex-wrap:wrap;margin-top:18px}
+  .dlg .acts{display:flex;gap:9px;justify-content:flex-end;flex-wrap:wrap;margin-top:18px;position:sticky;bottom:0;background:var(--card);padding-top:6px}
 
   /* -------- the file list --------
      One row per chapter: tick it, rename it, move it. The row is the whole
@@ -222,7 +225,9 @@
     <div id="typed" hidden>
       <div class="path" style="display:flex;gap:9px;margin-top:12px">
         <input type="text" id="folder" class="mono"
-               placeholder="/Volumes/DRIVE/Audiobooks/Author, Title (2020)">
+               placeholder="/Volumes/DRIVE/Audiobooks/Author, Title (2020)" aria-label="Folder path"
+               onkeydown="if(event.key==='Enter') scan()">
+        <button class="small" onclick="scan()">Load</button>
         <button class="small" onclick="toggleBrowse()">Browse&hellip;</button>
       </div>
       <div class="browse" id="browse"></div>
@@ -306,7 +311,7 @@
 <aside>
   <div class="card">
     <h2>Jobs</h2>
-    <div id="jobs"><div class="empty">Nothing running yet.</div></div>
+    <p id="jobsstatus" class="hint" role="status"></p><div id="jobs"><div class="empty">Nothing running yet.</div></div>
   </div>
 </aside>
 </main>
@@ -349,6 +354,10 @@ const $ = id => document.getElementById(id);
 let coverUrl = null, timer = null, browsePath = null;
 let folder = '';                 // the folder the book will be written into
 let list = [];                   // [{path, name, rel, secs, title, on}]
+let sourceEpoch = 0, browseEpoch = 0, scanPending = false, startPending = false;
+let pollEpoch = 0, lookupEpoch = 0;
+let lockedCount = 0;
+function refreshGo() { $('go').disabled = scanPending || startPending; }
 
 const esc = s => (s ?? '').toString().replace(/[&<>"']/g, c =>
   ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -377,10 +386,29 @@ const nat = (a, b) => {
   return 0;
 };
 
-function api(path, body) {
-  return fetch(path, body ? {method:'POST', headers:{'Content-Type':'application/json'},
-                            body: JSON.stringify(body)} : undefined)
-    .then(r => r.json().then(j => ({ok: r.ok, ...j})));
+const sessionKey = 'bookbind-session-v1';
+let session = new URLSearchParams(location.hash.slice(1)).get('session');
+try {
+  if (session) sessionStorage.setItem(sessionKey, session);
+  else session = sessionStorage.getItem(sessionKey);
+} catch (_) { /* reload may require opening the private link again */ }
+if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+async function api(path, body) {
+  const write = body !== undefined;
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), write ? 240000 : 60000);
+  try {
+    const r = await fetch(path, {method:write?'POST':'GET', redirect:'error',
+      credentials:'omit',referrerPolicy:'no-referrer',signal:abort.signal,
+      headers:{'X-Bookbind-Session':session || '', ...(write ? {'Content-Type':'application/json'}:{})},
+      ...(write ? {body:JSON.stringify(body)}:{})});
+    const j = await r.json();
+    if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error();
+    if (!r.ok) return {...j,ok:false,error:j.error || j.message || 'Bookbind could not complete the request.'};
+    return {...j,ok:j.ok !== false};
+  } catch (_) {
+    return {ok:false,error:write?'The reply did not arrive. Check Jobs before trying again.':'Bookbind could not reply. Reopen the current session if this persists.'};
+  } finally { clearTimeout(timer); }
 }
 
 /* ---------- talking to the app ----------
@@ -419,8 +447,20 @@ async function chooseFolder() {
   if (r.unsupported) { $('typed').hidden = false; toggleBrowse(); }
 }
 
-function setFolder(p, {quiet} = {}) {
-  folder = p || '';
+function setFolder(p, {quiet, preserveSources} = {}) {
+  const next = p || '';
+  if (next !== folder && !preserveSources) {
+    ++sourceEpoch; ++lookupEpoch; scanPending = false; list = []; lockedCount = 0;
+    $('scanout').innerHTML = ''; $('planout').innerHTML = '';
+    // A folder selection is a new book, not a transfer of the earlier draft.
+    if (folder) {
+      $('author').value = ''; $('title').value = ''; $('year').value = '';
+      $('narrator').value = ''; clearCover();
+    }
+    $('searchout').innerHTML = '';
+  }
+  folder = next;
+  drawFiles(); refreshGo();
   $('folder').value = folder;
   $('folderline').hidden = !folder;
   $('folderat').textContent = folder;
@@ -451,7 +491,9 @@ function toggleBrowse() {
 }
 
 async function listDir(p) {
+  const epoch = ++browseEpoch;
   const r = await api('/api/browse' + (p ? '?path=' + encodeURIComponent(p) : ''));
+  if (epoch !== browseEpoch) return;
   if (r.error) { $('browse').innerHTML = `<div>${esc(r.error)}</div>`; return; }
   browsePath = r.path;
   const up = r.parent ? `<div onclick="listDir(this.dataset.p)" data-p="${esc(r.parent)}">
@@ -467,7 +509,6 @@ async function listDir(p) {
         <span><b>Use this folder</b> &mdash; ${r.audio} audio files here</span></div>` : '')
     + dirs + files + (!r.dirs.length && !files.length
         ? '<div><span class="n">nothing here</span></div>' : '');
-  setFolder(r.path, {quiet: true});
 }
 
 function useFolder(p) { setFolder(p); $('browse').classList.remove('on'); scan(); }
@@ -476,11 +517,19 @@ function useFolder(p) { setFolder(p); $('browse').classList.remove('on'); scan()
 async function scan() {
   const p = $('folder').value.trim();
   if (!p) return;
+  if (p !== folder) setFolder(p);
+  const epoch = ++sourceEpoch;
+  scanPending = true; refreshGo();
   $('scanout').innerHTML = '<p class="hint">reading the folder&hellip;</p>';
-  const r = await api('/api/scan?path=' + encodeURIComponent(p));
+  let r;
+  try { r = await api('/api/scan?path=' + encodeURIComponent(p)); }
+  catch (_) { r = {error:'Could not read the folder. Check the engine and try again.'}; }
+  if (epoch !== sourceEpoch) return;
+  scanPending = false; refreshGo();
   if (r.error) { $('scanout').innerHTML = `<div class="err">${esc(r.error)}</div>`; return; }
-  setFolder(r.path, {quiet: true});
+  setFolder(r.path, {quiet: true, preserveSources: true});
   list = r.files.map(f => ({...f, title: '', on: true}));
+  lockedCount = (r.locked || []).length;
   $('rescan').hidden = false;
   $('scanout').innerHTML = `
     <div class="stat">
@@ -489,6 +538,7 @@ async function scan() {
       <div><b>${gb(r.size)}</b>on disk</div>
       <div><b>${r.tagged}/${r.count}</b>have track tags</div>
     </div>
+    ${lockedCount ? `<div class="err">This folder also contains ${lockedCount} unreadable encrypted track(s). They will not be included. <label><input id="skiplocked" type="checkbox"> I want a partial book using only the readable tracks.</label></div>` : ''}
     ${r.orig ? '<p class="hint">This folder already has an <b>_originals</b> subfolder.</p>' : ''}
     ${r.already.length ? `<p class="hint">This folder already holds
        ${r.already.map(esc).join(', ')} &mdash; left out of the list, since a finished
@@ -512,14 +562,25 @@ async function addFiles() {
 /* Files handed in from anywhere -- the Finder panel, or the walker. */
 async function addPaths(paths) {
   const incoming = [].concat(paths).filter(Boolean);
-  const fresh = incoming.filter(p => !list.some(f => f.path === p));
+  if (scanPending) {
+    $('planout').innerHTML = '<p class="hint">Wait for the folder scan before adding files.</p>';
+    return;
+  }
+  const epoch = sourceEpoch;
+  const fresh = [...new Set(incoming)].filter(p => !list.some(f => f.path === p));
   if (!fresh.length) return;
   const r = await api('/api/look?' + fresh.map(p => 'path=' + encodeURIComponent(p)).join('&'));
+  if (epoch !== sourceEpoch) return;
   if (r.error) { $('scanout').innerHTML = `<div class="err">${esc(r.error)}</div>`; return; }
-  list = list.concat(r.files.map(f => ({...f, title: '', on: true})));
+  const seen = new Set(list.map(f => f.path));
+  list = list.concat(r.files.filter(f => {
+    if (seen.has(f.path)) return false;
+    seen.add(f.path); return true;
+  }).map(f => ({...f, title: '', on: true})));
   if (!folder) {
     const w = await api('/api/where?' + list.map(f => 'path=' + encodeURIComponent(f.path)).join('&'));
-    if (w.folder) setFolder(w.folder);
+    if (epoch !== sourceEpoch) return;
+    if (!folder && w.folder) setFolder(w.folder, {preserveSources: true});
   }
   $('clearfiles').hidden = false;
   drawFiles();
@@ -527,6 +588,7 @@ async function addPaths(paths) {
 }
 
 function clearFiles() {
+  ++sourceEpoch; scanPending = false; lockedCount = 0; refreshGo();
   list = []; drawFiles();
   $('scanout').innerHTML = '';
 }
@@ -562,9 +624,7 @@ function drawFiles() {
     </div>`).join('') + '</div>'
     + (list.some(elsewhere) ? `<p class="hint" style="margin-top:12px">Some of these
         were added from outside the folder, so they keep their own names in the list.
-        They still go into the book, and the originals are moved into
-        <b>_originals/elsewhere</b> inside that folder &mdash; nothing is deleted, and
-        <b>Put them back</b> on the job returns them.</p>` : '');
+        They still go into the book. Files outside this folder stay exactly where they are.</p>` : '');
 }
 
 function toggle(i, on) { list[i].on = on; drawFiles(); }
@@ -608,7 +668,9 @@ async function lookup() {
   const a = $('author').value.trim(), t = $('title').value.trim();
   if (!a && !t) return;
   $('searchout').innerHTML = '<p class="hint">searching&hellip;</p>';
+  const epoch = ++lookupEpoch;
   const r = await api('/api/search?author=' + encodeURIComponent(a) + '&title=' + encodeURIComponent(t));
+  if (epoch !== lookupEpoch || a !== $('author').value.trim() || t !== $('title').value.trim()) return;
   if (r.error || !r.results.length) {
     $('searchout').innerHTML = `<p class="hint">No catalogue match${r.error ? ' (' + esc(r.error) + ')' : ''}. Fill the fields by hand — that works fine.</p>`;
     return;
@@ -627,8 +689,10 @@ function useCandidate(json) {
   const c = JSON.parse(json);
   $('author').value = c.author;
   $('title').value  = c.title;
-  if (c.year) $('year').value = c.year;
-  if (c.narrator) $('narrator').value = c.narrator;
+  ++lookupEpoch;
+  $('year').value = c.year || '';
+  $('narrator').value = c.narrator || '';
+  clearCover();
   coverUrl = c.cover || null;
   if (coverUrl) {
     $('cover').src = coverUrl;
@@ -639,11 +703,16 @@ function useCandidate(json) {
 }
 
 function clearCover() {
-  coverUrl = null; $('coverbox').style.display = 'none'; $('clearc').style.display = 'none';
+  coverUrl = null; $('cover').removeAttribute('src'); $('coverbox').style.display = 'none'; $('clearc').style.display = 'none';
 }
 
 /* ---------- going ---------- */
 async function start() {
+  if (startPending || scanPending) return;
+  if ($('folder').value.trim() !== folder) {
+    $('planout').innerHTML = '<div class="err">The folder changed. Reload the files before making a book.</div>';
+    return;
+  }
   const chosen = list.filter(f => f.on);
   if (list.length && !chosen.length) {
     $('planout').innerHTML = '<div class="err">Every file is unticked &mdash; nothing to bind.</div>';
@@ -653,25 +722,38 @@ async function start() {
     $('planout').innerHTML = '<div class="err">Pick a folder, or add files, first.</div>';
     return;
   }
-  const titles = {};
+  if (chosen.some(f => !Array.isArray(f.identity))) {
+    $('planout').innerHTML = '<div class="err">Reload or re-add the files so their identities can be checked.</div>';
+    return;
+  }
+  if (lockedCount && !$('skiplocked')?.checked) {
+    $('planout').innerHTML = '<div class="err">Some tracks cannot be read. Confirm that you want a partial book, or select a complete readable source.</div>';
+    return;
+  }
+  const identities = Object.fromEntries(chosen.map(f => [f.path, f.identity]));
+  const titles = Object.create(null);
   chosen.forEach(f => { if (f.title.trim()) titles[f.path] = f.title.trim(); });
   const body = {
     folder: $('folder').value.trim(),
     files: chosen.map(f => f.path),
-    titles,
+    identities, titles, skip_locked: lockedCount > 0 && $('skiplocked')?.checked === true,
     author: $('author').value, title: $('title').value,
     year: $('year').value, narrator: $('narrator').value,
     cover: coverUrl, order: 'auto',
     bitrate: $('bitrate').value || null
   };
-  $('go').disabled = true;
+  startPending = true; refreshGo();
   $('planout').innerHTML = '<p class="hint">checking&hellip;</p>';
   dlgStart();
-  const r = await api('/api/start', body);
-  $('go').disabled = false;
+  let r;
+  try { r = await api('/api/start', body); }
+  catch (_) { r = {error:'The engine did not answer. Check Jobs before trying again.'}; }
+  finally { startPending = false; refreshGo(); }
+  if (!r.job && !r.error) r.error = 'Could not confirm the job. Check Jobs before trying again.';
   if (r.error) {
     $('planout').innerHTML = `<div class="err">${esc(r.error)}</div>`;
-    dlgProblem('Could not start', r.error);
+    dlgProblem('Could not confirm the job', r.error);
+    poll(true);
     return;
   }
   const j = r.job;
@@ -701,7 +783,9 @@ async function bookbindDrop(paths) {
   bookbindDrag(false);
   const items = (Array.isArray(paths) ? paths : [paths]).filter(Boolean);
   if (!items.length) return;
+  const epoch = sourceEpoch;
   const r = await api('/api/drop', {paths: items});
+  if (epoch !== sourceEpoch) return;
   if (r.error) { $('scanout').innerHTML = `<div class="err">${esc(r.error)}</div>`; return; }
   if (!r.folders.length && !r.audio.length) {
     $('scanout').innerHTML = `<div class="err">Nothing in that drop looked like audio.
@@ -711,7 +795,9 @@ async function bookbindDrop(paths) {
   const said = [];
   if (r.folders.length) {
     setFolder(r.folders[0]);
+    const scanEpoch = sourceEpoch + 1;
     await scan();
+    if (scanEpoch !== sourceEpoch) return;
     if (r.folders.length > 1)
       said.push(`You dropped ${r.folders.length} folders, so it used ${base(r.folders[0])}.`);
   }
@@ -773,9 +859,10 @@ const STAGE = {
   queued: 'Waiting for the engine',
   encoding: 'Binding the audio',
   verifying: 'Checking the result',
-  'moving originals': 'Moving the originals aside'
+  'moving originals': 'Moving the originals aside',
+  publishing: 'Saving the verified book'
 };
-const running = j => !!j && ['queued', 'encoding', 'verifying', 'moving originals'].includes(j.state);
+const running = j => !!j && ['queued', 'encoding', 'verifying', 'moving originals', 'publishing'].includes(j.state);
 
 /* One number for the whole run, not just the encoder's own count. */
 function overall(j) {
@@ -784,7 +871,7 @@ function overall(j) {
     case 'done': return 100;
     case 'encoding': return 6 + Math.min(100, j.pct || 0) * 0.88;
     case 'verifying': return 95;
-    case 'moving originals': return 98;
+    case 'moving originals': case 'publishing': return 98;
     case 'queued': return 3;
     // A stopped or failed run keeps the bar where the encoder left it, so the
     // row does not read as "nothing happened" after ten minutes of work.
@@ -796,6 +883,7 @@ function overall(j) {
 
 function dlgShow(on) {
   dlg.open = !!on;
+  $('dlgveil').setAttribute?.('aria-hidden', on ? 'false' : 'true');
   $('dlgveil').classList.toggle('on', !!on);
   document.body.style.overflow = on ? 'hidden' : '';
 }
@@ -858,7 +946,7 @@ function dlgRender(j) {
     saved.innerHTML =
       `<div class="k">Saved to</div>
        <div class="p">${esc(j.out || j.folder)}</div>
-       <div class="sub">${esc(j.note || 'The book is written.')}${/moved/.test(j.note || '')
+       <div class="sub">${esc(j.note || 'The book is written.')}${j.can_restore
          ? ' Nothing was deleted — Undo, in the Jobs list, puts the originals back.'
          : ''}</div>`;
   } else {
@@ -936,8 +1024,19 @@ document.addEventListener('keydown', e => {
 
 /* ---------- jobs ---------- */
 async function poll(force) {
-  const r = await api('/api/jobs');
-  const jobs = r.jobs || [];
+  const epoch = ++pollEpoch;
+  let r;
+  try { r = await api('/api/jobs'); }
+  catch (_) { r = {error:'Engine unavailable'}; }
+  if (epoch !== pollEpoch) return;
+  clearTimeout(timer);
+  if (r.error || !Array.isArray(r.jobs)) {
+    if ($('jobsstatus')) $('jobsstatus').textContent = 'Could not refresh jobs. Last known status shown. Retrying…';
+    timer = setTimeout(poll, 3000);
+    return;
+  }
+  if ($('jobsstatus')) $('jobsstatus').textContent = '';
+  const jobs = r.jobs;
   lastJobs = jobs;
   const live = jobs.some(running);
   $('jobs').innerHTML = jobs.length ? jobs.map(renderJob).join('')
@@ -959,8 +1058,8 @@ function renderJob(j) {
   const log = j.log.length ? `<pre>${esc(j.log.slice(-8).join('\n'))}</pre>` : '';
   const acts = [];
   if (running(j)) acts.push(`<button class="small" onclick="watch('${j.id}')">Progress</button>`);
-  if (j.state === 'done') acts.push(`<button class="small" onclick="revealFolder2(this.dataset.p)" data-p="${esc(j.out || j.folder)}">Show in Finder</button>`,
-                                    `<button class="small" onclick="restore('${j.id}')">Undo — put originals back</button>`);
+  if (j.state === 'done') acts.push(`<button class="small" onclick="revealFolder2(this.dataset.p)" data-p="${esc(j.out || j.folder)}">Show in Finder</button>`);
+  if (j.can_restore) acts.push(`<button class="small" onclick="restore('${j.id}')">Undo — put originals back</button>`);
   if (['queued','encoding','verifying'].includes(j.state))
     acts.push(`<button class="small" onclick="cancel('${j.id}')">Stop</button>`);
   return `<div class="job ${cls}">
@@ -1003,48 +1102,26 @@ const newer = (a, b) => {                    // is a a later number than b?
 // The stamp lives in the footer, below this script, so the check waits for the
 // whole document rather than looking for an element that is not there yet.
 document.addEventListener('DOMContentLoaded', () => {
-  checkVersion();
+  checkVersion(false);
   // The app hands us ?folder=… when it was given a folder to open on, which is
   // the same thing as the person having picked that folder by hand.
+  poll(true);
   const f = new URLSearchParams(location.search).get('folder');
   if (f) { setFolder(f); scan(); }
 });
 
 async function checkVersion() {
   const stamp = $('version');
-  if (!stamp) return;
   const mine = await api('/api/version');
-  if (mine.error || !mine.version) return;   // no version of its own: say nothing
-  const releases = `https://github.com/${mine.repo}/releases/latest`;
-  stamp.textContent = 'v' + mine.version;
-  stamp.title = 'Which version this is, and whether a newer one has been cut.';
+  if (mine.error || !mine.version) return;
+  stamp.textContent = 'Bookbind engine v' + mine.version;
+  stamp.title = 'Embedded engine; updates arrive with Housekeeper.';
   stamp.hidden = false;
-  stamp.onclick = () => {
-    if (native) ask('openURL', {url: releases});
-    else window.open(releases, '_blank', 'noopener');
-  };
-  try {
-    const stop = new AbortController();
-    const t = setTimeout(() => stop.abort(), 9000);
-    const res = await fetch(`https://api.github.com/repos/${mine.repo}/releases/latest`,
-                            {signal: stop.signal, cache: 'no-store',
-                             headers: {Accept: 'application/vnd.github+json'}});
-    clearTimeout(t);
-    if (!res.ok) return;
-    const out = ((await res.json()).tag_name || '').replace(/^v/i, '');
-    if (out && newer(out, mine.version)) {
-      stamp.textContent = `v${out} IS OUT`;
-      stamp.classList.add('out');
-      stamp.title = `A newer Bookbind is out — v${out}. You are running v${mine.version}.`;
-    }
-  } catch (e) {
-    /* Offline, throttled, or blocked: the page works the same either way. */
-  }
 }
 </script>
 <footer class="credit">
   <span>Made by Morad</span>
-  <button id="version" type="button" hidden></button>
+  <span id="version" hidden></span>
 </footer>
 </body>
 </html>

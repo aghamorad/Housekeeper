@@ -17,7 +17,7 @@ if __name__ == '__main__':
     expected = source_files(Path(source))
     path = Path(manifest)
     if action == 'write':
-        path.write_text(json.dumps({'python': '3.15.2', 'engine': '1.5.2',
+        path.write_text(json.dumps({'python': '3.15.2', 'engine': '1.5.5',
                                     'architectures': ['arm64', 'x86_64'],
                                     'source_files': expected}, indent=2) + '\n')
     elif action == 'verify':
